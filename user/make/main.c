@@ -34,6 +34,14 @@ mistake, an option is wrong, or anything else stops make. This is every other ma
 
 extern char **environ;                          /* unistd.h has it on SurfOS, and not everywhere */
 
+/* The shell that system() runs a command through, which is what $(SHELL) says: never the
+   environment's SHELL, and a makefile that sets SHELL changes the macro and nothing else. */
+#ifdef MK_HOST_POSIX
+#define MK_SHELL "/bin/sh"
+#else
+#define MK_SHELL "/initrd/bin/surfsh"
+#endif
+
 static char level[16];                          /* "" or "[1]": a make that a make started says which */
 
 static void say(void *ctx, int kind, const char *file, int line, const char *text) {
@@ -202,26 +210,26 @@ static int definition(struct mk *m, const char *def) {
     return r;
 }
 
-/* "makefile", then "Makefile". Where names ignore case (FAT) the two are one file, and the
-   folder's own spelling is the one to say; any other spelling of it is read as "makefile". */
+/* "GNUmakefile", then "makefile", then "Makefile", as GNU's looks. Where names ignore case (FAT)
+   the last two are one file, and the folder's own spelling is the one to say; any other
+   spelling of it is read as "makefile". */
 static const char *default_makefile(void) {
+    static const char *const name[] = { "GNUmakefile", "makefile", "Makefile" };
     struct tc_buf names;
-    const char *p, *end, *found = NULL;
+    const char *p, *end;
     unsigned long t;
+    int i, found = 3;
 
     tc_buf_init(&names);
     if(!host_list(NULL, ".", &names) && !names.failed) {
         p = names.p;
         end = p ? p + names.len : p;
-        for(; p < end; p += strlen(p) + 1) {
-            if(!strcmp(p, "makefile")) found = "makefile";
-            else if(!strcmp(p, "Makefile") && !found) found = "Makefile";
-        }
+        for(; p < end; p += strlen(p) + 1)
+            for(i = 0; i < found; i++) if(!strcmp(p, name[i])) found = i;
     }
     tc_buf_free(&names);
-    if(!found && host_mtime(NULL, "makefile", &t)) found = "makefile";
-    if(!found && host_mtime(NULL, "Makefile", &t)) found = "Makefile";
-    return found;
+    for(i = 0; found == 3 && i < 3; i++) if(host_mtime(NULL, name[i], &t)) found = i;
+    return found < 3 ? name[found] : NULL;
 }
 
 static int build(struct mk_cmdline *c, struct tc_diag *d, const char *argv0, const char *cwd, int depth) {
@@ -234,7 +242,8 @@ static int build(struct mk_cmdline *c, struct tc_diag *d, const char *argv0, con
     tc_buf_init(&b);
     snprintf(num, sizeof(num), "%d", depth);
     if(environment(m, c->o.env_overrides ? MK_O_ENV_OVERRIDE : MK_O_ENV) || mk_define(m, "MAKE", argv0, MK_O_DEFAULT, 0) ||
-       mk_define(m, "CURDIR", cwd ? cwd : ".", MK_O_DEFAULT, 0) || mk_define(m, "MAKELEVEL", num, MK_O_DEFAULT, 0)) goto done;
+       mk_define(m, "CURDIR", cwd ? cwd : ".", MK_O_DEFAULT, 0) || mk_define(m, "MAKELEVEL", num, MK_O_DEFAULT, 0) ||
+       mk_define(m, "SHELL", MK_SHELL, MK_O_DEFAULT, 0)) goto done;
     if(mk_flags_text(c, &b) || mk_define(m, "MAKEFLAGS", b.p, MK_O_DEFAULT, 1)) goto done;
     b.len = 0;
     for(i = 0; i < c->goals.n; i++) {
@@ -255,6 +264,7 @@ static int build(struct mk_cmdline *c, struct tc_diag *d, const char *argv0, con
             r = 2;
         }
     }
+    if(!r) r = mk_flags_reread(m, c);           /* what the makefiles added to MAKEFLAGS */
     status = r ? 2 : mk_build(m, (const char *const *)c->goals.v, c->goals.n);
 done:
     if(b.failed) tc_say(d, TC_FATAL, NULL, 0, "*** out of memory.  Stop.");
@@ -263,11 +273,28 @@ done:
     return status;
 }
 
+/* $(MAKE): make as it was started. A name with a folder in it that does not begin at the root
+   is made whole with the folder make was started in, so that it still names make after -C or a
+   command's cd. A bare name was found on PATH and will be again. */
+static const char *self_name(const char *argv0) {
+    static char whole[2048];
+    char start[1024];
+
+    if(!strchr(argv0, '/') || argv0[0] == '/' || !getcwd(start, sizeof(start))) return argv0;
+    while(argv0[0] == '.' && argv0[1] == '/') {
+        argv0 += 2;
+        while(argv0[0] == '/') argv0++;
+    }
+    if(strlen(start) + strlen(argv0) + 2 > sizeof(whole)) return argv0;
+    snprintf(whole, sizeof(whole), "%s%s%s", start, start[strlen(start) - 1] == '/' ? "" : "/", argv0);
+    return whole;
+}
+
 int main(int argc, char **argv) {
     static char cwd_buf[1024];
     struct mk_cmdline c;
     struct tc_diag d;
-    const char *flags = getenv("MAKEFLAGS"), *lvl = getenv("MAKELEVEL"), *cwd;
+    const char *flags = getenv("MAKEFLAGS"), *lvl = getenv("MAKELEVEL"), *cwd, *self;
     int i, r = 0, depth = 0, announce, status;
 
     memset(&d, 0, sizeof(d));
@@ -292,6 +319,7 @@ int main(int argc, char **argv) {
         mk_cmdline_free(&c);
         return 0;
     }
+    self = self_name(argc > 0 && argv[0] ? argv[0] : "make");   /* before any -C */
     for(i = 0; i < c.dirs.n; i++) {
         if(chdir(c.dirs.v[i]) < 0) {
             fprintf(stderr, "make%s: *** %s: %s.  Stop.\n", level, c.dirs.v[i], strerror(errno));
@@ -302,7 +330,7 @@ int main(int argc, char **argv) {
     cwd = getcwd(cwd_buf, sizeof(cwd_buf));
     announce = cwd && (c.print_dir > 0 || (!c.print_dir && !c.o.silent && (c.dirs.n || depth)));
     if(announce) printf("make%s: Entering directory '%s'\n", level, cwd);
-    status = build(&c, &d, argc > 0 && argv[0] ? argv[0] : "make", cwd, depth);
+    status = build(&c, &d, self, cwd, depth);
     if(announce) printf("make%s: Leaving directory '%s'\n", level, cwd);
     mk_cmdline_free(&c);
     if(fflush(stdout) == EOF && !status) status = 2;
