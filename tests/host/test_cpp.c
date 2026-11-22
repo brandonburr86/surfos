@@ -484,8 +484,13 @@ static void test_directives(void) {
     OK("a _Pragma ( L\"say \\\"hi\\\\\\\"\" ) b\n", "a\n#pragma say \"hi\\\"\nb\n");
     OK("#define P(x) _Pragma(#x)\n#define LIT(x) P(lit x)\nLIT(1) int y;\n", "#pragma lit 1\nint y;\n");
     OK("#if 0\n#pragma no\n#endif\n", "");
-    SAYS("_Pragma x\n", "", 1, "t.c:1: error: _Pragma takes a string literal in parentheses\n");
-    SAYS("_Pragma(1) y\n", ") y\n", 1, "_Pragma takes a string literal in parentheses");
+    /* a _Pragma without its ("...") is said, and what stood after it is still the program's */
+    SAYS("_Pragma x\n", "x\n", 1, "t.c:1: error: _Pragma takes a string literal in parentheses\n");
+    SAYS("_Pragma(1) y\n", "(1) y\n", 1, "_Pragma takes a string literal in parentheses");
+    SAYS("_Pragma int x;\n_Pragma(\"a\" \"b\") int y;\n_Pragma\n", "int x;\n(\"a\" \"b\") int y;\n", 1,
+         "t.c:1: error: _Pragma takes a string literal in parentheses\nt.c:2: error: _Pragma takes a string literal in parentheses\n"
+         "t.c:3: error: _Pragma takes a string literal in parentheses\n");
+    SAYS("#define N 2\n_Pragma _Pragma(\"x\") N _Pragma (N) z\n", "#pragma x\n2 (2) z\n", 1, "_Pragma takes a string literal in parentheses");
 
     /* what is not a directive */
     SAYS("#bogus x\n#include_next <a.h>\n#ident \"x\"\n#assert a(b)\n# \"s\"\n#!\ny\n", "y\n", 1,
@@ -594,18 +599,39 @@ static void test_options(void) {
     n_undef = 3;
     SAYS("A B __STDC__\n", "1 B __STDC__\n", 0, "redefined");
     reset_opts();
+    /* what is defined must be a name: nothing else reaches the lines the options are read as */
     opt_def[0] = "1BAD";
     opt_def[1] = "X=1\n#define Y 2";
     opt_def[2] = "";
     opt_def[3] = "=3";
-    n_def = 4;
+    opt_def[4] = "N\n#define INJECTED 1\n";
+    opt_def[5] = "G(a\n#define INJECTED 2\n)=a";
+    opt_def[6] = "A B=1";
+    opt_def[7] = "F(a, b)=a+b";
+    n_def = 8;
     opt_undef[0] = "2";
-    n_undef = 1;
-    SAYS("X Y\n", "1 #define Y 2 Y\n", 1,
-         "<command-line>:1: error: a macro's name must be an identifier, not \"1BAD\"\n"
-         "<command-line>:3: error: a macro's name must be an identifier, not \"1\"\n"
-         "<command-line>:4: error: a macro's name must be an identifier, not \"3\"\n"
-         "<command-line>:5: error: a macro's name must be an identifier, not \"2\"\n");
+    opt_undef[1] = "X\n#define INJECTED 3";
+    opt_undef[2] = "F(a)";
+    n_undef = 3;
+    SAYS("X Y N INJECTED G(1) A B F(1, 2)\n", "1 #define Y 2 Y N INJECTED G(1) A B 1+2\n", 1,
+         "<command-line>:1: error: -D 1BAD: what is defined must be a name\n"
+         "<command-line>:3: error: -D : what is defined must be a name\n"
+         "<command-line>:4: error: -D =3: what is defined must be a name\n"
+         "<command-line>:5: error: -D N\n#define INJECTED 1\n: what is defined must be a name\n"
+         "<command-line>:6: error: -D G(a\n#define INJECTED 2\n)=a: what is defined must be a name\n"
+         "<command-line>:7: error: -D A B=1: what is defined must be a name\n"
+         "<command-line>:9: error: -U 2: what is undefined must be a name\n"
+         "<command-line>:10: error: -U X\n#define INJECTED 3: what is undefined must be a name\n"
+         "<command-line>:11: error: -U F(a): what is undefined must be a name\n");
+    reset_opts();
+    opt_def[0] = "E=a\\";                /* a value ends on its line, whatever it ends in */
+    opt_def[1] = "G=2";
+    opt_def[2] = "H=3 /* open";
+    opt_def[3] = "I=4 \\  ";
+    opt_def[4] = "J=5 // k";
+    opt_def[5] = "K=6";
+    n_def = 6;
+    OK("E|G|H|I|J|K\n", "a\\|2|3|4 \\|5|6\n");
     reset_opts();
 }
 
@@ -697,7 +723,7 @@ static void test_files(void) {
         "hasbad.c:5: error: __has_include needs (\"file\") or (<file>) after it\n"
         "hasbad.c:7: error: \"__has_include\" cannot be a macro's name\n");
     go("nowhere.c");
-    RAN(1, "", "", "-:0: error: cannot read nowhere.c: No such file or directory\n");
+    RAN(2, "", "", "-:0: fatal: cannot read nowhere.c: No such file or directory\n");   /* no source at all is trouble */
     CHECK(out.len == 0);
     reset_opts();
 }

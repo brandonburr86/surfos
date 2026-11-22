@@ -83,7 +83,9 @@ def main(argv):
         check('an output that cannot be made', r[0] == 2 and r[1] == '' and r[2].startswith('cpp: nowhere/out.i: '), r)
 
         r = run(['nothere.c'])
-        check('a file that is not there', r[0] == 1 and r[1] == '' and r[2].startswith('cpp: error: cannot read nothere.c: '), r)
+        check('a file that is not there is trouble: status 2', r[0] == 2 and r[1] == '' and r[2].startswith('cpp: error: cannot read nothere.c: '), r)
+        r = run(['-P', '-DX\n#define Y 2', '-U', 'A\n#define Z 3', 'a.h'], b'')
+        check('-D and -U take a name', r[0] == 1 and r[1] == '' and r[2].count('must be a name') == 2, r)
         for args, said in ((['-x', 'a.c'], 'cpp: unknown option: -x\n'), (['a.c', '-I'], 'cpp: this option needs something after it: -I\n'),
                            (['a.c', 'a.h'], 'cpp: one file at a time: a.h\n'), (['--help'], 'cpp: unknown option: --help\n')):
             r = run(args)

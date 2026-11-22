@@ -342,6 +342,18 @@ static void pragma_op(struct cpp *c, struct tok *name) {
     if(!cpp_is(r, P_RPAREN)) {
         if(!c->nomem && !c->stop)
             cpp_say_at(c, TC_ERROR, name->file, name->line, "_Pragma takes a string literal in parentheses");
+        if(r) {                                         /* what was looked at is the program's still: it goes */
+            r->next = c->top.head;                      /* back in front of the text, in its order, and only */
+            c->top.head = r;                            /* the _Pragma itself is dropped */
+        }
+        if(s) {
+            s->next = c->top.head;
+            c->top.head = s;
+        }
+        if(l) {
+            l->next = c->top.head;
+            c->top.head = l;
+        }
         return;
     }
     b->len = 0;
@@ -411,7 +423,24 @@ static void run_lines(struct cpp *c, const char *name, struct tc_buf *text) {
     while(cpp_read_token(c, READ_ON)) { }                     /* there is nothing but directives in it */
 }
 
-/* The predefined names, then -D and -U as the lines they stand for. */
+/* 1 when s[0..n) is what -D and -U name: an identifier, and where params are allowed its parameters in
+   parentheses after it. Nothing else may reach the lines below, where a newline would start a directive. */
+static int option_name(const char *s, size_t n, int params) {
+    size_t i = 0;
+
+    if(n == 0 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z') || s[0] == '_')) return 0;
+    while(i < n && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_')) i++;
+    if(i == n) return 1;
+    if(!params || s[i] != '(' || s[n - 1] != ')') return 0;
+    for(i++; i < n - 1; i++)
+        if(!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_' ||
+             s[i] == ',' || s[i] == '.' || s[i] == ' ' || s[i] == '\t')) return 0;
+    return 1;
+}
+
+/* The predefined names, then -D and -U as the lines they stand for: line n of <command-line> is the n-th
+   of them. A value is closed off with an empty comment, so that one ending in a backslash or inside a
+   comment of its own ends on its line. */
 static void options(struct cpp *c) {
     const struct cpp_opts *o = c->o;
     struct tc_buf b;
@@ -426,20 +455,32 @@ static void options(struct cpp *c) {
     for(i = 0; i < o->n_defines; i++) {
         s = o->defines[i];
         eq = strchr(s, '=');
-        tc_buf_puts(&b, "#define ");
-        if(!eq) {
-            tc_buf_puts(&b, s);
-            tc_buf_puts(&b, " 1");
+        if(!option_name(s, eq ? (size_t)(eq - s) : strlen(s), 1)) {
+            tc_say(c->d, TC_ERROR, "<command-line>", i + 1, "-D %.40s: what is defined must be a name", s);
+            if(tc_too_many(c->d)) c->stop = 1;
         } else {
-            tc_buf_put(&b, s, (size_t)(eq - s));
-            tc_buf_putc(&b, ' ');
-            for(s = eq + 1; *s; s++) tc_buf_putc(&b, *s == '\n' || *s == '\r' ? ' ' : *s);
+            tc_buf_puts(&b, "#define ");
+            if(!eq) {
+                tc_buf_puts(&b, s);
+                tc_buf_puts(&b, " 1");
+            } else {
+                tc_buf_put(&b, s, (size_t)(eq - s));
+                tc_buf_putc(&b, ' ');
+                for(s = eq + 1; *s; s++) tc_buf_putc(&b, *s == '\n' || *s == '\r' ? ' ' : *s);
+                tc_buf_puts(&b, "/**/");
+            }
         }
         tc_buf_putc(&b, '\n');
     }
     for(i = 0; i < o->n_undefs; i++) {
-        tc_buf_puts(&b, "#undef ");
-        for(s = o->undefs[i]; *s; s++) tc_buf_putc(&b, *s == '\n' || *s == '\r' ? ' ' : *s);
+        s = o->undefs[i];
+        if(!option_name(s, strlen(s), 0)) {
+            tc_say(c->d, TC_ERROR, "<command-line>", o->n_defines + i + 1, "-U %.40s: what is undefined must be a name", s);
+            if(tc_too_many(c->d)) c->stop = 1;
+        } else {
+            tc_buf_puts(&b, "#undef ");
+            tc_buf_puts(&b, s);
+        }
         tc_buf_putc(&b, '\n');
     }
     if(b.len || b.failed) run_lines(c, "<command-line>", &b);
@@ -498,9 +539,9 @@ int cpp_run(const struct cpp_opts *o, const char *path, struct tc_buf *out, stru
     if(!c.nomem && !c.stop) {
         tc_buf_init(&text);
         r = o->files->load(o->files->ctx, path, &text);
-        if(r < 0 && !text.failed) {
+        if(r < 0 && !text.failed) {                     /* no source at all: trouble, not a mistake in one */
             tc_buf_free(&text);
-            tc_say(d, TC_ERROR, NULL, 0, "cannot read %s: %s", path, strerror(-r));
+            tc_say(d, TC_FATAL, NULL, 0, "cannot read %s: %s", path, strerror(-r));
         } else if(cpp_push_text(&c, path, path, &text, NULL) == 0) {
             c.oline = 1;
             c.ofile = c.src->name;
