@@ -192,6 +192,25 @@ $(BUILD)/user/bin/wcode: $(WCODE_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(WCODE_OBJ) $(USER_LIB)
 -include $(WCODE_OBJ:.o=.d)
 USER_PROGS  += wkit          # 11/05/26 (the desktop applications, track kit): every widget of libgui's toolkit
+USER_PROGS  += cpp           # 11/22/26 (the C toolchain, track cpp): the C preprocessor, user/cc/cpp/
+# 11/22/26 (the C toolchain, track cpp): cpp. The preprocessor is a library with one entry point, cpp_run() (user/cc/tc.h),
+# and no system call in it (lex, cpp, direct, macro, expr); main.c is the program, with what every stage shares
+# (user/cc/tcbuf.c, tcfile.c), built here into objects of its own.
+TCCPP_LIB_SRC = $(addprefix user/cc/cpp/,lex.c cpp.c direct.c macro.c expr.c)
+TCCPP_OBJ     = $(TCCPP_LIB_SRC:user/cc/cpp/%.c=$(BUILD)/user/tc-cpp/%.o) $(addprefix $(BUILD)/user/tc-cpp/,main.o tcbuf.o tcfile.o)
+$(BUILD)/user/tc-cpp/%.o: user/cc/cpp/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/tc-cpp/%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/cpp: $(TCCPP_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(TCCPP_OBJ) $(USER_LIB)
+-include $(TCCPP_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)

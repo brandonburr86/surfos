@@ -1,0 +1,79 @@
+cpp - the C preprocessor
+
+SYNOPSIS
+    cpp [-P] [-I dir] [-D name[=value]] [-U name] [-o out] [file]
+
+DESCRIPTION
+    cpp reads a C source, or standard input when there is no file or
+    it is -, and writes the text a C compiler reads: the macros are
+    replaced, every #include file stands where its line stood, the
+    groups an #if leaves out are gone, and a comment is a space.
+    It is the first stage of cc, as a program of its own.
+
+    It is the preprocessor of ISO C99: macros with and without
+    arguments, # and ##, __VA_ARGS__, #if with defined and 64-bit
+    arithmetic, #ifdef #ifndef #elif #else #endif, #include "x" and
+    <x>, #define #undef #line #error #pragma, _Pragma, and the names
+    __FILE__ __LINE__ __DATE__ __TIME__. #warning and __has_include
+    are known too. It predefines
+
+        __STDC__ 1          __STDC_VERSION__ 199901L
+        __STDC_HOSTED__ 1   __i386__ 1
+        __surfos__ 1        __SURFCC__ 1
+        __CHAR_BIT__ 8      __SIZEOF_INT__ 4
+        __SIZEOF_LONG__ 4   __SIZEOF_POINTER__ 4
+        __SIZE_TYPE__ unsigned int
+        __PTRDIFF_TYPE__ int
+
+    and never __GNUC__.
+
+    A line of the output is a line of the source, and a line
+
+        # 12 "file.c"
+
+    says that what follows is line 12 of file.c, wherever the next
+    text is from another file or more than a few lines on. A macro's
+    replacement stands on the line of its name. #pragma lines go
+    through as they are, but #pragma once, which is obeyed.
+
+    #include "x" looks beside the file that asks, then in the -I
+    folders in their order, then in /initrd/include (or the folder
+    the variable SURFCC_INCLUDE names). <x> looks in the last two.
+    A header whose whole text is inside #ifndef NAME ... #endif is
+    not read again while NAME is defined.
+
+    What it does not do: trigraphs (??= is three characters), the
+    GNU forms #include_next, #ident, #assert, named variable
+    arguments (args...) and , ## __VA_ARGS__, binary constants in
+    #if, and $ in names. Each is an error with its line, not
+    something passed over. Two spellings of one path (a/../x.h, or
+    another case on FAT) are two files to #pragma once. A macro's
+    call ends in the file it began in: its ( and ) are not looked
+    for past the file's end.
+
+    The limits: a file of 16 MB, 64 files open inside one another,
+    256 #if inside one another, 200 macro calls inside one another's
+    arguments, and a line whose macros make a million tokens.
+
+OPTIONS
+    -I dir      Look for #include files in dir too. Several add up.
+    -D name     Define name as 1 before the file is read.
+    -D name=value
+                Define name as value; -D 'f(x)=x+1' takes arguments.
+    -U name     Undefine name. Every -U comes after every -D.
+    -P          No # 12 "file.c" lines, and no empty lines.
+    -o out      Write to the file out. It is replaced only when
+                there was no error: until then the text is in
+                out.tmp beside it.
+
+STATUS
+    0, 1 when the source had errors (each is said as file:line:
+    error: text; the text is still written to standard output), 2
+    for trouble: no memory, an output that cannot be written, a
+    wrong option.
+
+EXAMPLES
+    cpp /hda1/HELLO.C
+    cpp -P -DDEBUG -I /hda1/INC /hda1/MAIN.C
+    cpp -o /hda1/MAIN.I /hda1/MAIN.C
+    echo '__DATE__ __SURFCC__' | cpp -P
