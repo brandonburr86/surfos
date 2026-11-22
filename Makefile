@@ -1554,6 +1554,8 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 # program for what its main adds (options, standard input, -o, the statuses). oracle.py puts every
 # .c and .h under user/ through the tool and through gcc -E -P and compares token for token (it says so and passes
 # where there is no GCC). Sanitizer runs are the Mac's: test_cpp.c's header says how.
+# 11/22/26 (the review's round): oracle.py also holds the tool to tests/host/cpp/kept/, hard sources with what GCC made
+# of each kept beside it, with or without a GCC; where there is one, the kept text is held to it too.
 TCCPP_HOST_SRC = $(TCCPP_LIB_SRC) user/cc/tcbuf.c
 TCCPP_HOST_DEP = $(TCCPP_HOST_SRC) user/cc/cpp/cpp.h user/cc/tc.h
 $(BUILD)/host/tc/cpp: user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_DEP) user/bin/saveutil.h tests/host/cli/cli_host.h
