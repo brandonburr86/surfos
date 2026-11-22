@@ -19,7 +19,7 @@ from that description:
     other pattern matches: nothing looks for x.c.o;
   - first a rule all of whose prerequisites are there or are named in a makefile, then one whose
     missing prerequisites another implicit rule can make (MK_CHAIN_DEPTH rules at most, no rule
-    twice in a chain, MK_SEARCH_MAX names in all);
+    twice in a chain, MK_SEARCH_MAX rules and names tried in all, and giving up is said);
   - among those that apply, the one whose % matched least, and of equals the first.
 
 What it does not do: delete the files in the middle of a chain afterwards. Nothing make did not
@@ -43,7 +43,7 @@ struct mk_file *mk_file_get(struct mk *m, const char *name, size_t n, int create
         return NULL;
     }
     h = mk_hash(name, n);
-    for(f = m->files[h]; f; f = f->hnext) if(!strncmp(f->name, name, n) && !f->name[n]) return f;
+    for(f = m->files[h]; f; f = f->hnext) if(strlen(f->name) == n && !memcmp(f->name, name, n)) return f;
     if(!create) return NULL;
     f = mk_alloc(m, sizeof(*f));
     if(f) f->name = mk_strn(m, name, n);
@@ -148,6 +148,7 @@ int mk_rules_finish(struct mk *m) {
     m->rules_done = 1;
     for(f = m->file_first; f; f = f->next) {
         if(!f->is_target || !f->cmd || f->deps || f->name[0] != '.' || strchr(f->name, '/')) continue;
+        if(m->o.no_builtin && f->cmd->builtin) continue;       /* -r, also when a makefile put it into MAKEFLAGS */
         n = strlen(f->name);
         p = m->suffixes.p;
         end = p ? p + m->suffixes.len : p;
@@ -171,20 +172,21 @@ struct found {
     size_t dir;                 /* the length of the folder part that goes before the stem */
 };
 
-/* The name a rule's prerequisite stands for: the folder goes back on where the stem goes in. */
-static struct mk_file *dep_file(struct mk *m, const struct mk_pdep *d, const char *name, const struct found *fo) {
-    struct mk_file *g;
+/* The name a rule's prerequisite stands for: the folder goes back on where the stem goes in.
+   NULL with *fits 0 when the name would be longer than a name may be: the rule then does not
+   apply (a long target must not end the build because some rule would add a suffix to it);
+   NULL with *fits 1 for no memory. */
+static struct mk_file *dep_file(struct mk *m, const struct mk_pdep *d, const char *name, const struct found *fo, int *fits) {
+    struct mk_file *g = NULL;
     struct tc_buf b;
 
+    *fits = 1;
     tc_buf_init(&b);
     if(strchr(d->name, '%')) tc_buf_put(&b, name, fo->dir);
     mk_pat_put(&b, d->name, strlen(d->name), fo->stem.p, fo->stem.n);
-    if(b.failed) {
-        tc_buf_free(&b);
-        mk_nomem(m);
-        return NULL;
-    }
-    g = mk_file_get(m, b.p, b.len, 1);
+    if(b.failed) mk_nomem(m);
+    else if(!b.len || b.len > MK_NAME_MAX) *fits = 0;
+    else g = mk_file_get(m, b.p, b.len, 1);
     tc_buf_free(&b);
     return g;
 }
@@ -198,10 +200,11 @@ static int search(struct mk *m, struct mk_file *f, int depth, struct found *out)
     struct mk_file *g;
     struct found fo, best, sub;
     struct mk_str stem;
-    int typed, pass, ok, slash, got;
+    int typed, pass, ok, slash, got, fits;
 
     typed = mk_ends_with_suffix(m, name, n) != 0;
     for(r = m->prules; r && !typed; r = r->next) {
+        if(++m->search_steps > MK_SEARCH_MAX) return 0;
         if(r->any) continue;
         slash = strchr(r->target, '/') != NULL;
         typed = slash ? mk_pat_match(r->target, strlen(r->target), name, n, &stem)
@@ -212,6 +215,7 @@ static int search(struct mk *m, struct mk_file *f, int depth, struct found *out)
     best.stem.n = 0;
     for(pass = 0; pass < 2 && !best.rule; pass++) {
         for(r = m->prules; r; r = r->next) {
+            if(++m->search_steps > MK_SEARCH_MAX) return 0;   /* every rule looked at counts, not only its prerequisites */
             if(!r->cmd || r->in_use || (r->any && typed)) continue;
             slash = strchr(r->target, '/') != NULL;
             fo.rule = r;
@@ -221,9 +225,9 @@ static int search(struct mk *m, struct mk_file *f, int depth, struct found *out)
             ok = 1;
             for(d = r->deps; d && ok; d = d->next) {
                 if(++m->search_steps > MK_SEARCH_MAX) return 0;
-                g = dep_file(m, d, name, &fo);
-                if(!g) return -1;
-                if(g == f) { ok = 0; break; }
+                g = dep_file(m, d, name, &fo, &fits);
+                if(!g && fits) return -1;
+                if(!g || g == f) { ok = 0; break; }
                 if(g->mentioned || g->is_target || (!g->phony && mk_exists(m, g))) continue;
                 if(!pass || depth >= MK_CHAIN_DEPTH) { ok = 0; break; }
                 r->in_use = 1;
@@ -248,18 +252,20 @@ int mk_implicit(struct mk *m, struct mk_file *f) {
     struct mk_file *g;
     struct found fo;
     struct tc_buf b;
-    int r;
+    int r, fits;
 
     if(f->searched) return f->cmd != NULL;
     f->searched = 1;
     m->search_steps = 0;
     r = search(m, f, 0, &fo);
+    if(m->search_steps > MK_SEARCH_MAX)
+        tc_say(m->diag, TC_WARNING, NULL, 0, "the search for a rule that makes '%s' was given up after %ld tries", f->name, MK_SEARCH_MAX);
     if(r <= 0) return r;
     old = f->deps;
     tail = f->deps_tail;
     f->deps = f->deps_tail = NULL;
     for(d = fo.rule->deps; d; d = d->next) {
-        g = dep_file(m, d, f->name, &fo);
+        g = dep_file(m, d, f->name, &fo, &fits);
         if(!g || mk_file_dep(m, f, g, d->order_only)) return -1;
     }
     if(old) {

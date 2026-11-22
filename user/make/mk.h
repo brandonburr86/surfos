@@ -51,7 +51,7 @@ This source is in the language SurfOS's own compiler takes (the brief, "It compi
 #define MK_COND_DEPTH    64                     /* conditionals inside conditionals */
 #define MK_GRAPH_DEPTH   200                    /* a target's prerequisite's prerequisite's ... */
 #define MK_CHAIN_DEPTH   6                      /* implicit rules one after another */
-#define MK_SEARCH_MAX    20000L                 /* names tried in the search for one target's rule */
+#define MK_SEARCH_MAX    100000L                /* rules and names tried in the search for one target's rule */
 #define MK_GLOB_MAX      4096                   /* names one wildcard gives */
 #define MK_CALL_ARGS     32                     /* $(call)'s arguments, and or's and and's */
 #define MK_STEP          2                      /* seconds: FAT's step for a file's time */
@@ -142,6 +142,8 @@ void mk_cmdline_free(struct mk_cmdline *c);
    known or lacks its argument, or for no memory. */
 int mk_args_parse(struct mk_cmdline *c, int argc, char *const *argv, struct tc_diag *d);
 int mk_flags_parse(struct mk_cmdline *c, const char *makeflags, struct tc_diag *d);
+/* MAKEFLAGS as the makefiles left it, once they are read: what they added is in force from then on (c and m). */
+int mk_flags_reread(struct mk *m, struct mk_cmdline *c);
 /* MAKEFLAGS for the makes that the commands start: the letters, then the macros. 0 or -1. */
 int mk_flags_text(const struct mk_cmdline *c, struct tc_buf *out);
 extern const char mk_usage[];
@@ -197,6 +199,7 @@ struct mk_file {
     unsigned char is_target;    /* a rule names it at the left */
     unsigned char mentioned;    /* a rule names it at all: it "ought to exist" */
     unsigned char phony, silent, ignore;
+    unsigned char precious;     /* .PRECIOUS: never deleted, whatever .DELETE_ON_ERROR says */
     unsigned char state;        /* MK_NEW, MK_BUSY, MK_DONE */
     unsigned char failed;
     unsigned char stat_done, exists;
@@ -259,6 +262,7 @@ struct mk {
     long ncmds;                                 /* commands run, or said under -n */
     int question_hit;
     int future_said;
+    unsigned long clock;                        /* the clock as last read (mkbuild.c, ahead_of_clock()) */
     int env_stale;                              /* a macro was set since the commands' environment was */
     int env_busy;
     unsigned long gen;                          /* for mk_file.mark */

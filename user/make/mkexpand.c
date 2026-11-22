@@ -191,25 +191,42 @@ struct call {
     const char *name;
 };
 
+/* Where the text find (not empty) first is in hay, or NULL; *over is set when the search took
+   the line past its steps. The plain search is slow only when long beginnings of find keep
+   matching (a megabyte of a's looked through for a's and a b), so the bytes compared are what is
+   counted, 64 to a step: no line can make more than MK_STEPS_MAX * 64 of them. */
+static const char *find_text(struct mk *m, const char *hay, size_t hn, const char *find, size_t fn, int *over) {
+    const char *q;
+    size_t i = 0, k, work = 0;
+
+    while(fn <= hn && i <= hn - fn) {
+        q = memchr(hay + i, find[0], hn - fn - i + 1);
+        if(!q) return NULL;
+        i = (size_t)(q - hay);
+        for(k = 1; k < fn && hay[i + k] == find[k]; k++);
+        if(k == fn) return q;
+        work += k;
+        if(work >= 64) {
+            if(step(m, (long)(work / 64))) { *over = 1; return NULL; }
+            work %= 64;
+        }
+        i++;
+    }
+    return NULL;
+}
+
 static int fn_subst(struct mk *m, struct call *c, struct tc_buf *out) {
     const char *s = c->a[2].p, *end = s + c->a[2].n, *hit;
     size_t fn = c->a[0].n;
+    int over = 0;
 
     if(!fn) {                                   /* nothing to look for: the text, and "to" after it */
         if(mk_put(m, out, s, c->a[2].n)) return -1;
         return mk_put(m, out, c->a[1].p, c->a[1].n);
     }
     while(s < end) {
-        hit = NULL;
-        if((size_t)(end - s) >= fn) {
-            const char *q = s;
-
-            while((q = memchr(q, c->a[0].p[0], (size_t)(end - q) - fn + 1)) != NULL) {
-                if(!memcmp(q, c->a[0].p, fn)) { hit = q; break; }
-                q++;
-                if((size_t)(end - q) < fn) break;
-            }
-        }
+        hit = find_text(m, s, (size_t)(end - s), c->a[0].p, fn, &over);
+        if(over) return -1;
         if(!hit) return mk_put(m, out, s, (size_t)(end - s));
         if(mk_put(m, out, s, (size_t)(hit - s)) || mk_put(m, out, c->a[1].p, c->a[1].n)) return -1;
         s = hit + fn;
@@ -248,12 +265,10 @@ static int fn_strip(struct mk *m, struct call *c, struct tc_buf *out) {
 }
 
 static int fn_findstring(struct mk *m, struct call *c, struct tc_buf *out) {
-    size_t fn = c->a[0].n, i;
+    int over = 0;
 
-    if(fn > c->a[1].n) return 0;
-    for(i = 0; i + fn <= c->a[1].n; i++)
-        if(!memcmp(c->a[1].p + i, c->a[0].p, fn)) return mk_put(m, out, c->a[0].p, fn);
-    return 0;
+    if(!c->a[0].n || !find_text(m, c->a[1].p, c->a[1].n, c->a[0].p, c->a[0].n, &over)) return over ? -1 : 0;
+    return mk_put(m, out, c->a[0].p, c->a[0].n);
 }
 
 /* filter and filter-out: the words of the text that match one of the patterns, or none of them */
@@ -495,14 +510,27 @@ static int fn_or(struct mk *m, struct call *c, struct tc_buf *out) {
     return r;
 }
 
+struct function;
+static const struct function *function_named(const char *s, size_t n);
+static int function_call(struct mk *m, const struct function *f, struct call *c, struct tc_buf *out);
+
 static int fn_call(struct mk *m, struct call *c, struct tc_buf *out) {
     struct binding b[MK_CALL_ARGS + 1];
+    const struct function *f;
     struct mk_macro *v;
+    struct call inner;
     const char *nm = c->a[0].p;
     size_t nn = mk_trim(&nm, c->a[0].n);
     char num[4];
     int i, k, r = 0, bound = 0;
 
+    f = function_named(nm, nn);
+    if(f) {                                     /* $(call subst,a,b,text) is $(subst a,b,text) */
+        inner = *c;
+        for(i = 0; i < MK_CALL_ARGS; i++) inner.a[i] = c->a[i + 1];
+        inner.n = c->n - 1;
+        return function_call(m, f, &inner, out);
+    }
     /* every number a call could have set is set, so that $(3) inside is never an outer call's */
     for(i = 0; i <= MK_CALL_ARGS && !r; i++) {
         k = 0;
@@ -532,10 +560,14 @@ static struct mk_macro *named(struct mk *m, const struct mk_str *a) {
 
 static int fn_origin(struct mk *m, struct call *c, struct tc_buf *out) {
     struct mk_macro *v = named(m, &c->a[0]);
-    const char *s = mk_origin_name(v ? v->origin : MK_O_UNDEFINED);
+    const char *s = mk_origin_name(v ? v->origin : MK_O_UNDEFINED), *nm = c->a[0].p;
+    size_t n = mk_trim(&nm, c->a[0].n);
 
     /* as GNU's says it: -e's macro is "environment" until the makefile tries to set it */
     if(v && v->origin == MK_O_ENV_OVERRIDE && !v->contested) s = mk_origin_name(MK_O_ENV);
+    /* $@ and the rest, as GNU's says them: automatic inside a recipe; outside one only the D and F forms are */
+    if(!v && n >= 1 && n <= 2 && strchr("@%<?^+|*", nm[0]) && (n == 2 ? nm[1] == 'D' || nm[1] == 'F' : m->cur != NULL))
+        s = mk_origin_name(MK_O_AUTOMATIC);
     return mk_put(m, out, s, strlen(s));
 }
 
@@ -556,17 +588,20 @@ static int fn_value(struct mk *m, struct call *c, struct tc_buf *out) {
 int mk_shell(struct mk *m, const char *text, size_t len, struct tc_buf *out) {
     struct tc_buf cmd, got;
     size_t i, n;
-    int r = -1;
+    int r = -1, status;
 
     tc_buf_init(&cmd); tc_buf_init(&got);
     if(mk_export_all(m)) goto done;
     if(tc_buf_put(&cmd, text, len) || tc_buf_terminate(&cmd)) { mk_nomem(m); goto done; }
-    m->host->shell(m->host->ctx, cmd.p, &got);
+    status = m->host->shell(m->host->ctx, cmd.p, &got);
     if(got.failed) { mk_nomem(m); goto done; }
+    if(status < 0) mk_warn(m, "the command of $(shell) or != could not be started: %s", strerror(-status));
     n = got.len;
     while(n && (got.p[n - 1] == '\n' || got.p[n - 1] == '\r')) n--;
     for(i = 0; i < n; i++) {
-        if(got.p[i] == '\r' && i + 1 < n && got.p[i + 1] == '\n') continue;
+        /* a 0 byte is dropped: a makefile's text has none, and a name with one in it would end there for
+           everything that takes names as C strings */
+        if(!got.p[i] || (got.p[i] == '\r' && i + 1 < n && got.p[i + 1] == '\n')) continue;
         if(mk_put(m, out, got.p[i] == '\n' ? " " : got.p + i, 1)) goto done;
     }
     r = 0;
@@ -629,19 +664,39 @@ static const struct function {
     { "guile", 1, 1, 1, fn_absent },
 };
 
+static const struct function *function_named(const char *s, size_t n) {
+    size_t i;
+
+    for(i = 0; i < sizeof(functions) / sizeof(functions[0]); i++)
+        if(strlen(functions[i].name) == n && !memcmp(functions[i].name, s, n)) return &functions[i];
+    return NULL;
+}
+
 /* body begins with a function's name and a blank: which one, and where its arguments begin */
 static const struct function *function_of(const char *body, size_t n, size_t *args) {
-    size_t k = 0, i;
+    const struct function *f;
+    size_t k = 0;
 
     while(k < n && ((body[k] >= 'a' && body[k] <= 'z') || body[k] == '-')) k++;
     if(!k || k == n || !mk_space((unsigned char)body[k])) return NULL;
-    for(i = 0; i < sizeof(functions) / sizeof(functions[0]); i++) {
-        if(strlen(functions[i].name) != k || memcmp(functions[i].name, body, k)) continue;
-        while(k < n && mk_space((unsigned char)body[k])) k++;
-        *args = k;
-        return &functions[i];
+    f = function_named(body, k);
+    if(!f) return NULL;
+    while(k < n && mk_space((unsigned char)body[k])) k++;
+    *args = k;
+    return f;
+}
+
+/* the function on arguments that are expanded already (or its own to expand) */
+static int function_call(struct mk *m, const struct function *f, struct call *c, struct tc_buf *out) {
+    int i;
+
+    if(c->n < f->min) {
+        mk_error(m, "the function %s takes %d argument%s, and has %d", f->name, f->min, f->min == 1 ? "" : "s", c->n);
+        return -1;
     }
-    return NULL;
+    for(i = c->n; i <= MK_CALL_ARGS; i++) { c->a[i].p = ""; c->a[i].n = 0; }
+    c->name = f->name;
+    return f->fn(m, c, out);
 }
 
 /* The arguments, cut at the commas that are in no brackets of the call's own kind, expanded
@@ -659,6 +714,11 @@ static int function(struct mk *m, const struct function *f, const char *s, size_
     for(;; p++) {
         if(p < end && *p == open) depth++;
         else if(p < end && *p == shut) depth--;
+        if(p < end && *p == ',' && !depth && c.n + 1 == f->max && f->max == MK_CALL_ARGS) {
+            /* call, or and and take any number: past the limit the rest must not quietly join the last one */
+            mk_error(m, "the function %s has more than %d arguments", f->name, MK_CALL_ARGS - (f->fn == fn_call));
+            return -1;
+        }
         if(p == end || (*p == ',' && !depth && c.n + 1 < f->max)) {
             c.a[c.n].p = start;
             c.a[c.n].n = (size_t)(p - start);
@@ -667,13 +727,8 @@ static int function(struct mk *m, const struct function *f, const char *s, size_
             if(p == end) break;
         }
     }
-    if(c.n < f->min) {
-        mk_error(m, "the function %s takes %d argument%s, and has %d", f->name, f->min, f->min == 1 ? "" : "s", c.n);
-        return -1;
-    }
-    for(i = c.n; i <= MK_CALL_ARGS; i++) { c.a[i].p = ""; c.a[i].n = 0; }
     if(step(m, 1)) return -1;
-    if(f->lazy) return f->fn(m, &c, out);
+    if(f->lazy) return function_call(m, f, &c, out);
     tc_buf_init(&args);
     for(i = 0; i < c.n; i++) {
         off[i] = args.len;
@@ -685,7 +740,7 @@ static int function(struct mk *m, const struct function *f, const char *s, size_
         c.a[i].p = args.p + off[i];
         c.a[i].n = off[i + 1] - off[i] - 1;
     }
-    r = f->fn(m, &c, out);
+    r = function_call(m, f, &c, out);
 done:
     tc_buf_free(&args);
     return r;

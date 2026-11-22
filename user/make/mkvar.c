@@ -21,7 +21,8 @@ for a whole build.
 struct mk_macro *mk_macro_find(struct mk *m, const char *name, size_t n) {
     struct mk_macro *v = m->macros[mk_hash(name, n)];
 
-    for(; v; v = v->hnext) if(!strncmp(v->name, name, n) && !v->name[n]) return v;
+    /* by length: a looked-up name is n bytes and need not end in a 0, and the stored one must not be read past its own */
+    for(; v; v = v->hnext) if(strlen(v->name) == n && !memcmp(v->name, name, n)) return v;
     return NULL;
 }
 

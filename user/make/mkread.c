@@ -16,8 +16,9 @@ describe:
   - A rule: targets : prerequisites [| order-only ones] [; command]. A % in the first target
     makes it a pattern rule; "targets : pattern : prerequisites" is a static pattern rule; names
     with * ? [ become the files that match. The targets that begin with a dot and mean something
-    (.PHONY .SUFFIXES .DEFAULT .SILENT .IGNORE .DELETE_ON_ERROR; .PRECIOUS .SECONDARY
-    .INTERMEDIATE .NOTPARALLEL .POSIX taken and without effect here) are acted on.
+    (.PHONY .SUFFIXES .DEFAULT .SILENT .IGNORE .DELETE_ON_ERROR .PRECIOUS; .SECONDARY
+    .INTERMEDIATE .NOTPARALLEL .POSIX taken and without effect here, where make deletes no
+    file of a chain and runs one command at a time) are acted on.
 
 What this make does not do is said with the line and stops the reading, never passed over: rules
 with ::, a macro for one target (target: NAME = value), several pattern targets in one rule, vpath,
@@ -41,6 +42,10 @@ struct reader {
     const char *name;           /* the file, for the recipes' messages */
     const char *p, *end;
     int line;                   /* lines taken so far */
+    const char *line_start;     /* the last line, where rule() and logical() count from */
+    struct tc_buf whole;        /* the last line as it was before its comment went */
+    size_t semi_out, semi_in;   /* its first ; outside brackets: where in the line, and where in whole */
+    int has_semi;
     int in_rule;                /* a line with a tab belongs to the rule above */
     struct tc_buf targets;      /* that rule's targets: struct target */
     char *ptarget;              /* or its pattern, waiting to see whether a recipe comes */
@@ -91,11 +96,14 @@ static int too_long(struct reader *r, struct tc_buf *line) {
     return 1;
 }
 
-/* A line that is no command, its continuation lines joined on, without its comment. */
+/* A line that is no command, its continuation lines joined on, without its comment. A # with
+   an odd number of \ before it is a plain #; the \ before a # are halved either way, as in
+   GNU's. A rule's command after ; is the shell's text, where a # is no comment of make's: the
+   line is kept whole too, with the place of its first ; (rule() takes the command from there). */
 static int logical(struct reader *r, struct tc_buf *line) {
     const char *s;
     size_t n, i, o = 0, k;
-    int more, cont = 0;
+    int more, cont = 0, depth = 0;
 
     line->len = 0;
     r->m->line = r->line + 1;
@@ -114,14 +122,28 @@ static int logical(struct reader *r, struct tc_buf *line) {
     }
     if(tc_buf_terminate(line)) mk_nomem(r->m);
     if(too_long(r, line)) return -1;
+    r->whole.len = 0;
+    r->has_semi = 0;
+    if(tc_buf_put(&r->whole, line->p, line->len + 1)) {
+        mk_nomem(r->m);
+        return -1;
+    }
     for(i = 0; i < line->len; i++) {
-        if(line->p[i] == '#') {
+        char c = line->p[i];
+
+        if(c == '#') {
             k = 0;
             while(k < o && line->p[o - 1 - k] == '\\') k++;
+            o -= (k + 1) / 2;                   /* \\# is a \ and a comment, \# a #, \\\# a \ and a # */
             if(!(k & 1)) break;                 /* a comment: the rest is not read */
-            o--;                                /* \# is a # */
+        } else if(c == '$' && (line->p[i + 1] == '(' || line->p[i + 1] == '{')) depth++;
+        else if((c == ')' || c == '}') && depth) depth--;
+        else if(c == ';' && !depth && !r->has_semi) {
+            r->has_semi = 1;
+            r->semi_out = o;
+            r->semi_in = i;
         }
-        line->p[o++] = line->p[i];
+        line->p[o++] = c;
     }
     line->len = o;
     line->p[o] = 0;
@@ -435,7 +457,7 @@ static void define(struct reader *r, const char *rest, int origin) {
     const char *s, *t, *name_end = rest + strlen(rest), *value;
     struct tc_buf body;
     size_t n, i;
-    int depth = 1, op, line = m->line, done = 0, cont = 0, more;
+    int depth = 1, op, line = m->line, done = 0, cont = 0, more, first = 1;
 
     op = find_assign(rest, name_end, &name_end, &value);
     if(!op) {
@@ -453,7 +475,8 @@ static void define(struct reader *r, const char *rest, int origin) {
         } else if(i >= 6 && !memcmp(t, "define", 6) && (i == 6 || mk_blank((unsigned char)t[6]))) depth++;
         else if(i >= 5 && !memcmp(t, "endef", 5) && (i == 5 || mk_blank((unsigned char)t[5]) || t[5] == '#') && !--depth) done = 1;
         if(done) break;
-        if(body.len && !cont) tc_buf_putc(&body, '\n');
+        if(!first && !cont) tc_buf_putc(&body, '\n');      /* between lines; an empty first line is a line too */
+        first = 0;
         more = continues(s, n);
         if(more) {
             n--;
@@ -544,8 +567,11 @@ static int directive(struct reader *r, const char *s) {
     } else if((rest = keyword(s, "undefine")) != NULL) {
         tc_buf_init(&b);
         if(!mk_expand(m, rest, strlen(rest), &b) && b.p) {
+            size_t n;
+
             v = b.p;
-            mk_macro_undefine(m, v, mk_trim(&v, b.len));
+            n = mk_trim(&v, b.len);             /* first: it moves v, which the call below takes too */
+            mk_macro_undefine(m, v, n);
         }
         tc_buf_free(&b);
     } else if(keyword(s, "vpath")) mk_error(m, "vpath is not in SurfOS's make");
@@ -557,13 +583,13 @@ static int directive(struct reader *r, const char *s) {
 
 /* A target that begins with a dot and means something: 1 when t is one, and it is acted on. */
 static int special(struct reader *r, const char *t, const struct tc_buf *deps) {
-    static const char *const quiet[] = { ".PRECIOUS", ".SECONDARY", ".INTERMEDIATE", ".NOTPARALLEL", ".POSIX",
-                                         ".LOW_RESOLUTION_TIME", NULL };
+    static const char *const quiet[] = { ".SECONDARY", ".INTERMEDIATE", ".NOTPARALLEL", ".POSIX", ".LOW_RESOLUTION_TIME", NULL };
     static const char *const absent[] = { ".ONESHELL", ".SECONDEXPANSION", NULL };
     struct mk *m = r->m;
     const char *s = deps->p, *end = s ? s + deps->len : s;
     struct mk_file *f;
     int i, phony = !strcmp(t, ".PHONY"), silent = !strcmp(t, ".SILENT"), ignore = !strcmp(t, ".IGNORE");
+    int precious = !strcmp(t, ".PRECIOUS");
 
     if(t[0] != '.') return 0;
     for(i = 0; quiet[i]; i++) if(!strcmp(t, quiet[i])) return 1;
@@ -581,12 +607,17 @@ static int special(struct reader *r, const char *t, const struct tc_buf *deps) {
             if(mk_known_suffix(m, s, strlen(s))) continue;
             if(tc_buf_put(&m->suffixes, s, strlen(s) + 1)) { mk_nomem(m); break; }
         }
-    } else if(phony || silent || ignore) {
+    } else if(phony || silent || ignore || precious) {
         if(s == end && silent) m->all_silent = 1;
         if(s == end && ignore) m->all_ignore = 1;
         for(; s < end; s += strlen(s) + 1) {
+            /* .PRECIOUS, as GNU's has it: the targets it names are never deleted. A pattern there is about the
+               files in the middle of a chain of rules, which this make never deletes anyway, and with no names
+               it says nothing (unlike .SILENT and .IGNORE). */
+            if(precious && strchr(s, '%')) continue;
             f = mk_file_get(m, s, strlen(s), 1);
             if(!f) break;
+            if(precious) f->precious = 1;
             if(phony) f->phony = f->mentioned = f->is_target = 1;       /* a target that needs no rule */
             if(silent) f->silent = 1;
             if(ignore) f->ignore = 1;
@@ -655,7 +686,7 @@ static void rule(struct reader *r, const char *s) {
     struct mk_file *f;
     struct target tg;
     size_t hn;
-    int is_static = 0;
+    int is_static = 0, patterns, plain;
 
     tc_buf_init(&h); tc_buf_init(&tn); tc_buf_init(&dn); tc_buf_init(&on);
     tpat.p = NULL;
@@ -701,8 +732,17 @@ static void rule(struct reader *r, const char *s) {
     }
     t = tn.p;
     tend = t + tn.len;
-    if(!is_static && strchr(t, '%')) {
-        if(t + strlen(t) + 1 < tend) {
+    for(patterns = plain = 0; !is_static && t < tend; t += strlen(t) + 1) {
+        if(strchr(t, '%')) patterns++;
+        else plain++;
+    }
+    if(patterns && plain) {
+        mk_error(m, "a rule's targets are patterns (with a %%) or plain names, not both");
+        goto done;
+    }
+    t = tn.p;
+    if(patterns) {
+        if(patterns > 1) {
             mk_error(m, "several pattern targets in one rule are not in SurfOS's make");
             goto done;
         }
@@ -732,7 +772,12 @@ static void rule(struct reader *r, const char *s) {
         }
     }
     r->in_rule = 1;
-    if(semi && !m->stop) add_recipe(r, semi + 1, (size_t)(end - semi - 1), m->line);
+    if(semi && !m->stop) {
+        if(r->has_semi && (size_t)(semi - r->line_start) == r->semi_out) {
+            t = r->whole.p + r->semi_in + 1;    /* as it was written: a # in it is the shell's */
+            add_recipe(r, t, strlen(t), m->line);
+        } else add_recipe(r, semi + 1, (size_t)(end - semi - 1), m->line);
+    }
 done:
     tc_buf_free(&h); tc_buf_free(&tn); tc_buf_free(&dn); tc_buf_free(&on);
 }
@@ -750,6 +795,7 @@ int mk_read_text(struct mk *m, const char *name, const char *text, size_t len) {
     if(!r) { mk_nomem(m); return 2; }
     memset(r, 0, sizeof(*r));
     tc_buf_init(&r->targets);
+    tc_buf_init(&r->whole);
     tc_buf_init(&line);
     r->m = m;
     r->name = mk_strn(m, name, strlen(name));
@@ -763,6 +809,7 @@ int mk_read_text(struct mk *m, const char *name, const char *text, size_t len) {
             continue;
         }
         if(logical(r, &line)) break;
+        r->line_start = line.p;
         s = line.p;
         while(mk_blank((unsigned char)*s)) s++;
         if(!*s || conditional(r, s)) continue;
@@ -780,6 +827,7 @@ int mk_read_text(struct mk *m, const char *name, const char *text, size_t len) {
         mk_error(m, "a conditional with no endif");
     }
     tc_buf_free(&r->targets);
+    tc_buf_free(&r->whole);
     tc_buf_free(&line);
     tc_free(r);
     m->file = file;
@@ -804,7 +852,9 @@ int mk_read(struct mk *m, const char *path, int optional) {
     if(!err && b.len && memchr(b.p, 0, b.len)) err = -EINVAL;
     if(err) {
         tc_buf_free(&b);
-        if(optional && err != -ENOMEM) return 0;
+        /* -include passes over a file that is not there, and nothing else: one that is there and cannot be
+           read, or is no makefile, was meant to be read */
+        if(optional && (err == -ENOENT || err == -ENOTDIR)) return 0;
         if(err == -ENOMEM) mk_nomem(m);
         else if(m->file) mk_error(m, "%s: %s", path, err == -EINVAL ? "a makefile is text, and this has a 0 byte" : strerror(-err));
         else mk_error(m, "*** %s: %s.  Stop.", path, err == -EINVAL ? "a makefile is text, and this has a 0 byte" : strerror(-err));

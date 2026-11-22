@@ -114,19 +114,22 @@ static void print_name(struct mk *m) {
 
 /* --- times -------------------------------------------------------------------------------- */
 
+/* A prerequisite whose time is ahead of the clock is said, once in a run, whether or not it
+   decides anything: the clock is wrong, and every build that the file is in goes wrong with
+   it. m->clock is the clock as last read: it only goes on, so a time not ahead of it is not
+   ahead of the clock, and the clock is read again only for one that is. */
+static void ahead_of_clock(struct mk *m, struct mk_file *dep) {
+    if(m->future_said || dep->phony || !mk_exists(m, dep) || dep->mtime <= m->clock + MK_STEP) return;
+    m->clock = m->host->now(m->host->ctx);
+    if(dep->mtime <= m->clock + MK_STEP) return;
+    m->future_said = 1;
+    tc_say(m->diag, TC_WARNING, NULL, 0, "the time of '%s' is ahead of the clock: is the clock right?", dep->name);
+}
+
 /* Is dep a reason to make f again? f's file is there. */
 static int newer(struct mk *m, struct mk_file *f, struct mk_file *dep) {
-    unsigned long now;
-
     if(dep->newest) return 1;
     if(dep->phony || !mk_exists(m, dep)) return 0;
-    if(!m->future_said && dep->mtime > f->mtime) {
-        now = m->host->now(m->host->ctx);
-        if(dep->mtime > now && dep->mtime - now > MK_STEP) {
-            m->future_said = 1;
-            tc_say(m->diag, TC_WARNING, NULL, 0, "the time of '%s' is ahead of the clock: is the clock right?", dep->name);
-        }
-    }
     return dep->mtime >= f->mtime;
 }
 
@@ -168,9 +171,11 @@ int mk_auto(struct mk *m, const char *name, size_t n, struct tc_buf *out) {
     struct mk_file *f = m->cur;
     struct mk_dep *d;
     struct tc_buf stem;
-    int c = name[0], part = 0, any = 0, r = 0, all;
+    int c, part = 0, any = 0, r = 0, all;
     size_t k;
 
+    if(!n) return 0;                            /* $(): no name at all, and nothing of name's to read */
+    c = name[0];
     if(n == 2 && (name[1] == 'D' || name[1] == 'F')) part = name[1];
     else if(n != 1) return 0;
     if(!c || !strchr("@<^+?*|%", c)) return 0;
@@ -253,7 +258,7 @@ static int run_lines(struct mk *m, struct mk_file *f, char *text, int base, int 
         else if((bits & P_IGNORE) || ignored(m, f)) tc_say(m->diag, TC_NOTE, NULL, 0, "[%s] Error %d (ignored)", f->name, status);
         else tc_say(m->diag, TC_ERROR, NULL, 0, "*** [%s] Error %d", f->name, status);
         if((bits & P_IGNORE) || ignored(m, f)) continue;
-        if(m->delete_on_error && !f->phony) {
+        if(m->delete_on_error && !f->phony && !f->precious) {         /* .PRECIOUS names what is never deleted */
             mk_restat(f);
             if(mk_exists(m, f) && (!was || f->mtime != before) && m->host->remove(m->host->ctx, f->name) >= 0)
                 tc_say(m->diag, TC_NOTE, NULL, 0, "*** Deleting file '%s'", f->name);
@@ -344,7 +349,11 @@ static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int d
         }
     }
     must = !exists || m->o.always;
-    for(d = f->deps; d && !must; d = d->next) if(!d->order_only && !d->dropped && newer(m, f, d->file)) must = 1;
+    for(d = f->deps; d; d = d->next) {
+        if(d->order_only || d->dropped) continue;
+        ahead_of_clock(m, d->file);
+        if(!must && newer(m, f, d->file)) must = 1;
+    }
     if(must && f->cmd) {
         r = run_recipe(m, f);
         if(r < 0) return -1;
