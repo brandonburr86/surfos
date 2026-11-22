@@ -72,8 +72,8 @@ static int write_file(const char *path, const struct tc_buf *b) {
     }
     while(done < b->len) {
         w = (long)write(s.fd, b->p + done, b->len - done);
-        if(w <= 0) {
-            fprintf(stderr, "cpp: %s: %s\n", path, strerror(errno));
+        if(w <= 0) {                                    /* 0 is no error of its own, and errno then says nothing */
+            fprintf(stderr, "cpp: %s: %s\n", path, w < 0 ? strerror(errno) : "nothing more could be written");
             su_abort(&s);
             return -1;
         }
