@@ -192,6 +192,39 @@ $(BUILD)/user/bin/wcode: $(WCODE_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(WCODE_OBJ) $(USER_LIB)
 -include $(WCODE_OBJ:.o=.d)
 USER_PROGS  += wkit          # 11/05/26 (the desktop applications, track kit): every widget of libgui's toolkit
+USER_PROGS  += ld ar nm      # 11/22/26 (the C toolchain, track ld): the linker, libraries of objects, symbol lists
+# ld, ar and nm (11/22/26, docs/superpowers/plans/2026-11-22-c-toolchain-ld.md): user/cc/ld/. The linker (link.c,
+# output.c), the ELF reader (elfread.c), the archives (archive.c) and nm's listing (nmlist.c) are libraries without a
+# system call, host-tested by tests/host/test_ld.c; the three mains and ldio.c are all that touches a file (-Iuser/bin
+# for saveutil.h). Each track of the toolchain builds its own objects of what the stages share (user/cc/tcbuf.c,
+# tcfile.c), here as tc_tcbuf.o and tc_tcfile.o.
+TCLD_LIB      = link.o output.o elfread.o archive.o tc_tcbuf.o
+TCLD_IO       = ldio.o tc_tcfile.o
+TCLD_OBJ      = $(addprefix $(BUILD)/user/cc/ld/,ldmain.o armain.o nmmain.o nmlist.o $(TCLD_LIB) $(TCLD_IO))
+$(BUILD)/user/cc/ld/%.o: user/cc/ld/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -Iuser/bin -c $< -o $@
+$(BUILD)/user/cc/ld/tc_%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/ld: $(addprefix $(BUILD)/user/cc/ld/,ldmain.o $(TCLD_LIB) $(TCLD_IO)) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) \
+	    $(addprefix $(BUILD)/user/cc/ld/,ldmain.o $(TCLD_LIB) $(TCLD_IO)) $(USER_LIB)
+$(BUILD)/user/bin/ar: $(addprefix $(BUILD)/user/cc/ld/,armain.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) \
+	    $(addprefix $(BUILD)/user/cc/ld/,armain.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_LIB)
+$(BUILD)/user/bin/nm: $(addprefix $(BUILD)/user/cc/ld/,nmmain.o nmlist.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) \
+	    $(addprefix $(BUILD)/user/cc/ld/,nmmain.o nmlist.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_LIB)
+-include $(TCLD_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)

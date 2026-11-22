@@ -1,0 +1,41 @@
+nm - list the symbols of objects, programs and libraries
+
+SYNOPSIS
+    nm [-gun] [file...]
+
+DESCRIPTION
+    For each symbol of each file nm prints its value in hexadecimal,
+    a letter and its name. A library is listed object by object,
+    each under its name. Without a file, a.out.
+
+    T t   code                    D d   data
+    B b   zeroed data             R r   read-only data
+    A a   an absolute value       C     a common symbol
+    U     undefined: another file has to define it
+    W w   weak; w is also undefined       V v   a weak object
+    N n   in a part a program does not load
+
+    A capital letter is a symbol other files can use, a small one a
+    symbol of its own file only. The order is by name. Symbols that
+    only name a section or a source file are left out.
+
+    What nm does not do: debug symbols (-a), sizes (-S), the names
+    of C++, and the other output formats.
+
+OPTIONS
+    -g    Only the symbols other files can use.
+    -u    Only the undefined symbols.
+    -n    In the order of the values; the undefined ones first.
+
+STATUS
+    0; 1 when a file is damaged or of no kind nm reads; 2 for a file
+    that cannot be read, memory, or a mistake in the command.
+
+EXAMPLES
+    nm hello.o
+    nm -u hello.o
+    nm -n /initrd/bin/hello
+    nm -g /initrd/lib/libsurf.a
+
+SEE ALSO
+    ld, ar
