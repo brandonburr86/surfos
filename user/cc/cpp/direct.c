@@ -14,7 +14,7 @@ are a list, not calls inside calls: 64 deep costs no stack.
 
 A header whose whole text sits inside #ifndef NAME ... #endif is remembered with its NAME, and
 one that says #pragma once: a later #include of the same path while NAME is defined reads nothing.
-Paths are compared as text.
+Paths are compared as text, and found through the table of names, in one step.
 */
 
 #include <errno.h>
@@ -64,7 +64,7 @@ int cpp_push_text(struct cpp *c, const char *shown, const char *path, struct tc_
     s->text = *text;
     tc_buf_init(text);
     s->path = tc_strdup(path);
-    s->name = cpp_fname(c, shown, strlen(shown), 1);    /* a file read twice is two texts, line 1 twice */
+    s->name = cpp_fname(c, shown, strlen(shown));       /* a file read twice is two texts, line 1 twice */
     if(!s->path || !s->name || cpp_clean(c, s->name, &s->text, &s->splice, &nsplice)) {
         c->nomem = 1;
         tc_free(s->path);
@@ -150,19 +150,12 @@ static const char *spelled(struct cpp *c, const struct tok *list) {
 
 /* --- #include ----------------------------------------------------------------------------- */
 
-static struct seen *find_seen(struct cpp *c, const char *path) {
-    struct seen *e;
-
-    for(e = c->seen; e; e = e->next)
-        if(!strcmp(e->path, path)) return e;
-    return NULL;
-}
-
 /* name in the folder dir[0..dn). 1: it is there, and unless probe (or its guard says there is nothing to
    read) it is now the file being read. 0: it is not there. -1: it could not be read (said). */
 static int try_path(struct cpp *c, const char *dir, size_t dn, const char *name, size_t n, int line, int probe) {
     struct tc_buf text;
     struct seen *e;
+    struct sym *y;
     char *path;
     size_t k = 0;
     int r;
@@ -180,7 +173,8 @@ static int try_path(struct cpp *c, const char *dir, size_t dn, const char *name,
     memcpy(path + k, name, n);
     path[k + n] = 0;
 
-    e = find_seen(c, path);
+    y = cpp_lookup(c, path, k + n, 0);
+    e = y ? y->seen : NULL;
     if(e && (e->once || (e->guard && e->guard->macro))) {
         tc_free(path);
         return 1;
@@ -197,13 +191,14 @@ static int try_path(struct cpp *c, const char *dir, size_t dn, const char *name,
     } else if(probe) r = 1;
     else {
         if(!e) {
-            e = tc_malloc(sizeof(*e) + k + n + 1);
+            y = cpp_lookup(c, path, k + n, 1);
+            e = y ? tc_malloc(sizeof(*e)) : NULL;
             if(e) {
                 e->guard = NULL;
                 e->once = 0;
-                memcpy(e->path, path, k + n + 1);
                 e->next = c->seen;
                 c->seen = e;
+                y->seen = e;
             } else c->nomem = 1;
         }
         r = e && cpp_push_text(c, path, path, &text, e) == 0 ? 1 : -1;
@@ -492,7 +487,8 @@ static void do_line(struct cpp *c, struct tok *t, int line, int marker) {
             c->nomem = 1;
             return;
         }
-        f = cpp_fname(c, b->p ? b->p : "", b->len, 0);
+        if(strlen(c->src->name->name) == b->len && !memcmp(c->src->name->name, b->p ? b->p : "", b->len)) f = c->src->name;
+        else f = cpp_fname(c, b->p ? b->p : "", b->len);
         if(!f) return;
         if(!marker) no_more(c, u->next, "line", line);
     }
@@ -574,9 +570,11 @@ static void directive(struct cpp *c) {
 /* --- the text's tokens -------------------------------------------------------------------- */
 
 /* The next token of the text, directives obeyed on the way; NULL at the end of the first file, or when
-   the run is ending. READ_PAREN: a macro's name was read and its ( is looked for. A directive or the
-   file's end then ends the search: NULL too, with the directive or the end still to come. READ_ARGS: a
-   call's arguments are being read, which the file's end ends in the same way. */
+   the run is ending. READ_PAREN: a macro's name was read and its ( is looked for: the ( if the next token
+   is one, and NULL otherwise, with that token (or directive, or the file's end) still to come: it is
+   looked at quietly and the text is put back, so nothing of it is kept in the arena, and what there is to
+   say of it is said when it is read. READ_ARGS: a call's arguments are being read, which the file's end
+   ends: NULL, and the end is still to come. */
 struct tok *cpp_read_token(struct cpp *c, int how) {
     struct lexer before;
     struct src *s;
@@ -586,18 +584,19 @@ struct tok *cpp_read_token(struct cpp *c, int how) {
         s = c->src;
         if(!s || !going(c)) return NULL;
         before = s->lx;
-        cpp_lex(c, &s->lx, &r, c->skipping ? LEX_NOQUOTE : 0);
+        cpp_lex(c, &s->lx, &r, how == READ_PAREN ? LEX_QUIET : c->skipping ? LEX_NOQUOTE : 0);
         if(r.kind == T_EOF) {
+            if(how == READ_PAREN) s->lx = before;
             if(how != READ_ON) return NULL;             /* the next plain read comes here again */
             cpp_pop_file(c, 0);
             continue;
         }
         if(r.kind == T_NL) continue;
-        if(r.bol && r.kind == T_PUNCT && (r.punct == P_HASH || r.punct == P_HASH2)) {
-            if(how == READ_PAREN) {
-                s->lx = before;
-                return NULL;
-            }
+        if(how == READ_PAREN) {
+            s->lx = before;
+            if(r.kind != T_PUNCT || r.punct != P_LPAREN) return NULL;
+            cpp_lex(c, &s->lx, &r, 0);                  /* it is the (: read once more, to keep */
+        } else if(r.bol && r.kind == T_PUNCT && (r.punct == P_HASH || r.punct == P_HASH2)) {
             directive(c);
             continue;
         }

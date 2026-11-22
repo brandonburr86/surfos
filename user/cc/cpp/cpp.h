@@ -18,7 +18,11 @@ token is in flight: at the top of the text, between one line's macros and the ne
 
 Written from ISO C99 (6.4 and 6.10, and 5.1.1.2 for the phases); the replacement of macros follows
 the algorithm Dave Prosser wrote for the committee that drafted C89, in which every token carries
-the set of macros it must not be replaced by (its hide set).
+the set of macros it must not be replaced by (its hide set). The sets are kept as the trees of
+Okasaki and Gill's "Fast Mergeable Integer Maps" (1998).
+
+No work here grows faster than what CPP_BUDGET counts: looking a name or a file up is one step
+whatever the number of them, and the steps of the hide sets are charged to the budget.
 */
 
 #ifndef _CPP_H
@@ -32,9 +36,13 @@ the set of macros it must not be replaced by (its hide set).
 #define CPP_INCLUDE_MAX 64              /* #include inside #include */
 #define CPP_COND_MAX    256             /* #if inside #if */
 #define CPP_NEST_MAX    200             /* macro calls inside a call's arguments, and ( in an #if: both recurse */
-#define CPP_BUDGET      1000000l        /* what one line and its macros may make before the arena is emptied:
-                                           a token, a member of a hide set or 32 bytes of spelling count 1 */
-#define CPP_HASH        4096            /* chains of names; a power of 2 */
+#define CPP_BUDGET      1000000l        /* what one line and its macros may cost before the arena is emptied: a
+                                           token, 32 bytes of spelling, 2 nodes of a hide set or CPP_WALK steps
+                                           through hide sets count 1 */
+#define CPP_WALK        16
+#define CPP_WALK_NODE   8               /* what a new node costs, in steps */
+#define CPP_HASH        4096            /* chains of names to begin with; a power of 2. It doubles as they fill */
+#define CPP_HS_HASH     4096            /* chains of hide sets' nodes to begin with, likewise */
 #define CPP_LINE_MAX    2147483647l     /* #line's largest */
 
 /* --- tokens ------------------------------------------------------------------------------- */
@@ -67,9 +75,14 @@ struct macro;
 /* A name: every identifier of the run has one, kept to the run's end, so a token names it by address. */
 enum { S_NONE, S_FILE, S_LINE, S_DATE, S_TIME, S_DEFINED, S_VA_ARGS, S_HAS_INCLUDE, S_PRAGMA };
 
+struct seen;
+
 struct sym {
     struct sym *next;                   /* in its chain */
     struct macro *macro;                /* NULL: not defined */
+    struct seen *seen;                  /* the name is a path that was read: what is known of the file */
+    unsigned long hash;
+    unsigned long id;                   /* the names' numbers in the order they were met: a hide set's keys */
     size_t len;
     int pidx;                           /* while a #define is read: which parameter this is, from 1 */
     unsigned char special;              /* S_*: a name the preprocessor itself knows */
@@ -77,16 +90,30 @@ struct sym {
 };
 
 /* A file's name as messages, markers and __FILE__ show it: one for every file opened (so two readings of
-   one file are two), and #line makes more. Kept to the run's end. */
+   one file are two), and one for every #line that changes the name. Kept to the run's end. */
 struct fname {
     struct fname *next;
     char name[];
 };
 
-/* A hide set: the macros whose replacement a token came out of. Never changed once made, so sets share tails. */
+/* A hide set: the macros whose replacement a token came out of, as a tree over the names' numbers. A leaf
+   is one name; a branch stands over the names that agree above its bit, those with the bit clear on its
+   left. A node is never changed once made, and there is one node of a kind (they are found again through
+   a table), so that a set has one shape and two sets made alike are the same pointer, whatever way they
+   were made. NULL is the empty set. */
 struct hs {
-    struct hs *next;
-    struct sym *sym;
+    struct hs *l, *r;                   /* a branch's; NULL in a leaf */
+    unsigned long key;                  /* a leaf: the name's number. A branch: the bits its names share above bit */
+    unsigned long bit;                  /* a branch: the one bit that parts l from r. 0 in a leaf */
+    unsigned long hash;                 /* of what it holds: the same on every host */
+    struct hs *next;                    /* in its chain of the table */
+};
+
+/* A chain of the nodes' table. The nodes go with the arena, so the table is forgotten with it: a chain
+   is empty unless its age is the table's. */
+struct hs_chain {
+    struct hs *head;
+    unsigned long age;
 };
 
 struct tok {
@@ -155,12 +182,11 @@ struct macro {
 
 /* --- the files being read ----------------------------------------------------------------- */
 
-/* A file that was read once: what lets a second #include of it be skipped. */
+/* A file that was read once: what lets a second #include of it be skipped. Its path's name points here. */
 struct seen {
     struct seen *next;
     struct sym *guard;                  /* the whole file is inside #ifndef guard ... #endif */
     int once;                           /* #pragma once */
-    char path[];
 };
 
 enum { GUARD_START, GUARD_INSIDE, GUARD_DONE, GUARD_NONE };
@@ -208,10 +234,16 @@ struct cpp {
 
     struct chunk *chunks;               /* the arena, newest first */
     long spent;                         /* of CPP_BUDGET */
+    int walk;                           /* steps through hide sets not yet charged: CPP_WALK make 1 */
+    struct hs_chain *hs_table;          /* hs_size chains */
+    size_t hs_size, hs_count;           /* hs_count: the nodes in it at its age */
+    unsigned long hs_age;
     int hold;                           /* someone keeps tokens across a read: do not empty the arena */
     struct tc_buf scratch;              /* a spelling being put together */
 
-    struct sym **syms;
+    struct sym **syms;                  /* nbuckets chains */
+    size_t nbuckets;
+    unsigned long nsyms;
     struct fname *names;
     struct seen *seen;
     struct macro *dead;
@@ -232,6 +264,10 @@ struct cpp {
     int pkind, ppunct, plast;           /* the token written last: its kind, and its last byte */
 };
 
+/* For tests, as tc_alloc_live is: the steps taken through hide sets and along the chains of names, by every
+   run since it was last set to 0. A run never reads it. */
+extern unsigned long cpp_steps;
+
 /* lex.c */
 int cpp_clean(struct cpp *c, const struct fname *name, struct tc_buf *text, unsigned long **splice, size_t *nsplice);
 void cpp_lex_init(struct lexer *lx, const char *p, size_t n, unsigned long *splice, size_t nsplice);
@@ -239,13 +275,16 @@ void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags);
 int cpp_need_space(int pkind, int ppunct, int plast, const struct tok *t);
 
 /* cpp.c */
+int cpp_setup(struct cpp *c);
+void cpp_teardown(struct cpp *c);
 void *cpp_alloc(struct cpp *c, size_t n);
 int cpp_spend(struct cpp *c, size_t units);
 void cpp_mark(struct cpp *c, struct cpp_mark *m);
 void cpp_release(struct cpp *c, const struct cpp_mark *m);
 void cpp_reset(struct cpp *c);
+struct sym *cpp_lookup(struct cpp *c, const char *s, size_t n, int make);
 struct sym *cpp_intern(struct cpp *c, const char *s, size_t n);
-struct fname *cpp_fname(struct cpp *c, const char *name, size_t n, int fresh);
+struct fname *cpp_fname(struct cpp *c, const char *name, size_t n);
 struct tok *cpp_tok_new(struct cpp *c);
 struct tok *cpp_tok_raw(struct cpp *c, const struct raw *r);
 struct tok *cpp_tok_text(struct cpp *c, int kind, const char *s, size_t n);
@@ -264,6 +303,10 @@ void cpp_pop_file(struct cpp *c, int quiet);
 void cpp_pragma_once(struct cpp *c);
 
 /* macro.c */
+int cpp_hs_has(struct cpp *c, const struct hs *h, unsigned long k);
+struct hs *cpp_hs_add(struct cpp *c, struct hs *h, unsigned long k);
+struct hs *cpp_hs_union(struct cpp *c, struct hs *a, struct hs *b);
+struct hs *cpp_hs_intersect(struct cpp *c, struct hs *a, struct hs *b);
 void cpp_define(struct cpp *c, struct tok *t, int line);
 void cpp_undef(struct cpp *c, struct tok *t, int line);
 void cpp_macro_free(struct macro *m);

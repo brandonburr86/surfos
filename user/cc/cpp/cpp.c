@@ -81,10 +81,23 @@ void cpp_mark(struct cpp *c, struct cpp_mark *m) {
     m->spent = c->spent;
 }
 
+/* The nodes of hide sets are going, or some of them: the table that finds them again starts empty. The
+   sets that stay are as good as before; only a set made alike later is no longer the same pointer. */
+static void forget_nodes(struct cpp *c) {
+    size_t i;
+
+    c->hs_count = 0;
+    if(++c->hs_age == 0) {                              /* the ages came round: none may look current */
+        for(i = 0; i < c->hs_size; i++) c->hs_table[i].age = 0;
+        c->hs_age = 1;
+    }
+}
+
 /* Everything allocated since the mark goes. */
 void cpp_release(struct cpp *c, const struct cpp_mark *m) {
     struct chunk *ch;
 
+    forget_nodes(c);
     while((ch = c->chunks) != m->chunk) {
         c->chunks = ch->next;
         tc_free(ch);
@@ -105,6 +118,7 @@ void cpp_reset(struct cpp *c) {
     }
     if(ch) ch->used = 0;
     c->spent = 0;
+    forget_nodes(c);
     while((m = c->dead) != NULL) {
         c->dead = m->dead_next;
         cpp_macro_free(m);
@@ -113,39 +127,71 @@ void cpp_reset(struct cpp *c) {
 
 /* --- names -------------------------------------------------------------------------------- */
 
-/* The name spelled s[0..n): made when it is new. NULL when memory ran out. */
-struct sym *cpp_intern(struct cpp *c, const char *s, size_t n) {
+unsigned long cpp_steps;
+
+/* Twice the chains, when the names have come to two a chain: looking one up stays a step or two however
+   many there are. Without the memory for it the table stays as it is, which is only slower. */
+static void more_chains(struct cpp *c) {
+    struct sym **grown, *y, *next;
+    size_t i, n = c->nbuckets * 2;
+
+    grown = tc_malloc(n * sizeof(*grown));
+    if(!grown) return;
+    for(i = 0; i < n; i++) grown[i] = NULL;
+    for(i = 0; i < c->nbuckets; i++) {
+        for(y = c->syms[i]; y; y = next) {
+            next = y->next;
+            y->next = grown[y->hash & (n - 1)];
+            grown[y->hash & (n - 1)] = y;
+        }
+    }
+    tc_free(c->syms);
+    c->syms = grown;
+    c->nbuckets = n;
+}
+
+/* The name spelled s[0..n), or NULL when there is none; make: it is made when it is new, and NULL then
+   means that memory ran out. */
+struct sym *cpp_lookup(struct cpp *c, const char *s, size_t n, int make) {
     unsigned long h = 2166136261ul;
     struct sym *y;
     size_t i;
 
     for(i = 0; i < n; i++) h = ((h ^ (unsigned char)s[i]) * 16777619ul) & 0xfffffffful;
-    h &= CPP_HASH - 1;
-    for(y = c->syms[h]; y; y = y->next)
+    for(y = c->syms[h & (c->nbuckets - 1)]; y; y = y->next) {
+        cpp_steps++;
         if(y->len == n && !memcmp(y->name, s, n)) return y;
+    }
+    if(!make) return NULL;
     y = tc_malloc(sizeof(*y) + n + 1);
     if(!y) {
         c->nomem = 1;
         return NULL;
     }
     y->macro = NULL;
+    y->seen = NULL;
+    y->hash = h;
+    y->id = c->nsyms++;
     y->len = n;
     y->pidx = 0;
     y->special = S_NONE;
     memcpy(y->name, s, n);
     y->name[n] = 0;
-    y->next = c->syms[h];
-    c->syms[h] = y;
+    if(c->nsyms > 2 * c->nbuckets) more_chains(c);
+    y->next = c->syms[h & (c->nbuckets - 1)];
+    c->syms[h & (c->nbuckets - 1)] = y;
     return y;
 }
 
-/* A file's name as it is shown. fresh: a record of its own, for a file that is opened, so that the text
-   written tells two readings of one file apart; otherwise (#line) one record a name. */
-struct fname *cpp_fname(struct cpp *c, const char *name, size_t n, int fresh) {
+struct sym *cpp_intern(struct cpp *c, const char *s, size_t n) {
+    return cpp_lookup(c, s, n, 1);
+}
+
+/* A file's name as it is shown: a record of its own every time, so that the text written tells two
+   readings of one file apart, and nothing is searched. */
+struct fname *cpp_fname(struct cpp *c, const char *name, size_t n) {
     struct fname *f;
 
-    for(f = fresh ? NULL : c->names; f; f = f->next)
-        if(strlen(f->name) == n && !memcmp(f->name, name, n)) return f;
     f = tc_malloc(sizeof(*f) + n + 1);
     if(!f) {
         c->nomem = 1;
@@ -399,7 +445,9 @@ static const struct {
     { "_Pragma", S_PRAGMA }
 };
 
-static int setup(struct cpp *c) {
+/* What a run needs before its first name: the tables. c is all zeroes but for what cpp_run() was given.
+   0, or -1 when there is no memory for them. (The test of the hide sets starts a run so, without a source.) */
+int cpp_setup(struct cpp *c) {
     struct sym *y;
     size_t i;
 
@@ -408,7 +456,16 @@ static int setup(struct cpp *c) {
         c->nomem = 1;
         return -1;
     }
+    c->nbuckets = CPP_HASH;
     for(i = 0; i < CPP_HASH; i++) c->syms[i] = NULL;
+    c->hs_table = tc_malloc(CPP_HS_HASH * sizeof(*c->hs_table));
+    if(!c->hs_table) {
+        c->nomem = 1;
+        return -1;
+    }
+    c->hs_size = CPP_HS_HASH;
+    for(i = 0; i < CPP_HS_HASH; i++) c->hs_table[i].age = 0;
+    c->hs_age = 1;
     for(i = 0; i < sizeof(specials) / sizeof(specials[0]); i++) {
         y = cpp_intern(c, specials[i].name, strlen(specials[i].name));
         if(!y) return -1;
@@ -487,7 +544,8 @@ static void options(struct cpp *c) {
     else tc_buf_free(&b);
 }
 
-static void teardown(struct cpp *c) {
+/* Everything of the run goes, but the text it wrote. */
+void cpp_teardown(struct cpp *c) {
     struct chunk *ch;
     struct sym *y;
     struct fname *f;
@@ -501,8 +559,9 @@ static void teardown(struct cpp *c) {
         tc_free(ch);
     }
     tc_buf_free(&c->scratch);
+    tc_free(c->hs_table);
     if(c->syms) {
-        for(i = 0; i < CPP_HASH; i++) {
+        for(i = 0; i < c->nbuckets; i++) {
             while((y = c->syms[i]) != NULL) {
                 c->syms[i] = y->next;
                 cpp_macro_free(y->macro);
@@ -535,7 +594,7 @@ int cpp_run(const struct cpp_opts *o, const char *path, struct tc_buf *out, stru
     c.obol = 1;
     tc_buf_init(&c.scratch);
 
-    if(setup(&c) == 0) options(&c);
+    if(cpp_setup(&c) == 0) options(&c);
     if(!c.nomem && !c.stop) {
         tc_buf_init(&text);
         r = o->files->load(o->files->ctx, path, &text);
@@ -557,7 +616,7 @@ int cpp_run(const struct cpp_opts *o, const char *path, struct tc_buf *out, stru
             if(!c.obol) tc_buf_putc(out, '\n');
         }
     }
-    teardown(&c);
+    cpp_teardown(&c);
     if(c.nomem || out->failed) tc_say(d, TC_FATAL, NULL, 0, "out of memory");
     return tc_status(d, out);
 }

@@ -13,7 +13,10 @@ the files are an array of strings, the messages are kept, and the memory is coun
   - where "x.h" and <x.h> are looked for, guards and #pragma once (the loads are counted);
   - every message, with its file and line, and every limit;
   - two tokens written side by side are never read back as others (every pair of punctuators and
-    of the other kinds, read back with the lexer);
+    of the other kinds, read back with the preprocessor's own lexer: one check, 4356 pairs);
+  - the hide sets' operations against a model, with numbers close together and far apart;
+  - work that is counted (cpp_steps) stays far under what lists and searches cost: chains of macros,
+    arguments handed down, many names, many #line names, many headers;
   - every allocation of a run refused in turn: status 2, a message, nothing left allocated;
   - text damaged at random, and text made of the preprocessor's own pieces in no order: no crash,
     status 0 or 1, nothing left allocated, the same again on a second run.
@@ -204,6 +207,15 @@ static void test_macros(void) {
     OK("#define G(x, y) x|y\nG(1,\n#define LATE 2\nLATE)\n", "1|2\n");
     OK("#define str(x) #x\n#define F(x) [x]\nstr(a\n#undef F\nb) F(1)\n", "\"a b\"\nF(1)\n");
     OK("#define F(x) [x]\nF\n#define NOW 1\n(NOW)\n", "F\n(1)\n");            /* and end the search for a ( */
+
+    /* Where this is not GCC or clang. A name is hidden from every token that came out of its macro's replacement
+       (the hide set), so the REPEAT that REPEAT_INDIRECT() makes on a later scan stays; they forbid a macro only
+       while its replacement is being read, and replace that REPEAT: the second line is theirs when it reads
+       1 REPEAT_INDIRECT ()()()(1). The account and
+       the page say so. Whoever changes when a name is painted changes this line. */
+    OK("#define EMPTY\n#define DEFER(id) id EMPTY\n#define OBSTRUCT(id) id DEFER(EMPTY)()\n#define EXPAND(x) x\n"
+       "#define REPEAT_INDIRECT() REPEAT\n#define REPEAT(n) n OBSTRUCT(REPEAT_INDIRECT)()(n)\n"
+       "REPEAT(1)\nEXPAND(REPEAT(1))\n", "1 REPEAT_INDIRECT ()()(1)\n1 REPEAT()(1)\n");
 
     /* variable arguments */
     OK("#define V(...) <__VA_ARGS__>\nV() V(a) V(a,b , c) V((a,b),)\n", "<> <a> <a,b , c> <(a,b),>\n");
@@ -986,8 +998,186 @@ static void test_limits(void) {
     big_add("z)\n", 1);
     OK(big, "4999 z 0\n");
 
+    /* the limit is a line and its macros: lines without end of a macro's name that is not called are no line */
+    big_reset();
+    big_add("#define f(x) x\n", 1);
+    big_add("f\n", 1200000);
+    pp(big);
+    CHECK(status == 0 && said[0] == 0 && out.len == 2400000 && !memcmp(text_out(), big + 15, 2400000));
+    big_reset();
+    big_add("#define f(x) [x]\n", 1);
+    big_add("f;\nf\n(1) f\n", 400000);
+    pp(big);
+    CHECK(status == 0 && said[0] == 0 && out.len == 400000 * 9 && !memcmp(text_out(), "f;\n[1]\nf\nf;\n", 12));
+
     free(big);
     big = NULL;
+}
+
+/* --- hide sets ------------------------------------------------------------------------------ */
+
+static unsigned long rnd(void);         /* further down, with the damaged text */
+
+/* The sets' four operations against sets kept as arrays of flags, on numbers drawn close together and far
+   apart: every member asked for, and two sets with the same members must be the same pointer, since a set
+   has one shape and a node is made once. */
+#define SETS 24
+#define RANGE 96
+
+static void test_sets(int rounds) {
+    static const unsigned long spread[] = { 1, 3, 64, 1021, 65536ul, 16777259ul };
+    static unsigned char model[SETS][RANGE];
+    struct hs *set[SETS];
+    struct cpp_mark mark;
+    struct tc_diag d;
+    struct cpp c;
+    unsigned long mul;
+    int round, op, i, j, k, x, bad = 0, same;
+
+    for(round = 0; round < rounds && bad < 5; round++) {
+        memset(&c, 0, sizeof(c));
+        memset(&d, 0, sizeof(d));
+        c.d = &d;
+        if(cpp_setup(&c)) {
+            bad++;
+            break;
+        }
+        if(round % 8 == 0) {                            /* the table's ages come round, as after 2^32 lines */
+            c.hs_age = ~0ul - 1;
+            cpp_mark(&c, &mark);
+            for(i = 0; i < 3; i++) cpp_release(&c, &mark);
+            if(c.hs_age != 2) bad++;
+        }
+        memset(model, 0, sizeof(model));
+        for(i = 0; i < SETS; i++) set[i] = NULL;
+        mul = spread[rnd() % (sizeof(spread) / sizeof(spread[0]))];
+        for(op = 0; op < 300; op++) {
+            i = (int)(rnd() % SETS);
+            j = (int)(rnd() % SETS);
+            k = (int)(rnd() % SETS);
+            x = (int)(rnd() % RANGE);
+            switch(rnd() % 4) {
+            case 0:
+            case 1:
+                set[k] = cpp_hs_add(&c, set[i], (unsigned long)x * mul);
+                memcpy(model[k], model[i], RANGE);
+                model[k][x] = 1;
+                break;
+            case 2:
+                set[k] = cpp_hs_union(&c, set[i], set[j]);
+                for(x = 0; x < RANGE; x++) model[k][x] = (unsigned char)(model[i][x] | model[j][x]);
+                break;
+            default:
+                set[k] = cpp_hs_intersect(&c, set[i], set[j]);
+                for(x = 0; x < RANGE; x++) model[k][x] = (unsigned char)(model[i][x] & model[j][x]);
+                break;
+            }
+            for(x = 0; x < RANGE; x++)
+                if(cpp_hs_has(&c, set[k], (unsigned long)x * mul) != model[k][x]) bad++;
+            if(cpp_hs_has(&c, set[k], (unsigned long)RANGE * mul + 1)) bad++;
+            for(i = 0; i < SETS; i++) {
+                same = !memcmp(model[i], model[k], RANGE);
+                if(same != (set[i] == set[k])) bad++;
+            }
+        }
+        if(c.nomem || c.stop) bad++;
+        cpp_teardown(&c);
+        if(tc_alloc_live != (out.p ? 1 : 0)) bad++;     /* the last run's text is still held */
+    }
+    CHECK(bad == 0);
+    printf("test_cpp: %d runs of 300 operations on hide sets, each against its model\n", round);
+}
+
+/* --- work that grows no faster than what is counted ----------------------------------------- */
+
+/* The steps through hide sets and along the chains of names are counted (cpp_steps), the same number on every
+   host. Each source here cost the first version, whose hide sets were lists, a number of steps that grew with
+   the square of what is in it; the bounds are far under what that version took, which is said beside them. */
+static void test_steps(void) {
+    char *src = malloc(8 << 20), *p;
+    int i;
+
+    CHECK(src != NULL);
+    if(!src) return;
+
+    /* 1500 macros that each stand for the next, twice, and a call between the two ends, 40 times */
+    p = src;
+    for(i = 0; i < 1500; i++) p += snprintf(p, 256, "#define A%d A%d\n", i, i + 1);
+    p += snprintf(p, 256, "#define A1500 g\n");
+    for(i = 0; i < 1500; i++) p += snprintf(p, 256, "#define B%d B%d\n", i, i + 1);
+    p += snprintf(p, 256, "#define B1500 )\n#define LP (\n#define g() x\n#define REP(x) x x x x x x x x x x\n");
+    p += snprintf(p, 256, "REP(REP(A0 LP B0)) REP(REP(A0 LP B0)) REP(REP(A0 LP B0)) REP(REP(A0 LP B0))\nint after;\n");
+    cpp_steps = 0;
+    pp(src);
+    CHECK(status == 0 && said[0] == 0 && out.len == 400 * 2 + 11 && !memcmp(text_out(), "x x x x", 7));
+    printf("test_cpp: chains of 1500 macros, 400 calls: %lu steps\n", cpp_steps);
+    CHECK(cpp_steps < 1000000ul);                       /* it was 94,864,861 for a tenth of the calls */
+
+    /* 100 tokens that each went through 300 macros, handed down through 400 macros with a parameter */
+    p = src;
+    for(i = 0; i < 300; i++) p += snprintf(p, 256, "#define B%d B%d\n", i, i + 1);
+    p += snprintf(p, 256, "#define B300 q\n");
+    for(i = 0; i < 400; i++) p += snprintf(p, 256, "#define C%d(x) C%d(x)\n", i, i + 1);
+    p += snprintf(p, 256, "#define C400(x) x\nC0(");
+    for(i = 0; i < 100; i++) p += snprintf(p, 256, "B0 ");
+    p += snprintf(p, 256, ")\nint after;\n");
+    cpp_steps = 0;
+    pp(src);
+    CHECK(status == 0 && said[0] == 0 && out.len == 200 + 11 && !memcmp(text_out(), "q q q q", 7));
+    printf("test_cpp: 100 tokens through 300 macros and 400 calls: %lu steps\n", cpp_steps);
+    CHECK(cpp_steps < 2000000ul);                       /* it was 1,111,980,500 */
+
+    /* a hundred thousand macros that each stand for the next: a step each, not a walk each */
+    p = src;
+    for(i = 0; i < 100000; i++) p += snprintf(p, 256, "#define B%d B%d\n", i, i + 1);
+    p += snprintf(p, 256, "B0\n");
+    cpp_steps = 0;
+    pp(src);
+    CHECK(status == 0 && said[0] == 0 && !strcmp(text_out(), "B100000\n"));
+    printf("test_cpp: a chain of 100000 macros: %lu steps\n", cpp_steps);
+    CHECK(cpp_steps < 10000000ul);                      /* it was the sum of 1 to 100000: 5,000,050,000 */
+
+    /* 300000 names: finding one is a step or two, however many there are */
+    p = src;
+    for(i = 0; i < 300000; i++) p += snprintf(p, 256, "int v%d;\n", i);
+    cpp_steps = 0;
+    pp(src);
+    CHECK(status == 0 && out.len > 3000000);
+    printf("test_cpp: 300000 names: %lu steps\n", cpp_steps);
+    CHECK(cpp_steps < 2500000ul);                       /* in 4096 chains for good: about 11 million, growing with the square */
+
+    /* 200000 #line directives that each give a file's name: none is looked for among the others */
+    p = src;
+    for(i = 0; i < 200000; i++) p += snprintf(p, 256, "#line 1 \"f%d.c\"\n", i % 2 ? i : 0);
+    p += snprintf(p, 256, "__FILE__ __LINE__\n");
+    cpp_steps = 0;
+    pp(src);
+    CHECK(status == 0 && said[0] == 0 && !strcmp(text_out(), "\"f199999.c\" 1\n"));
+    CHECK(cpp_steps < 1000000ul);
+
+    /* 3000 headers each included 30 times: a header's record is found through its name, not among the others */
+    {
+        static struct mfile many[3001];
+        static char names[3000][16];
+
+        p = src;
+        for(i = 0; i < 3000; i++) {
+            snprintf(names[i], sizeof(names[i]), "h%d.h", i);
+            many[i + 1].path = names[i];
+            many[i + 1].text = "#pragma once\nint x;\n";
+        }
+        for(i = 0; i < 90000; i++) p += snprintf(p, 256, "#include \"h%d.h\"\n", i % 3000);
+        many[0].path = "many.c";
+        many[0].text = src;
+        files = many;
+        nfiles = 3001;
+        cpp_steps = 0;
+        go("many.c");
+        CHECK(status == 0 && said[0] == 0 && loads == 3001 && out.len == 3000 * 7);
+        printf("test_cpp: 3000 headers included 30 times each: %lu steps\n", cpp_steps);
+        CHECK(cpp_steps < 500000ul);                    /* a list of the records: 90000 searches of 1500 on average */
+    }
+    free(src);
 }
 
 /* --- two tokens side by side ---------------------------------------------------------------- */
@@ -1017,8 +1207,8 @@ static void test_adjacent(void) {
             }
         }
     }
-    CHECK(wrong == 0);
-    checks += n * n;
+    CHECK(wrong == 0);                  /* one check, whatever the pairs: the judge is the preprocessor's own lexer */
+    printf("test_cpp: %d pairs of tokens written side by side and read back\n", n * n);
 }
 
 /* --- memory --------------------------------------------------------------------------------- */
@@ -1240,8 +1430,7 @@ static void test_damaged(int rounds) {
             if(bad++ < 5) printf("FAIL: damaged text, round %d: status %d\n%s", round, status, said);
         }
     }
-    CHECK(bad == 0);
-    checks += rounds;
+    CHECK(bad == 0);                    /* each run is counted once, where go() looks at what it left */
     reset_opts();
 }
 
@@ -1307,7 +1496,6 @@ static void test_soup(int rounds) {
     }
     CHECK(bad == 0);
     CHECK(differ == 0);
-    checks += rounds;
     reset_opts();
 }
 
@@ -1326,6 +1514,8 @@ int main(int argc, char **argv) {
     test_guards();
     test_markers();
     test_limits();
+    test_sets(rounds / 20);
+    test_steps();
     test_adjacent();
     test_memory();
     test_again();

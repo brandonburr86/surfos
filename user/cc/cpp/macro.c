@@ -6,7 +6,7 @@ File: macro.c   Date: 11/22/26
 #define and #undef, and the replacement of a macro's name by its list (C99 6.10.3).
 
 Replacement is Dave Prosser's algorithm. Every token carries a hide set, the macros it came out
-of. A name in its own hide set is never replaced; a replacement's tokens get the hide set of the
+of (kept as a tree: see below). A name in its own hide set is never replaced; a replacement's tokens get the hide set of the
 name they replace, with the macro added, and for a macro with arguments only what the name and
 the closing parenthesis share. That is the standard's rule that a macro is not replaced inside
 its own replacement, and it gives the standard's own examples (6.10.3.5) token for token.
@@ -250,40 +250,181 @@ void cpp_undef(struct cpp *c, struct tok *t, int line) {
 
 /* --- hide sets ---------------------------------------------------------------------------- */
 
-static int hs_has(const struct hs *h, const struct sym *y) {
-    for(; h; h = h->next)
-        if(h->sym == y) return 1;
-    return 0;
+/* A set of names is a tree over their numbers: the "big-endian Patricia tree" of Okasaki and Gill, Fast
+   Mergeable Integer Maps (1998). A name is found or added along one path, at most as many nodes as a
+   number has bits, and two sets are joined or cut to what they share by walking both once, not each for
+   every member of the other. A set has one shape, and hs_node() gives the node there already is, so what
+   two sets have in common is the same nodes however each was made, and is not walked at all. Every node
+   gone through is a step, and CPP_WALK steps cost the line's budget 1: a few thousand macros that each
+   stand for the next cannot keep a run busy without its message. The depth of the calls below is the
+   bits of a number, whatever the input. */
+
+static void hs_cost(struct cpp *c, int steps) {
+    c->walk += steps;
+    if(c->walk >= CPP_WALK) {
+        c->walk -= CPP_WALK;
+        cpp_spend(c, 1);
+    }
 }
 
-/* h with y: NULL is the empty set, and also what a failed allocation gives, which ends the run anyway. */
-static struct hs *hs_add(struct cpp *c, struct hs *h, struct sym *y) {
+static void hs_step(struct cpp *c) {
+    cpp_steps++;
+    hs_cost(c, 1);
+}
+
+/* Twice the chains for the nodes, when they have come to two a chain, so that finding a node stays a step
+   or two on a line that makes a great many. Without the memory for it the table stays, which is slower. */
+static void hs_grow(struct cpp *c) {
+    struct hs_chain *grown, *to;
+    struct hs *n, *next;
+    size_t i, size = c->hs_size * 2;
+
+    grown = tc_malloc(size * sizeof(*grown));
+    if(!grown) return;
+    for(i = 0; i < size; i++) {
+        grown[i].head = NULL;
+        grown[i].age = c->hs_age;
+    }
+    for(i = 0; i < c->hs_size; i++) {
+        if(c->hs_table[i].age != c->hs_age) continue;
+        for(n = c->hs_table[i].head; n; n = next) {
+            next = n->next;
+            to = &grown[n->hash & (size - 1)];
+            n->next = to->head;
+            to->head = n;
+        }
+    }
+    tc_free(c->hs_table);
+    c->hs_table = grown;
+    c->hs_size = size;
+}
+
+#define HS_ABOVE(k, m)  ((k) & ~((m) | ((m) - 1)))      /* the bits of k above the bit m */
+
+/* The node that holds just that: the one there is, or a new one. */
+static struct hs *hs_node(struct cpp *c, unsigned long key, unsigned long bit, struct hs *l, struct hs *r) {
+    unsigned long h = (key * 2654435761ul) ^ (bit * 40503ul) ^ (l ? l->hash * 31ul : 7ul) ^ (r ? r->hash * 131ul : 11ul);
+    struct hs_chain *chain;
     struct hs *n;
 
-    if(hs_has(h, y)) return h;
-    if(cpp_spend(c, 1)) return NULL;
+    h &= 0xfffffffful;
+    chain = &c->hs_table[h & (c->hs_size - 1)];
+    if(chain->age != c->hs_age) {
+        chain->head = NULL;
+        chain->age = c->hs_age;
+    }
+    for(n = chain->head; n; n = n->next) {
+        hs_step(c);
+        if(n->key == key && n->bit == bit && n->l == l && n->r == r) return n;
+    }
+    hs_cost(c, CPP_WALK_NODE);
     n = cpp_alloc(c, sizeof(*n));
     if(!n) return NULL;
-    n->sym = y;
-    n->next = h;
+    n->key = key;
+    n->bit = bit;
+    n->l = l;
+    n->r = r;
+    n->hash = h;
+    n->next = chain->head;
+    chain->head = n;
+    if(++c->hs_count > 2 * c->hs_size) hs_grow(c);
     return n;
 }
 
-static struct hs *hs_union(struct cpp *c, struct hs *a, struct hs *b) {
-    struct hs *p;
+/* One node over two trees whose names (p0 is one of t0's, p1 one of t1's) part at a bit above both. */
+static struct hs *hs_join(struct cpp *c, unsigned long p0, struct hs *t0, unsigned long p1, struct hs *t1) {
+    unsigned long m = p0 ^ p1, lower;
 
-    if(!a || a == b) return b;
-    for(p = b; p; p = p->next) a = hs_add(c, a, p->sym);
-    return a;
+    while((lower = m & (m - 1)) != 0) m = lower;        /* the highest bit in which they differ */
+    if(p0 & m) return hs_node(c, HS_ABOVE(p0, m), m, t1, t0);
+    return hs_node(c, HS_ABOVE(p0, m), m, t0, t1);
 }
 
-static struct hs *hs_intersect(struct cpp *c, struct hs *a, struct hs *b) {
-    struct hs *p, *r = NULL;
+int cpp_hs_has(struct cpp *c, const struct hs *h, unsigned long k) {
+    while(h) {
+        hs_step(c);
+        if(!h->bit) return h->key == k;
+        if(HS_ABOVE(k, h->bit) != h->key) return 0;
+        h = (k & h->bit) ? h->r : h->l;
+    }
+    return 0;
+}
 
+/* h with k: h itself when k is in it. NULL is the empty set, and also what a failed allocation gives,
+   which ends the run anyway. */
+struct hs *cpp_hs_add(struct cpp *c, struct hs *h, unsigned long k) {
+    struct hs *leaf, *sub;
+
+    hs_step(c);
+    if(h && !h->bit && h->key == k) return h;
+    if(!h || !h->bit || HS_ABOVE(k, h->bit) != h->key) {
+        leaf = hs_node(c, k, 0, NULL, NULL);
+        return h && leaf ? hs_join(c, k, leaf, h->key, h) : leaf;
+    }
+    if(k & h->bit) {
+        sub = cpp_hs_add(c, h->r, k);
+        return sub == h->r ? h : hs_node(c, h->key, h->bit, h->l, sub);
+    }
+    sub = cpp_hs_add(c, h->l, k);
+    return sub == h->l ? h : hs_node(c, h->key, h->bit, sub, h->r);
+}
+
+/* Everything in a or in b: a or b itself where one holds the other. */
+struct hs *cpp_hs_union(struct cpp *c, struct hs *a, struct hs *b) {
+    struct hs *l, *r;
+
+    hs_step(c);
+    if(!b || a == b) return a;
+    if(!a) return b;
+    if(!a->bit) return cpp_hs_add(c, b, a->key);
+    if(!b->bit) return cpp_hs_add(c, a, b->key);
+    if(a->bit == b->bit && a->key == b->key) {          /* they part their names at the same place */
+        l = cpp_hs_union(c, a->l, b->l);
+        r = cpp_hs_union(c, a->r, b->r);
+        if(l == a->l && r == a->r) return a;
+        if(l == b->l && r == b->r) return b;
+        return hs_node(c, a->key, a->bit, l, r);
+    }
+    if(a->bit > b->bit && HS_ABOVE(b->key, a->bit) == a->key) {        /* all of b lies on one side of a */
+        if(b->key & a->bit) {
+            r = cpp_hs_union(c, a->r, b);
+            return r == a->r ? a : hs_node(c, a->key, a->bit, a->l, r);
+        }
+        l = cpp_hs_union(c, a->l, b);
+        return l == a->l ? a : hs_node(c, a->key, a->bit, l, a->r);
+    }
+    if(b->bit > a->bit && HS_ABOVE(a->key, b->bit) == b->key) {
+        if(a->key & b->bit) {
+            r = cpp_hs_union(c, a, b->r);
+            return r == b->r ? b : hs_node(c, b->key, b->bit, b->l, r);
+        }
+        l = cpp_hs_union(c, a, b->l);
+        return l == b->l ? b : hs_node(c, b->key, b->bit, l, b->r);
+    }
+    return hs_join(c, a->key, a, b->key, b);            /* they have no name in common */
+}
+
+/* What is in both. */
+struct hs *cpp_hs_intersect(struct cpp *c, struct hs *a, struct hs *b) {
+    struct hs *l, *r;
+
+    hs_step(c);
     if(a == b) return a;
-    for(p = a; p; p = p->next)
-        if(hs_has(b, p->sym)) r = hs_add(c, r, p->sym);
-    return r;
+    if(!a || !b) return NULL;
+    if(!a->bit) return cpp_hs_has(c, b, a->key) ? a : NULL;
+    if(!b->bit) return cpp_hs_has(c, a, b->key) ? b : NULL;
+    if(a->bit == b->bit && a->key == b->key) {
+        l = cpp_hs_intersect(c, a->l, b->l);
+        r = cpp_hs_intersect(c, a->r, b->r);
+        if(!l) return r;
+        if(!r) return l;
+        if(l == a->l && r == a->r) return a;
+        if(l == b->l && r == b->r) return b;
+        return hs_node(c, a->key, a->bit, l, r);
+    }
+    if(a->bit > b->bit && HS_ABOVE(b->key, a->bit) == a->key) return cpp_hs_intersect(c, (b->key & a->bit) ? a->r : a->l, b);
+    if(b->bit > a->bit && HS_ABOVE(a->key, b->bit) == b->key) return cpp_hs_intersect(c, a, (a->key & b->bit) ? b->r : b->l);
+    return NULL;
 }
 
 /* --- a replacement's pieces --------------------------------------------------------------- */
@@ -376,7 +517,7 @@ static int paste(struct cpp *c, struct tok *a, const struct tok *b, const struct
         a->sym = cpp_intern(c, text, n);
         if(a->sym) a->s = a->sym->name;
     } else if(r.kind == T_PUNCT) a->s = cpp_punct[r.punct];
-    a->hs = hs_intersect(c, a->hs, b->hs);
+    a->hs = cpp_hs_intersect(c, a->hs, b->hs);
     return 1;
 }
 
@@ -461,7 +602,7 @@ static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *
         }
         if(!have || t->hs != from) {                    /* neighbours mostly share a set: work it out once */
             from = t->hs;
-            to = hs_union(c, from, hs);
+            to = cpp_hs_union(c, from, hs);
             have = 1;
         }
         t->hs = to;
@@ -519,10 +660,12 @@ static struct tok *builtin(struct cpp *c, struct tok *t) {
 
 /* --- replacement -------------------------------------------------------------------------- */
 
+/* The next token of st. READ_PAREN: only if it is a (; anything else stays where it is, and NULL. */
 static struct tok *next_of(struct cpp *c, struct stream *st, int how) {
     struct tok *t = st->head;
 
     if(t) {
+        if(how == READ_PAREN && !cpp_is(t, P_LPAREN)) return NULL;
         st->head = t->next;
         t->next = NULL;
         return t;
@@ -595,23 +738,16 @@ struct tok *cpp_expand_next(struct cpp *c, struct stream *st) {
         y = t->sym;
         if(y->special >= S_FILE && y->special <= S_TIME) return builtin(c, t);
         m = y->macro;
-        if(!m || hs_has(t->hs, y)) return t;
+        if(!m || cpp_hs_has(c, t->hs, y->id)) return t;
         args = NULL;
         hs = t->hs;
         if(m->funlike) {
-            p = next_of(c, st, READ_PAREN);
-            if(!cpp_is(p, P_LPAREN)) {                  /* the name alone is not a call */
-                if(p) {
-                    p->next = st->head;
-                    st->head = p;
-                }
-                return going(c) ? t : NULL;
-            }
+            if(!next_of(c, st, READ_PAREN)) return going(c) ? t : NULL;       /* the name alone is not a call */
             p = arguments(c, st, m, t, &args);
             if(!p) continue;                            /* said; the call is dropped */
-            hs = hs_intersect(c, hs, p->hs);
+            hs = cpp_hs_intersect(c, hs, p->hs);
         }
-        r = substitute(c, m, t, args, hs_add(c, hs, y));
+        r = substitute(c, m, t, args, cpp_hs_add(c, hs, y->id));
         if(!r) {
             space = t->space;
             continue;
