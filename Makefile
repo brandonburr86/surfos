@@ -207,6 +207,13 @@ $(USER_LIBCC): $(TC_RT_OBJ)
 	@echo "AR   $@"
 	$(Q)rm -f $@ && $(AR) rcs $@ $(TC_RT_OBJ)
 -include $(TC_RT_OBJ:.o=.d)
+# 11/22/26 (the C toolchain, track rt): setjmp() and longjmp() (setjmp.h) are an assembly file among libsurf's objects,
+# which the wildcard of .c files above does not find
+USER_LIB_OBJ += $(BUILD)/user/lib/user/libsurf/setjmp.o
+$(BUILD)/user/lib/user/libsurf/setjmp.o: user/libsurf/setjmp.S
+	@mkdir -p $(dir $@)
+	@echo "UAS  $<"
+	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)

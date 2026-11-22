@@ -23,6 +23,8 @@ libtest popen    reading and writing; two at once; fflush(NULL) losing nothing t
 libtest closed   the same with descriptor 0, then 1, closed first: a command must not be given the far end
                  of its own pipe as that descriptor
 libtest order    this program's output comes out before its commands' (run it through a pipe)
+libtest setjmp   11/22/26 (the C toolchain): setjmp() and longjmp(): both returns, a 0 that becomes 1,
+                 a jump from 60 calls down, two notes at once, the stack back where it was every time
 libtest all      all of them but order and closed
 */
 
@@ -34,6 +36,7 @@ libtest all      all of them but order and closed
 #include <regex.h>
 #include <math.h>
 #include <surf.h>
+#include <setjmp.h>
 #include "libm_grid.h"
 
 static int bad;
@@ -352,6 +355,75 @@ static int mode_order(void) {
     return 0;
 }
 
+/**** setjmp (11/22/26, the C toolchain) ****/
+
+static jmp_buf sj_outer, sj_inner;
+
+/* calls itself depth times, each call with a frame and values of its own to give back, then jumps */
+static int sj_dive(jmp_buf env, int depth, int val) {
+    volatile char frame[64];
+    int a = depth * 3 + 1, b = depth * 5 + 2, c = depth * 7 + 3;
+    frame[0] = (char)depth;
+    if(depth < 0) return 0;             /* never: but a way out that the compiler can see */
+    if(depth == 0) longjmp(env, val);
+    return sj_dive(env, depth - 1, val) + a + b + c + frame[0];
+}
+
+/* where a called function's variables are: the same place every time, unless a jump left the stack somewhere else */
+static unsigned long sj_stack(void) {
+    volatile int here = 0;
+    return (unsigned long)&here;
+}
+
+static int mode_setjmp(void) {
+    volatile int count = 0, round;
+    volatile unsigned long first_at = 0, at;
+    int kept1 = atoi("1111"), kept2 = atoi("2222"), kept3 = atoi("3333"), kept4 = atoi("4444");
+    int r;
+
+    r = setjmp(sj_outer);
+    if(r == 0) {
+        check(count == 0, "the first return is 0, once");
+        count = 1;
+        longjmp(sj_outer, 7);
+        check(0, "longjmp() returned");
+    }
+    check(r == 7 && count == 1, "the second return has longjmp()'s value");
+    check(kept1 == 1111 && kept2 == 2222 && kept3 == 3333 && kept4 == 4444, "the caller's variables after a jump");
+
+    r = setjmp(sj_outer);
+    if(r == 0) longjmp(sj_outer, 0);
+    check(r == 1, "a value of 0 comes back as 1");
+
+    r = setjmp(sj_outer);
+    if(r == 0) sj_dive(sj_outer, 60, -5);
+    check(r == -5, "a jump from 60 calls down");
+    check(kept1 == 1111 && kept2 == 2222 && kept3 == 3333 && kept4 == 4444, "the caller's variables after the deep jump");
+
+    /* two notes at once: the inner jump lands at the inner one, the outer at the outer */
+    count = 0;
+    r = setjmp(sj_outer);
+    if(r == 0) {
+        int in = setjmp(sj_inner);
+        if(in == 0) sj_dive(sj_inner, 5, 21);
+        check(in == 21, "the inner note");
+        count = count + 1;
+        sj_dive(sj_outer, 5, 22);
+    }
+    check(r == 22 && count == 1, "the outer note");
+
+    /* again and again: the stack is where it was after every jump, however deep it came from. sj_stack() is
+       called from one place: at -O2 two calls in one function need not find the stack pointer in the same place */
+    for(round = 0; round < 20000; round = round + 1) {
+        if(setjmp(sj_outer) == 0) sj_dive(sj_outer, round % 7, round + 1);
+        at = sj_stack();
+        if(round == 0) first_at = at;
+        else if(at != first_at) break;
+    }
+    check(round == 20000, "the stack pointer after 20000 jumps");
+    return finish("setjmp");
+}
+
 int main(int argc, char **argv) {
     const char *m = argc > 1 ? argv[1] : "";
     if(!strcmp(m, "regex")) return mode_regex();
@@ -362,10 +434,11 @@ int main(int argc, char **argv) {
     if(!strcmp(m, "popen")) return mode_popen();
     if(!strcmp(m, "closed")) return mode_closed();
     if(!strcmp(m, "order")) return mode_order();
+    if(!strcmp(m, "setjmp")) return mode_setjmp();
     if(!strcmp(m, "all")) {
-        int r = mode_regex() | mode_numbers() | mode_math() | mode_getopt() | mode_system() | mode_popen();
+        int r = mode_regex() | mode_numbers() | mode_math() | mode_getopt() | mode_system() | mode_popen() | mode_setjmp();
         return r;
     }
-    fprintf(stderr, "usage: libtest regex | numbers | math | getopt | system | popen | closed | order | all\n");
+    fprintf(stderr, "usage: libtest regex | numbers | math | getopt | system | popen | closed | order | setjmp | all\n");
     return 2;
 }
