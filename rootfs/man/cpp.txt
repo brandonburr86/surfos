@@ -42,6 +42,13 @@ DESCRIPTION
     A header whose whole text is inside #ifndef NAME ... #endif is
     not read again while NAME is defined.
 
+    A \ at a line's end joins the next line to it. So does a \ with
+    blanks after it, as other compilers have it, with a warning. A
+    quote that is not closed on its line is an error where the text
+    is read; in a group #if leaves out it is nothing, and takes the
+    rest of its line with it, so an apostrophe in a line of prose
+    does no harm.
+
     What it does not do: trigraphs (??= is three characters), the
     GNU forms #include_next, #ident, #assert, named variable
     arguments (args...) and , ## __VA_ARGS__, binary constants in
@@ -51,16 +58,26 @@ DESCRIPTION
     call ends in the file it began in: its ( and ) are not looked
     for past the file's end.
 
+    Where it differs from GCC and clang: a macro's name is never
+    replaced in anything that came out of that macro's replacement,
+    also when a later scan makes the name anew. They replace it
+    there, and macro libraries build loops on that (DEFER, OBSTRUCT,
+    EVAL): such a loop stops here after one turn, and the name of
+    the macro is left in the text, without a message.
+
     The limits: a file of 16 MB, 64 files open inside one another,
     256 #if inside one another, 200 macro calls inside one another's
-    arguments, and a line whose macros make a million tokens.
+    arguments, and a line whose macros make a million tokens (or
+    cost as much: some 100000 macros that each stand for the next
+    is about the end).
 
 OPTIONS
     -I dir      Look for #include files in dir too. Several add up.
     -D name     Define name as 1 before the file is read.
     -D name=value
                 Define name as value; -D 'f(x)=x+1' takes arguments.
-    -U name     Undefine name. Every -U comes after every -D.
+    -U name     Undefine name. Every -U comes after every -D. What
+                -D and -U name must be a name, or it is refused.
     -P          No # 12 "file.c" lines, and no empty lines.
     -o out      Write to the file out. It is replaced only when
                 there was no error: until then the text is in
@@ -69,8 +86,8 @@ OPTIONS
 STATUS
     0, 1 when the source had errors (each is said as file:line:
     error: text; the text is still written to standard output), 2
-    for trouble: no memory, an output that cannot be written, a
-    wrong option.
+    for trouble: a file that cannot be read, no memory, an output
+    that cannot be written, a wrong option.
 
 EXAMPLES
     cpp /hda1/HELLO.C
