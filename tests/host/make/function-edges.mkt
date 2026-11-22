@@ -1,0 +1,26 @@
+The functions at their edges: empty lists, blanks, brackets and commas in arguments.
+@file Makefile
+comma := ,
+empty :=
+space := $(empty) $(empty)
+$(info 1 [$(subst $(comma),;,a,b,c)] [$(subst $(space),+,a b c)] [$(subst a b,X,a b a b)])
+$(info 2 [$(if a,b,c,d)] [$(if ,b,c,d)] [${subst a,b,banana}] [$(foreach x,a b,$(x),)])
+$(info 3 [$(firstword )] [$(word 1,)] [$(lastword )] [$(words    )] [$(wordlist 1,2,)])
+$(info 4 [$(addprefix a b,x y)] [$(addsuffix .c .h,x y)] [$(addprefix p,)])
+$(info 5 [$(patsubst %.c,%.o,a.c.c)] [$(patsubst a%c,<%>,abc ac a%c abcd)] [$(patsubst %,x,a b)] [$(patsubst a,%,a)])
+$(info 6 [$(filter-out %,x)] [$(filter a%c,abc ac a%c abd)] [$(filter ,a)] [$(filter a,)])
+$(info 7 [$(sort b B a 10 9 _ A)] [$(sort )] [$(sort a)])
+$(info 8 [$(strip 	 a 	 b	)] [$(strip )])
+$(info 9 [$(subst  a, b,xax)] [$(subst a,b, a a )])
+$(info 10 [$(dir a/b/ c d/)] [$(notdir a/ b)] [$(dir /)] [$(notdir /x)])
+$(info 11 [$(basename a.b.c .hidden dir.d/file x.)] [$(suffix a.b.c .hidden dir.d/file x.)])
+$(info 12 [$(join a b,)] [$(join ,x y)] [$(join a,b)])
+$(info 13 [$(or  a ,b)] [$(and a, b )] [$(or  , )] [$(if   ,y,n)] [$(if a , y , n )])
+$(info 14 [$(findstring ,abc)] [$(findstring a b,xa by)] [$(findstring abc,ab)])
+$(info 15 [$(foreach v,1 2,$(foreach w,a b,$(v)$(w)))] [$(foreach v,,x)])
+v = outer
+$(info 16 [$(foreach v,1 2,$(v))] [$(v)])
+$(info 17 [$(wordlist 2,2,a b c)] [$(wordlist 1,1,a)] [$(word 3,a b c)] [$(words a  b	c)])
+$(info 18 [$(subst (,[,a(b)] [$(subst ),],a)b)])
+all: ; @:
+@run

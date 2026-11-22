@@ -1,0 +1,29 @@
+Blanks in the arguments of ifeq.
+@file Makefile
+X = a b
+ifeq ($(X),a b)
+$(info 1)
+endif
+ifeq "$(X)" "a b"
+$(info 2)
+endif
+ifeq ($(strip $(Y)),)
+$(info 3)
+endif
+ifneq (,$(findstring b,$(X)))
+$(info 4)
+endif
+ifeq (a, a )
+$(info 5)
+endif
+ifeq ( a,a)
+$(info 6)
+endif
+ifeq (a ,a)
+$(info 7)
+endif
+ifeq "a " "a"
+$(info 8)
+endif
+all: ; @:
+@run

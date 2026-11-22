@@ -1,0 +1,11 @@
+A target with no recipe and a source of its name: the built-in rule builds it, unless it is phony.
+@file Makefile
+all: prog
+prog: ; @echo prog
+@touch all.c
+@run -n
+@file Makefile
+.PHONY: all
+all: prog
+prog: ; @echo prog
+@run -n

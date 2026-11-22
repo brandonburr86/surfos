@@ -1,0 +1,10 @@
+Macros in the names of a rule, and names with several words from one macro.
+@file Makefile
+T = one two
+D = dep1 dep2
+P = pre
+all: $(T)
+$(T): $(D) $(P)x
+	@echo $@: $^
+$(D) $(P)x: ; @:
+@run

@@ -1,0 +1,10 @@
+A clean target: a command that may fail, and one that does not.
+@file Makefile
+.PHONY: clean
+clean:
+	-rm nothere.txt
+	rm -f a.o
+	@echo cleaned
+@touch a.o
+@run clean
+@run clean

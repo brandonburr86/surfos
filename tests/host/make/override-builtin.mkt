@@ -1,0 +1,7 @@
+A suffix rule of one's own in the built-in one's place.
+@file Makefile
+.c.o:
+	@echo my own $< to $@
+all: a.o
+@touch a.c
+@run

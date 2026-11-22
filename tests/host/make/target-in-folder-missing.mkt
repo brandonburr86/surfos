@@ -1,0 +1,6 @@
+A target in a folder that is not there: the command fails, and the status says so.
+@file Makefile
+no/such/dir/out: in
+	cp in $@
+@touch in
+@run

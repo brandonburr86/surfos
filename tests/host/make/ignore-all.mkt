@@ -1,0 +1,7 @@
+.IGNORE with no names.
+@file Makefile
+.IGNORE:
+all:
+	false
+	echo after
+@run

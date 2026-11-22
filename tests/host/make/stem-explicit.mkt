@@ -1,0 +1,9 @@
+$* in a rule that is no pattern: the target without its suffix, when the suffix is known.
+@file Makefile
+all: foo.o noext
+foo.o: foo.c
+	@echo [$*] [$@] [$<]
+noext: foo.c
+	@echo [$*]
+@touch foo.c
+@run

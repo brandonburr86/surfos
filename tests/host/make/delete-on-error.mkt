@@ -1,0 +1,9 @@
+.DELETE_ON_ERROR: a target whose recipe failed after writing it is removed.
+@file Makefile
+.DELETE_ON_ERROR:
+out: in
+	echo partial > $@
+	false
+@touch in
+@run
+@run

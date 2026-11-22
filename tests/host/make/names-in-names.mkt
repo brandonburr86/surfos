@@ -1,0 +1,11 @@
+A reference inside a macro's name.
+@file Makefile
+a = b
+b = c
+c = deep
+$(info $($($(a))))
+x.y = dotted
+n = y
+$(info $(x.$(n)))
+all: ; @:
+@run

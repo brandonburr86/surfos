@@ -1,0 +1,20 @@
+A project with a folder of its own makefile: the usual way to go down.
+@needs 4
+@file Makefile
+SUBDIRS = lib
+all: $(SUBDIRS) app
+	@echo done
+$(SUBDIRS):
+	$(MAKE) -C $@
+app: lib/out.a
+	cp lib/out.a app
+.PHONY: all $(SUBDIRS)
+@file lib/Makefile
+out.a: part
+	cp part out.a
+@file lib/part
+p
+@run
+@run
+@touch lib/part
+@run

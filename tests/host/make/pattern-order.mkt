@@ -1,0 +1,9 @@
+Of pattern rules whose % matched as much, the first.
+@file Makefile
+all: a.o
+%.o: %.one
+	@echo one
+%.o: %.two
+	@echo two
+@touch a.two a.one
+@run

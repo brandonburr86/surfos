@@ -1,0 +1,6 @@
+$(NAME:a=b) in its forms.
+@file Makefile
+S = a.c b.c dir/c.c d.h
+$(info [$(S:.c=.o)] [$(S:%.c=%.o)] [$(S:%.c=obj/%.o)] [$(S:a.c=A)] [$(S:=.x)] [${S:.c=.o}])
+all: ; @:
+@run

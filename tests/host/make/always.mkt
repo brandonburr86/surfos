@@ -1,0 +1,8 @@
+-B takes everything as out of date.
+@file Makefile
+out: in
+	cp in out
+@touch in out
+@run
+@run -B
+@run -B -n

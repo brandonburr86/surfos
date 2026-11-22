@@ -1,0 +1,6 @@
+.SUFFIXES with no names takes the built-in rules away.
+@file Makefile
+.SUFFIXES:
+all: a.o
+@touch a.c
+@run -n

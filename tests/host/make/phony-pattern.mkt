@@ -1,0 +1,8 @@
+A phony target is not looked up among the pattern rules.
+@file Makefile
+.PHONY: all
+all:
+%: %.c
+	@echo built-in for $@
+@touch all.c
+@run

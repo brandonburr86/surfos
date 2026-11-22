@@ -1,0 +1,17 @@
+A diamond: the shared prerequisite's change rebuilds both sides and the top, in order.
+@file Makefile
+top: left right
+	cat left right > top
+left: base
+	cp base left
+right: base
+	cp base right
+@file base
+b
+@run
+@run
+@file base
+c
+@run
+@touch left
+@run

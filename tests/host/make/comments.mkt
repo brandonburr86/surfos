@@ -1,0 +1,9 @@
+Comments, and a # that is none.
+@file Makefile
+# a whole line
+A = 1 # after a value
+B = a\#b # and here
+all: # after a rule
+	@echo $(A)$(A) '$(B)' # the shell's
+	@echo 'in # quotes'
+@run

@@ -1,0 +1,11 @@
+-f, more than one, in both spellings; a makefile that is not there.
+@file one.mk
+A = 1
+all: ; @echo $(A) $(B)
+@file two.mk
+B = 2
+@run -f one.mk
+@run -f one.mk -f two.mk
+@run -ftwo.mk -f one.mk
+@run --file=one.mk B=cmd
+@run -f nothere.mk

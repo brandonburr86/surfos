@@ -1,0 +1,6 @@
+A macro line that starts with blanks, and tabs inside values.
+@file Makefile
+  A = a	b
+all:
+	@echo '$(A)'
+@run

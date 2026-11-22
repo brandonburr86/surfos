@@ -1,0 +1,6 @@
+.DEFAULT is the recipe of what has no other.
+@file Makefile
+all: x y
+.DEFAULT:
+	@echo default for $@
+@run

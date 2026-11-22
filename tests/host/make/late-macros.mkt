@@ -1,0 +1,8 @@
+A rule's names are expanded when it is read, its commands when they run.
+@file Makefile
+X = early
+all: $(X)
+	@echo $(X) $^
+early late: ; @:
+X = late
+@run

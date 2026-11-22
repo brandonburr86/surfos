@@ -1,0 +1,10 @@
+A chain of pattern rules through a file the makefile names.
+@file Makefile
+all: a.z
+a.y:
+%.z: %.y
+	@echo z from $<
+%.y: %.x
+	@echo y from $<
+@touch a.x
+@run

@@ -1,0 +1,9 @@
+A macro may have a directive's name.
+@needs 4
+@file Makefile
+include = inc
+define = def
+export = exp
+$(info [$(include)] [$(define)] [$(export)])
+all: ; @:
+@run

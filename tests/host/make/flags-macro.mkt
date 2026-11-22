@@ -1,0 +1,8 @@
+MAKEFLAGS and MAKECMDGOALS inside the makefile.
+@file Makefile
+$(info n:[$(findstring n,$(firstword -$(MAKEFLAGS)))] k:[$(findstring k,$(firstword -$(MAKEFLAGS)))] goals:[$(MAKECMDGOALS)])
+a b: ; @:
+@run a
+@run -n a b
+@run -k b
+@run -nk

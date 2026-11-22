@@ -1,0 +1,6 @@
+Several goals when the first fails, with and without -k.
+@file Makefile
+one: ; @false
+two: ; @echo two
+@run one two
+@run -k one two

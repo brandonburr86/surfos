@@ -1,0 +1,6 @@
+A rule with an empty recipe keeps the built-in rule away.
+@file Makefile
+a.o: a.c ;
+@touch a.o a.c
+@run -n a.o
+@run a.o

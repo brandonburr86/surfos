@@ -1,0 +1,8 @@
+A target without a recipe whose file is there and older than its prerequisite, and what depends on it.
+@file Makefile
+c: a
+	echo c; touch c
+a: b
+@touch a c b
+@run
+@run

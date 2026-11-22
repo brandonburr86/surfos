@@ -1,0 +1,33 @@
+The kinds of macro, +=, ?=, the suffix forms, a name made of a name.
+@file Makefile
+A = one
+B := $(A) two
+A = uno
+C ?= c1
+C ?= c2
+D = d
+D += more
+E := e
+E += $(A)
+A = tres
+F += lonely
+H = a b.c c.c
+$(info 1 [$(B)] [$(C)] [$(D)] [$(E)] [$(F)])
+$(info 2 [$(H:.c=.o)] [$(H:%.c=src/%.o)] [${A}] [$(A)$(A)] [$(H:c=)])
+x = A
+$(info 3 [$($(x))] [$$] [$(nope)])
+ws =    lead trail   # comment
+$(info 4 [$(ws)])
+empty :=
+space := $(empty) $(empty)
+$(info 5 [$(space)])
+hash = a\#b
+$(info 6 [$(hash)])
+long = a \
+       b \
+   c
+$(info 7 [$(long)])
+one-letter = $A$x
+$(info 8 [$(one-letter)])
+all: ; @:
+@run

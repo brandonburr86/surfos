@@ -1,0 +1,7 @@
+.SILENT with names.
+@file Makefile
+.SILENT: a
+all: a b
+a: ; echo a
+b: ; echo b
+@run

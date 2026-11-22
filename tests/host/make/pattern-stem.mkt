@@ -1,0 +1,10 @@
+Of two pattern rules that apply, the one whose % matched less.
+@needs 4
+@file Makefile
+%.o: %.c
+	@echo generic $@
+lib%.o: lib%.c
+	@echo lib $@ stem $*
+all: libx.o y.o
+@touch libx.c y.c
+@run

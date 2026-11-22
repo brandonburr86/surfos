@@ -1,0 +1,8 @@
+One prerequisite of two targets is made once.
+@file Makefile
+all: a b
+a b: common
+	@echo $@
+common:
+	@echo common once
+@run

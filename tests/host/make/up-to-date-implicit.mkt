@@ -1,0 +1,8 @@
+The messages for a target made by a built-in rule.
+@file Makefile
+.c.o:
+	cp $< $@
+@touch a.c
+@run a.o
+@run a.o
+@run a.c

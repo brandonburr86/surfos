@@ -1,0 +1,14 @@
+export and unexport: what the commands find in their environment.
+@file Makefile
+export A = a1
+B = b1
+export B
+C = c1
+unexport C
+D = d1
+all:
+	@echo $$A $$B [$$C] [$$D]
+@run
+@env C=fromenv
+@env D=fromenv
+@run

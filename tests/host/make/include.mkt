@@ -1,0 +1,12 @@
+include, -include and a name from a macro.
+@file Makefile
+include inc.mk
+-include nothere.mk
+include $(MORE)
+all: ; @echo $(FROM) $(MAKEFILE_LIST)
+@file inc.mk
+FROM = inc
+MORE = sub/more.mk
+@file sub/more.mk
+FROM += more
+@run

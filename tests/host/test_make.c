@@ -1,0 +1,1126 @@
+/*
+SurfOS host test: make (user/make/)
+----------------------
+File: test_make.c       Date: 11/22/26
+----------------------
+make's own files but main.c, as they are, against a world of the test's: files in memory with
+times the test sets, a clock that moves only when the test says, commands that are written down
+and not run (touch NAME, rm NAME, false, exit N and nostart act on that world).
+
+What is here is what GNU make cannot be asked (tests/test_make.py asks it the rest):
+
+  - SurfOS's rule for times: a target as old as a prerequisite is out of date; the wait for the
+    clock before a recipe, and that a second make then finds nothing to do; a clock that stands
+    still; a prerequisite ahead of the clock;
+  - what this make refuses, each with its file and line;
+  - the limits: references and includes and conditionals too deep, a macro that grows, a line
+    that never ends expanding, prerequisites too deep, a circle, too many names for a wildcard;
+  - memory: every allocation of a run refused in turn (the run ends with status 2 and "out of
+    memory", nothing crashes), and nothing left allocated after any run, good or bad;
+  - makefiles damaged at random, from the corpus in tests/host/make/ (pass its folder): no run
+    may crash, hang or leave memory behind;
+  - the command line and MAKEFLAGS.
+
+    test_make [corpus-folder [long]]
+
+Built and run by make unittest. The sanitizers are the Mac's (a -fsanitize build at -m32 hangs in
+the devenv's emulation), by hand:
+
+    cc -std=c99 -Wall -Wextra -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iuser/cc -Iuser/make \
+       tests/host/test_make.c user/make/mk*.c user/cc/tcbuf.c -o /tmp/test_make && /tmp/test_make tests/host/make long
+*/
+
+#include <dirent.h>
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "mk.h"
+
+static int checks, failures;
+
+#define CHECK(x) do { checks++; if(!(x)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); } } while(0)
+
+/* --- the world ---------------------------------------------------------------------------- */
+
+#define FILES_MAX 6000
+
+struct ffile {
+    char *name, *text;
+    unsigned long mtime;
+};
+
+static struct ffile files[FILES_MAX];
+static int nfiles;
+static unsigned long now;       /* the clock */
+static int tick;                /* seconds each command takes */
+static int stuck;               /* the clock does not move when waited for */
+static int waits;
+static int errors_said, quiet;
+
+/* What make wrote. The test's own memory, not tc_malloc()'s: a refused allocation must be one of make's. */
+struct text {
+    char *p;
+    size_t len, cap;
+};
+
+static struct text out, err, cmds, envlog;
+
+static void text_put(struct text *t, const char *s, size_t n) {
+    if(t->len + n + 1 > t->cap) {
+        t->cap = (t->len + n + 1) * 2;
+        t->p = realloc(t->p, t->cap);
+        if(!t->p) abort();
+    }
+    memcpy(t->p + t->len, s, n);
+    t->len += n;
+    t->p[t->len] = 0;
+}
+
+static void text_printf(struct text *t, const char *fmt, ...) {
+    char line[1200];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    text_put(t, line, strlen(line));
+}
+
+static void text_reset(struct text *t) {
+    t->len = 0;
+    text_put(t, "", 0);
+}
+
+static char *copy(const char *s) {
+    char *p = malloc(strlen(s) + 1);
+
+    if(!p) abort();
+    strcpy(p, s);
+    return p;
+}
+
+static struct ffile *fs_find(const char *name) {
+    int i;
+
+    for(i = 0; i < nfiles; i++) if(!strcmp(files[i].name, name)) return &files[i];
+    return NULL;
+}
+
+static void fs_put(const char *name, const char *text, unsigned long mtime) {
+    struct ffile *f = fs_find(name);
+
+    if(!f) {
+        if(nfiles == FILES_MAX) abort();
+        f = &files[nfiles++];
+        f->name = copy(name);
+        f->text = NULL;
+    }
+    free(f->text);
+    f->text = copy(text ? text : "");
+    f->mtime = mtime;
+}
+
+static void fs_remove(const char *name) {
+    struct ffile *f = fs_find(name);
+
+    if(!f) return;
+    free(f->name);
+    free(f->text);
+    *f = files[--nfiles];
+}
+
+static void fs_clear(void) {
+    while(nfiles) fs_remove(files[0].name);
+}
+
+static void world(void) {
+    fs_clear();
+    now = 1000;
+    tick = 0;
+    stuck = 0;
+    waits = 0;
+}
+
+static int h_load(void *ctx, const char *path, struct tc_buf *b) {
+    struct ffile *f = fs_find(path);
+
+    (void)ctx;
+    if(!strcmp(path, "nul.mk")) return tc_buf_put(b, "A = 1\n\0B = 2\n", 13) ? -ENOMEM : 0;
+    if(!f) return -ENOENT;
+    return tc_buf_put(b, f->text, strlen(f->text)) ? -ENOMEM : 0;
+}
+
+static int h_mtime(void *ctx, const char *path, unsigned long *t) {
+    struct ffile *f = fs_find(path);
+    size_t n = strlen(path);
+    int i;
+
+    (void)ctx;
+    if(f) {
+        *t = f->mtime;
+        return 1;
+    }
+    for(i = 0; i < nfiles; i++) {               /* a folder is there when something is in it */
+        if(!strncmp(files[i].name, path, n) && (files[i].name[n] == '/' || (n && path[n - 1] == '/'))) {
+            *t = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static unsigned long h_now(void *ctx) {
+    (void)ctx;
+    return now;
+}
+
+static void h_wait(void *ctx) {
+    (void)ctx;
+    waits++;
+    if(!stuck) now++;
+}
+
+static int h_run(void *ctx, const char *cmd) {
+    char word[128];
+    const char *s = cmd;
+    int n, status = 0;
+
+    (void)ctx;
+    text_printf(&cmds, "%s\n", cmd);
+    if(!strncmp(s, "touch ", 6) || !strncmp(s, "rm ", 3)) {
+        int touch = s[0] == 't';
+
+        s += touch ? 6 : 3;
+        while(sscanf(s, " %127s%n", word, &n) == 1) {
+            if(touch) fs_put(word, "", now);
+            else fs_remove(word);
+            s += n;
+        }
+    } else if(!strcmp(s, "false")) status = 1;
+    else if(!strncmp(s, "exit ", 5)) status = atoi(s + 5);
+    else if(!strcmp(s, "nostart")) status = -ENOENT;
+    now += (unsigned long)tick;
+    return status;
+}
+
+/* "echo text" writes text; anything else writes two lines */
+static int h_shell(void *ctx, const char *cmd, struct tc_buf *b) {
+    (void)ctx;
+    if(!strncmp(cmd, "echo ", 5)) {
+        tc_buf_puts(b, cmd + 5);
+        tc_buf_putc(b, '\n');
+    } else tc_buf_puts(b, "one\ntwo\n\n");
+    return 0;
+}
+
+static int h_list(void *ctx, const char *dir, struct tc_buf *b) {
+    size_t n = !strcmp(dir, ".") ? 0 : strlen(dir);
+    const char *rest;
+    int i, any = 0;
+
+    (void)ctx;
+    for(i = 0; i < nfiles; i++) {
+        if(n && (strncmp(files[i].name, dir, n) || (dir[n - 1] != '/' && files[i].name[n] != '/'))) continue;
+        rest = files[i].name + n;
+        if(n && dir[n - 1] != '/') rest++;
+        any = 1;
+        if(strchr(rest, '/')) continue;         /* deeper down: its folder's name is not listed here (no test needs it) */
+        tc_buf_put(b, rest, strlen(rest) + 1);
+    }
+    return any || !n ? 0 : -ENOENT;
+}
+
+static void h_print(void *ctx, const char *text, size_t n) {
+    (void)ctx;
+    text_put(&out, text, n);
+}
+
+static int h_setenv(void *ctx, const char *name, const char *value) {
+    (void)ctx;
+    text_printf(&envlog, "%s=%s\n", name, value ? value : "(gone)");
+    return 0;
+}
+
+static int h_remove(void *ctx, const char *path) {
+    (void)ctx;
+    text_printf(&cmds, "(make removes %s)\n", path);
+    fs_remove(path);
+    return 0;
+}
+
+static const struct mk_host host = { NULL, h_load, h_mtime, h_now, h_wait, h_run, h_shell, h_list, h_print, h_setenv, h_remove };
+
+static void h_say(void *ctx, int kind, const char *file, int line, const char *text) {
+    static const char *const word[] = { "", "warning: ", "error: ", "error: " };
+
+    (void)ctx;
+    if(kind >= TC_ERROR) errors_said++;
+    if(file) text_printf(&err, "%s:%d: %s%s\n", file, line, word[kind], text);
+    else text_printf(&err, "make: %s%s\n", kind == TC_WARNING ? word[kind] : "", text);
+}
+
+static void reset_texts(void) {
+    text_reset(&out); text_reset(&err); text_reset(&cmds); text_reset(&envlog);
+}
+
+/* One run of make on the world's "Makefile": the goals are words, defs "NAME=value" words for the
+   command line. What it wrote is in out, err and cmds, each ended with a 0. make's memory is
+   all back afterwards, or the run counts as failed. */
+static int make(const struct mk_opts *opts, const char *goals, const char *defs) {
+    static const struct mk_opts none;
+    struct tc_diag d;
+    struct mk *m;
+    char *g = copy(goals ? goals : ""), *df = copy(defs ? defs : ""), *argv[32], *w, *eq;
+    long before = tc_alloc_live;
+    int n = 0, status = 2;
+
+    reset_texts();
+    errors_said = 0;
+    memset(&d, 0, sizeof(d));
+    d.say = h_say;
+    d.max_errors = 1000000;
+    m = mk_new(&host, &d, opts ? opts : &none);
+    if(m) {
+        for(w = strtok(df, " "); w; w = strtok(NULL, " ")) {
+            eq = strchr(w, '=');
+            *eq = 0;
+            mk_define(m, w, eq + 1, MK_O_CMDLINE, 1);
+        }
+        for(w = strtok(g, " "); w && n < 32; w = strtok(NULL, " ")) argv[n++] = w;
+        status = mk_read(m, "Makefile", 0);
+        if(!status) status = mk_build(m, (const char *const *)argv, n);
+        mk_free(m);
+    }
+    if(tc_alloc_live != before) {
+        failures++;
+        printf("FAIL: %ld blocks of make's left after a run\n", tc_alloc_live - before);
+    }
+    if(status == 2 && !errors_said && !quiet) {
+        failures++;
+        printf("FAIL: status 2 and nothing said\n");
+    }
+    free(g);
+    free(df);
+    return status;
+}
+
+static void same(const char *what, int line, const char *got, const char *want) {
+    checks++;
+    if(!strcmp(got, want)) return;
+    failures++;
+    printf("FAIL line %d: %s:\n--- got\n%s--- wanted\n%s---\n", line, what, got, want);
+}
+
+#define CMDS(want) same("the commands", __LINE__, cmds.p, want)
+#define OUT(want) same("standard output", __LINE__, out.p, want)
+#define ERR(want) same("the messages", __LINE__, err.p, want)
+#define SAYS(text) do { checks++; if(!strstr(err.p, text)) { failures++; printf("FAIL line %d: no \"%s\" in:\n%s", __LINE__, text, err.p); } } while(0)
+
+/* --- times -------------------------------------------------------------------------------- */
+
+static const char prog_mk[] =
+    "prog: a.o b.o\n"
+    "\ttouch prog\n"
+    "%.o: %.c\n"
+    "\ttouch $@\n";
+
+static void test_time_rule(void) {
+    struct mk_opts o;
+
+    memset(&o, 0, sizeof(o));
+    o.no_wait = 1;
+
+    /* older, as old, newer: the first two are out of date (GNU's make would leave the second) */
+    world();
+    fs_put("Makefile", "out: in\n\ttouch out\n", 1);
+    fs_put("in", "", 500);
+    fs_put("out", "", 499);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch out\n");
+    fs_put("out", "", 500);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch out\n");
+    fs_put("out", "", 501);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+    OUT("make: 'out' is up to date.\n");
+
+    /* $? is by the same rule */
+    world();
+    fs_put("Makefile", "out: a b c\n\tsay $?\n", 1);
+    fs_put("a", "", 499);
+    fs_put("b", "", 500);
+    fs_put("c", "", 501);
+    fs_put("out", "", 500);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say b c\n");
+
+    /* without the wait, what is built inside one second is built again by the next make: said in the page */
+    world();
+    fs_put("Makefile", prog_mk, 1);
+    fs_put("a.c", "", 500);
+    fs_put("b.c", "", 500);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch a.o\ntouch b.o\ntouch prog\n");
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch prog\n");                       /* prog is as old as its objects */
+
+    /* a missing target, a phony one, -B */
+    world();
+    fs_put("Makefile", ".PHONY: all\nall: out\n\tsay all\nout: in\n\ttouch out\n", 1);
+    fs_put("in", "", 500);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch out\nsay all\n");
+    now = 2000;
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say all\n");
+    o.always = 1;
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch out\nsay all\n");
+}
+
+static void test_wait(void) {
+    struct mk_opts o;
+
+    memset(&o, 0, sizeof(o));
+
+    /* The sources were written this second. make waits before the objects until the clock is two seconds on, and
+       again before the program; the next make finds everything newer than what it was made from. */
+    world();
+    fs_put("Makefile", prog_mk, 1);
+    fs_put("a.c", "", 1000);
+    fs_put("b.c", "", 1000);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch a.o\ntouch b.o\ntouch prog\n");
+    CHECK(waits == 4);
+    CHECK(fs_find("a.o")->mtime == 1002 && fs_find("prog")->mtime == 1004);
+    waits = 0;
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+    CHECK(!waits);
+
+    /* old sources: nothing to wait for before the objects, one step before the program */
+    world();
+    fs_put("Makefile", prog_mk, 1);
+    fs_put("a.c", "", 10);
+    fs_put("b.c", "", 20);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CHECK(waits == 2);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+
+    /* commands that take their time need no wait */
+    world();
+    tick = 3;
+    fs_put("Makefile", prog_mk, 1);
+    fs_put("a.c", "", 10);
+    fs_put("b.c", "", 20);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CHECK(waits == 0);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+
+    /* a clock that stands still: three tries, and the build goes on */
+    world();
+    stuck = 1;
+    fs_put("Makefile", "out: in\n\ttouch out\n", 1);
+    fs_put("in", "", 1000);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch out\n");
+    CHECK(waits == 3);
+
+    /* nothing waits under -n or -q, or for a phony target */
+    world();
+    fs_put("Makefile", ".PHONY: all\nall: in\n\tsay all\nout: in\n\ttouch out\n", 1);
+    fs_put("in", "", 1000);
+    o.dry_run = 1;
+    CHECK(make(&o, "out", NULL) == 0);
+    OUT("touch out\n");
+    o.dry_run = 0;
+    o.question = 1;
+    CHECK(make(&o, "out", NULL) == 1);
+    o.question = 0;
+    CHECK(make(&o, "all", NULL) == 0);
+    CHECK(waits == 0);
+
+    /* a prerequisite ahead of the clock: said once, not waited for */
+    world();
+    fs_put("Makefile", "all: x y\nx: in\n\ttouch x\ny: in\n\ttouch y\n", 1);
+    fs_put("in", "", 5000);
+    fs_put("x", "", 10);
+    fs_put("y", "", 10);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch x\ntouch y\n");
+    ERR("make: warning: the time of 'in' is ahead of the clock: is the clock right?\n");
+    CHECK(waits == 0);
+}
+
+/* --- what is built, and what is said ------------------------------------------------------ */
+
+static void test_build(void) {
+    struct mk_opts o;
+
+    memset(&o, 0, sizeof(o));
+    o.no_wait = 1;
+
+    world();
+    fs_put("Makefile",
+           "all: a b\n"
+           "a:\n\tfalse\n\tsay never\n"
+           "b:\n\tsay b\n", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("false\n");
+    ERR("make: *** [a] Error 1\n");
+    o.keep_going = 1;
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("false\nsay b\n");
+    ERR("make: *** [a] Error 1\nmake: Target 'all' not remade because of errors.\n");
+    o.keep_going = 0;
+    o.ignore_errors = 1;
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("false\nsay never\nsay b\n");
+    ERR("make: [a] Error 1 (ignored)\n");
+    o.ignore_errors = 0;
+
+    /* a command that cannot be started; a status that is not 1 */
+    fs_put("Makefile", "all:\n\t-exit 7\n\tnostart\n", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    SAYS("make: [all] Error 7 (ignored)\n");
+    SAYS("make: *** [all] the command could not be started: ");
+
+    /* no rule, with and without the target that wants it */
+    fs_put("Makefile", "all: gone\n", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    ERR("make: *** No rule to make target 'gone', needed by 'all'.  Stop.\n");
+    CHECK(make(&o, "other", NULL) == 2);
+    ERR("make: *** No rule to make target 'other'.  Stop.\n");
+    fs_put("Makefile", "", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    ERR("make: *** No targets.  Stop.\n");
+    fs_remove("Makefile");
+    CHECK(make(&o, NULL, NULL) == 2);
+    SAYS("make: *** Makefile: ");
+
+    /* a circle */
+    world();
+    fs_put("Makefile", "a: b\n\tsay a\nb: c\n\tsay b\nc: a\n\tsay c\n", 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say c\nsay b\nsay a\n");
+    ERR("make: Circular c <- a dependency dropped.\n");
+
+    /* .DELETE_ON_ERROR takes only what the failed recipe wrote */
+    world();
+    fs_put("Makefile", ".DELETE_ON_ERROR:\nall: new old\nnew:\n\ttouch new\n\tfalse\nold: in\n\tfalse\n", 1);
+    fs_put("in", "", 900);
+    fs_put("old", "", 800);
+    o.keep_going = 1;
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("touch new\nfalse\n(make removes new)\nfalse\n");
+    CHECK(fs_find("old") && !fs_find("new"));
+    o.keep_going = 0;
+
+    /* the commands' environment: once, before the first command; export, unexport, the command line's */
+    world();
+    fs_put("Makefile", "export A = a $(B)\nB = b\nC = c\nunexport D\nall:\n\tsay 1\n\tsay 2\n", 1);
+    CHECK(make(&o, NULL, "D=d E=e") == 0);
+    same("the environment", __LINE__, envlog.p, "E=e\nA=a b\n");
+    fs_put("Makefile", "X := $(shell echo hi)\nexport Y = $(X)\nall: ; say $(X)\n", 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say hi\n");
+    same("the environment", __LINE__, envlog.p, "Y=hi\n");     /* set after the $(shell) ran, and there for the command */
+
+    /* -p: the macros and rules, readable as a makefile */
+    world();
+    fs_put("Makefile", "A := 1\nall: x | y\n\tsay $(A)\n%.o: %.c\n\tcc $<\ndefine two\n1\n2\nendef\n.PHONY: all\n", 1);
+    o.print_db = 1;
+    o.dry_run = 1;
+    CHECK(make(&o, "all", NULL) == 2);         /* x has no rule */
+    CHECK(strstr(out.p, "\nA := 1\n") && strstr(out.p, "\nall: x | y\n# .PHONY\n\tsay $(A)\n"));
+    CHECK(strstr(out.p, "\n%.o: %.c\n\tcc $<\n") && strstr(out.p, "\ndefine two\n1\n2\nendef\n"));
+    CHECK(strstr(out.p, "\n%.o: %.c\n\t$(COMPILE.c) $(OUTPUT_OPTION) $<\n") == NULL);  /* the makefile's took its place */
+    CHECK(strstr(out.p, "\n.SUFFIXES: .o .c .s .S\n") != NULL);
+}
+
+/* --- what this make refuses, and other mistakes, with their lines ------------------------- */
+
+static void test_refused(void) {
+    static const struct {
+        const char *text, *says;
+    } t[] = {
+        { "a:: b\n", "Makefile:1: error: rules with :: are not in SurfOS's make" },
+        { "\n\na: CFLAGS = -g\n", "Makefile:3: error: a macro for one target (target: NAME = value) is not in SurfOS's make" },
+        { "a: X += 1\n", "Makefile:1: error: a macro for one target" },
+        { "%.a %.b: %.c\n", "Makefile:1: error: several pattern targets in one rule are not in SurfOS's make" },
+        { "vpath %.c src\n", "Makefile:1: error: vpath is not in SurfOS's make" },
+        { ".ONESHELL:\n", "Makefile:1: error: .ONESHELL is not in SurfOS's make" },
+        { ".SECONDEXPANSION:\n", "Makefile:1: error: .SECONDEXPANSION is not in SurfOS's make" },
+        { "override define X\nendef\n", "Makefile:1: error: override define is not in SurfOS's make" },
+        { "X := $(eval A = 1)\n", "Makefile:1: error: the function eval is not in SurfOS's make" },
+        { "all:\n\tsay $(realpath .)\n", "Makefile:2: error: the function realpath is not in SurfOS's make" },
+        { "A = 1\nnonsense\n", "Makefile:2: error: this is neither a rule nor a macro (a rule's command starts with a tab)" },
+        { "two words = 1\n", "Makefile:1: error: this is neither a rule nor a macro: a macro's name is one word" },
+        { " = 1\n", "Makefile:1: error: a macro with no name" },
+        { ": b\n", "Makefile:1: error: a rule with no target" },
+        { "; say\n", "Makefile:1: error: a command with no rule before it" },
+        { "ifdef A\n", "Makefile:1: error: a conditional with no endif" },
+        { "A = 1\nendif\n", "Makefile:2: error: an endif with no conditional before it" },
+        { "else\n", "Makefile:1: error: an else with no conditional before it" },
+        { "ifdef A\nelse\nelse\nendif\n", "Makefile:3: error: a second else for one conditional" },
+        { "ifeq a b\nendif\n", "Makefile:1: error: ifeq and ifneq take (a,b), \"a\" \"b\" or 'a' 'b'" },
+        { "define X\n1\n", "Makefile:1: error: a define with no endef" },
+        { "endef\n", "Makefile:1: error: an endef with no define before it" },
+        { "override\n", "Makefile:1: error: override wants a macro: NAME = value" },
+        { "A = $(B\nall: ; say $(A)\n", "Makefile:2: error: a $( is not closed" },
+        { "A = ${B\n$(info $(A))\n", "Makefile:2: error: a ${ is not closed" },
+        { "A = $(A) x\n\n$(info $(A))\n", "Makefile:3: error: the macro A refers to itself" },
+        { "A = $(B)\nB = $(A)\nall:\n\tsay $(A)\n", "Makefile:4: error: the macro A refers to itself" },
+        { "X := $(subst a,b)\n", "Makefile:1: error: the function subst takes 3 arguments, and has 2" },
+        { "X := $(word 0,a b)\n", "Makefile:1: error: the function word counts from 1" },
+        { "X := $(word x,a b)\n", "Makefile:1: error: the function word wants a number, not 'x'" },
+        { "$(error stop here)\n", "Makefile:1: error: stop here" },
+        { "include gone.mk\n", "Makefile:1: error: gone.mk: " },
+        { "a b: %.o: %.c\n", "Makefile:1: error: the target a does not match the pattern %.o" },
+        { "a: b c: d\n", "Makefile:1: error: between a rule's two colons goes one pattern with a %" },
+    };
+    char name[MK_NAME_MAX + 40];
+    size_t i;
+
+    world();
+    for(i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        fs_put("Makefile", t[i].text, 1);
+        CHECK(make(NULL, NULL, NULL) == 2);
+        CMDS("");
+        SAYS(t[i].says);
+    }
+    /* reading ends at the first mistake */
+    fs_put("Makefile", "a:: b\nc:: d\n", 1);
+    make(NULL, NULL, NULL);
+    CHECK(errors_said == 1);
+    /* a warning is no mistake: a second recipe, text after else */
+    fs_put("Makefile", "a:\n\tsay 1\na:\n\tsay 2\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    CMDS("say 2\n");
+    ERR("Makefile:4: warning: a second recipe for a takes the place of the one at Makefile:2\n");
+    /* the mistake's file is the included one's */
+    fs_put("Makefile", "A = 1\ninclude sub.mk\n", 1);
+    fs_put("sub.mk", "\n\n\nx:: y\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    ERR("sub.mk:4: error: rules with :: are not in SurfOS's make\n");
+    /* a 0 byte in a makefile; a name that is too long */
+    fs_put("Makefile", "\ninclude nul.mk\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    ERR("Makefile:2: error: nul.mk: a makefile is text, and this has a 0 byte\n");
+    memset(name, 'n', sizeof(name) - 1);
+    name[sizeof(name) - 1] = 0;
+    memcpy(name + sizeof(name) - 8, ": ; x\n", 7);
+    fs_put("Makefile", name, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:1: error: a name is longer than 1024 bytes");
+    name[MK_NAME_MAX + 10] = 0;
+    strcat(name, " = 1\n");
+    fs_put("Makefile", name, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:1: error: a macro's name is longer than 1024 bytes");
+}
+
+/* --- limits ------------------------------------------------------------------------------- */
+
+static void test_limits(void) {
+    struct tc_buf b;
+    char name[32];
+    int i;
+
+    tc_buf_init(&b);
+    world();
+
+    /* a makefile that includes itself, and one that is not there but is optional */
+    fs_put("Makefile", "-include gone.mk\ninclude Makefile\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:1: error: makefiles include makefiles more than 16 deep");
+
+    /* a macro that doubles itself 40 times: the text may not pass a megabyte */
+    b.len = 0;
+    tc_buf_puts(&b, "X0 = xxxxxxxxxxxxxxxx\n");
+    for(i = 1; i <= 40; i++) tc_buf_printf(&b, "X%d = $(X%d)$(X%d)\n", i, i - 1, i - 1);
+    tc_buf_puts(&b, "all: ; say $(X40)\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:42: error: the text grows past 1048576 bytes");
+    CMDS("");
+
+    /* references 100 deep */
+    b.len = 0;
+    for(i = 1; i <= 100; i++) tc_buf_printf(&b, "Y%d = $(Y%d)\n", i, i - 1);
+    tc_buf_puts(&b, "Z := $(Y100)\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:101: error: references are more than 64 deep");
+
+    /* a call that calls itself for ever */
+    fs_put("Makefile", "f = $(call f,$(1)x)\nZ := $(call f,a)\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:2: error: ");
+
+    /* work that makes no text: loops inside loops */
+    fs_put("Makefile",
+           "L := 0 1 2 3 4 5 6 7 8 9\n"
+           "L2 := $(foreach a,$(L),$(L))\n"
+           "L4 := $(foreach a,$(L2),$(L2))\n"
+           "Z := $(foreach a,$(L4),$(filter no%,$(L4)))\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:4: error: this line takes more than 5000000 steps to expand");
+
+    /* conditionals 65 deep */
+    b.len = 0;
+    for(i = 0; i < 65; i++) tc_buf_puts(&b, "ifndef A\n");
+    for(i = 0; i < 65; i++) tc_buf_puts(&b, "endif\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:65: error: conditionals are more than 64 deep");
+
+    /* prerequisites 300 deep; 150 is fine */
+    b.len = 0;
+    for(i = 0; i < 300; i++) tc_buf_printf(&b, "t%d: t%d\n", i, i + 1);
+    tc_buf_puts(&b, "t300: ; say bottom\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("make: *** the prerequisites of 't201' are more than 200 deep.  Stop.");
+    CHECK(make(NULL, "t150", NULL) == 0);
+    CMDS("say bottom\n");
+
+    /* a pattern rule that would make a name from a longer name, for ever: the search ends */
+    fs_put("Makefile", "%: %.x\n\tsay $@\n%.x: %.x.x\n\tsay $@\nall: thing\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("make: *** No rule to make target 'thing', needed by 'all'.  Stop.");
+
+    /* a wildcard with more names than it may give; one under the limit comes sorted */
+    world();
+    for(i = 0; i < 5000; i++) {
+        snprintf(name, sizeof(name), "f%04d.c", 4999 - i);
+        fs_put(name, "", 1);
+    }
+    fs_put("Makefile", "X := $(wildcard *.c)\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:1: error: more than 4096 names match *.c");
+    fs_put("Makefile", "$(info $(wordlist 1,3,$(wildcard f00*.c)) $(words $(wildcard f0*.c)) $(words $(wildcard f[0-2]??7.?)))\nall: ;\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    OUT("f0000.c f0001.c f0002.c 1000 300\nmake: 'all' is up to date.\n");
+
+    /* a line and a value at the limit of a megabyte */
+    world();
+    b.len = 0;
+    tc_buf_puts(&b, "A = ");
+    for(i = 0; i < 70000; i++) tc_buf_puts(&b, "0123456789abcdef");
+    tc_buf_puts(&b, "\nall: ;\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:1: error: a line is longer than 1048576 bytes");
+    tc_buf_free(&b);
+}
+
+/* --- memory ------------------------------------------------------------------------------- */
+
+/* Every allocation of a run refused in turn: each such run ends with status 2 and says why.
+   Returns how many allocations the run makes. */
+static long starve(const struct mk_opts *o, const char *goals) {
+    long n, total;
+    int status;
+
+    quiet = 1;
+    tc_alloc_fail_at = 1L << 30;                /* first only counted */
+    make(o, goals, "V=1");
+    total = (1L << 30) - tc_alloc_fail_at;
+    for(n = 1; n <= total; n++) {
+        tc_alloc_fail_at = n;
+        status = make(o, goals, "V=1");
+        checks++;
+        if(status != 2 || !strstr(err.p, "out of memory")) {
+            failures++;
+            printf("FAIL: allocation %ld of %ld refused: status %d, and it said:\n%s", n, total, status, err.p);
+            break;
+        }
+    }
+    tc_alloc_fail_at = 0;
+    quiet = 0;
+    CHECK(total > 20);
+    return total;
+}
+
+static const char big_mk[] =
+    "include inc.mk\n"
+    "-include gone.mk\n"
+    "SRCS := $(wildcard src/*.c)\n"
+    "OBJS = $(patsubst src/%.c,build/%.o,$(SRCS)) $(EXTRA:%=build/%.o)\n"
+    "EXTRA += gen\n"
+    "export MODE ?= debug\n"
+    "ifeq ($(MODE),debug)\n"
+    "CFLAGS += -g $(call flag,O0)\n"
+    "else\n"
+    "CFLAGS += $(call flag,O2)\n"
+    "endif\n"
+    "flag = -$(1)\n"
+    "define banner\n"
+    "say building $@\n"
+    "say from $(words $^) files\n"
+    "endef\n"
+    ".PHONY: all clean\n"
+    "all: build/app lib.y\n"
+    "build/app: $(OBJS) | build\n"
+    "\t@$(banner)\n"
+    "\ttouch $@ $(sort $(foreach o,$^,$(notdir $(o))))\n"
+    "build/%.o: src/%.c hdr.h\n"
+    "\ttouch $@ $(CFLAGS) $(if $(V),loud,quiet) $* $(<F) $(@D)\n"
+    "build/gen.o: gen.c\n"
+    "\ttouch $@\n"
+    "$(filter %.y,lib.y other.z): %.y: %.x\n"
+    "\ttouch $@ $*\n"
+    ".x.z:\n"
+    "\ttouch $@\n"
+    ".SUFFIXES: .x .z\n"
+    "build:\n"
+    "\ttouch build/.dir\n"
+    "clean:\n"
+    "\t-rm build/app\n";
+
+static void test_memory(void) {
+    struct mk_opts o;
+    long n;
+
+    memset(&o, 0, sizeof(o));
+    world();
+    tick = 2;
+    fs_put("Makefile", big_mk, 1);
+    fs_put("inc.mk", "CFLAGS = -Wall\n", 1);
+    fs_put("src/a.c", "", 10);
+    fs_put("src/b.c", "", 20);
+    fs_put("hdr.h", "", 30);
+    fs_put("gen.c", "", 40);
+    fs_put("lib.x", "", 50);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch build/a.o -Wall -g -O0 quiet a a.c build\n"        /* with which the folder is there: its rule does not run */
+         "touch build/b.o -Wall -g -O0 quiet b b.c build\n"
+         "touch build/gen.o\n"
+         "say building build/app\n"
+         "say from 3 files\n"
+         "touch build/app a.o b.o gen.o\n"
+         "touch lib.y lib\n");
+    same("the environment", __LINE__, envlog.p, "MODE=debug\n");
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+    OUT("make: Nothing to be done for 'all'.\n");
+
+    /* the same build with every allocation refused in turn, then with nothing to build, -n, -p and a failure */
+    fs_remove("build/a.o"); fs_remove("build/b.o"); fs_remove("build/gen.o");
+    fs_remove("build/app"); fs_remove("lib.y");
+    o.dry_run = 1;
+    n = starve(&o, NULL);
+    printf("test_make: a build of 7 commands is %ld allocations, each refused in turn\n", n);
+    o.print_db = 1;
+    starve(&o, "all clean");
+    o.print_db = o.dry_run = 0;
+    o.keep_going = 1;
+    fs_put("Makefile", "all: a b\na: gone\nb: ; false\n$(error with $(words a b) words)\n", 1);
+    starve(&o, NULL);
+    fs_put("Makefile", "X := $(sort $(wildcard src/*.c) z a)\nall: ; touch $(X) $(shell echo s)\n\tfalse\n.DELETE_ON_ERROR:\n", 1);
+    starve(&o, NULL);
+}
+
+/* --- the command line --------------------------------------------------------------------- */
+
+static int parse(struct mk_cmdline *c, const char *line) {
+    char *copy_ = copy(line), *argv[32], *w;
+    struct tc_diag d;
+    int n = 0, r;
+
+    memset(&d, 0, sizeof(d));
+    d.say = h_say;
+    reset_texts();
+    mk_cmdline_init(c);
+    for(w = strtok(copy_, " "); w && n < 32; w = strtok(NULL, " ")) argv[n++] = w;
+    r = mk_args_parse(c, n, argv, &d);
+    free(copy_);
+    return r;
+}
+
+static void test_args(void) {
+    struct mk_cmdline c, c2;
+    struct tc_diag d;
+    struct tc_buf b;
+    long before;
+
+    reset_texts();
+    before = tc_alloc_live;
+    memset(&d, 0, sizeof(d));
+    d.say = h_say;
+    tc_buf_init(&b);
+    CHECK(parse(&c, "-nk -f one.mk -ftwo.mk -C dir --directory=sub CC=gcc all X= -- -odd clean") == 0);
+    CHECK(c.o.dry_run && c.o.keep_going && !c.o.silent);
+    CHECK(c.files.n == 2 && !strcmp(c.files.v[0], "one.mk") && !strcmp(c.files.v[1], "two.mk"));
+    CHECK(c.dirs.n == 2 && !strcmp(c.dirs.v[1], "sub"));
+    CHECK(c.defs.n == 2 && !strcmp(c.defs.v[0], "CC=gcc") && !strcmp(c.defs.v[1], "X="));
+    CHECK(c.goals.n == 3 && !strcmp(c.goals.v[1], "-odd"));
+    mk_cmdline_free(&c);
+    CHECK(parse(&c, "-sBqpire -j 4 -j8 -j x --jobs=3 --keep-going -S --no-wait --no-print-directory -w") == 0);
+    CHECK(c.o.silent && c.o.always && c.o.question && c.o.print_db && c.o.ignore_errors && c.o.no_builtin && c.o.env_overrides);
+    CHECK(!c.o.keep_going && c.o.no_wait && c.print_dir == 1 && c.jobs_said);
+    CHECK(c.goals.n == 1 && !strcmp(c.goals.v[0], "x"));
+    mk_cmdline_free(&c);
+    CHECK(parse(&c, "-t") == 2);
+    ERR("make: -t: nothing on SurfOS can set a file's time\n");
+    mk_cmdline_free(&c);
+    CHECK(parse(&c, "-x") == 2);
+    ERR("make: -x is no option of make\n");
+    mk_cmdline_free(&c);
+    CHECK(parse(&c, "--frobnicate") == 2);
+    mk_cmdline_free(&c);
+    CHECK(parse(&c, "all -f") == 2);
+    ERR("make: -f wants a file\n");
+    mk_cmdline_free(&c);
+    CHECK(parse(&c, "-j4x") == 2);
+    mk_cmdline_free(&c);
+
+    /* MAKEFLAGS: what one make writes the next one reads */
+    CHECK(parse(&c, "-nsk --no-wait A=1 B=a\\b all") == 0);
+    CHECK(c.defs.n == 2);
+    tc_free(c.defs.v[1]);
+    c.defs.v[1] = tc_strdup("B=two words\\here");
+    CHECK(mk_flags_text(&c, &b) == 0);
+    same("MAKEFLAGS", __LINE__, b.p, "nsk --no-wait -- A=1 B=two\\ words\\\\here");
+    mk_cmdline_init(&c2);
+    CHECK(mk_flags_parse(&c2, b.p, &d) == 0);
+    CHECK(c2.o.dry_run && c2.o.silent && c2.o.keep_going && c2.o.no_wait && !c2.o.always);
+    CHECK(c2.defs.n == 2 && !strcmp(c2.defs.v[1], "B=two words\\here") && !c2.goals.n);
+    mk_cmdline_free(&c2);
+    mk_cmdline_free(&c);
+    /* GNU's spellings of it, and nothing at all */
+    mk_cmdline_init(&c2);
+    CHECK(mk_flags_parse(&c2, " -k -- X=1", &d) == 0 && c2.o.keep_going && c2.defs.n == 1);
+    CHECK(mk_flags_parse(&c2, "", &d) == 0);
+    CHECK(mk_flags_parse(&c2, "wRd -j4 --jobserver-auth=3,4 --frob", &d) == 0 && c2.print_dir == 1);   /* another make's own words */
+    CHECK(mk_flags_parse(&c2, "t", &d) == 2);
+    mk_cmdline_free(&c2);
+    b.len = 0;
+    mk_cmdline_init(&c2);
+    CHECK(mk_flags_text(&c2, &b) == 0 && !b.len);
+    mk_cmdline_free(&c2);
+    tc_buf_free(&b);
+    reset_texts();
+    CHECK(tc_alloc_live == before);
+}
+
+/* --- the parts ---------------------------------------------------------------------------- */
+
+static void test_parts(void) {
+    struct mk_str v[6], stem;
+    int i;
+
+    CHECK(mk_glob_match("*.c", 3, "a.c", 3) && !mk_glob_match("*.c", 3, "a.h", 3) && mk_glob_match("*", 1, "", 0));
+    CHECK(mk_glob_match("a*b*c", 5, "aXbYbZc", 7) && !mk_glob_match("a*b*c", 5, "aXbYbZ", 6));
+    CHECK(mk_glob_match("?[a-c][!x]", 10, "zby", 3) && !mk_glob_match("?[a-c][!x]", 10, "zbx", 3));
+    CHECK(mk_glob_match("[]]", 3, "]", 1) && mk_glob_match("[", 1, "[", 1) && mk_glob_match("[a", 2, "[a", 2));
+    CHECK(mk_glob_match("***a", 4, "bbba", 4) && !mk_glob_match("a", 1, "", 0) && mk_glob_match("[^a]", 4, "b", 1));
+    CHECK(mk_pat_match("%.c", 3, "x.c", 3, &stem) && stem.n == 1 && mk_pat_match("%", 1, "", 0, &stem) && !stem.n);
+    CHECK(mk_pat_match("lib%.a", 6, "libm.a", 6, &stem) && stem.n == 1 && *stem.p == 'm');
+    CHECK(!mk_pat_match("lib%.a", 6, "lib.b", 5, &stem) && !mk_pat_match("abc%abc", 7, "abcbc", 5, &stem));
+    CHECK(mk_pat_match("plain", 5, "plain", 5, &stem) && !mk_pat_match("plain", 5, "plain2", 6, &stem));
+    v[0].p = "b"; v[1].p = "abc"; v[2].p = "ab"; v[3].p = ""; v[4].p = "B"; v[5].p = "ab";
+    for(i = 0; i < 6; i++) v[i].n = strlen(v[i].p);
+    mk_sort(v, 6);
+    CHECK(!*v[0].p && !strcmp(v[1].p, "B") && !strcmp(v[2].p, "ab") && !strcmp(v[3].p, "ab") && !strcmp(v[4].p, "abc") &&
+          !strcmp(v[5].p, "b"));
+    CHECK(mk_dir_len("a/b/c", 5) == 4 && mk_dir_len("abc", 3) == 0 && mk_suffix_at("a.b/c", 5) == -1 && mk_suffix_at("a/b.c.d", 7) == 5);
+    CHECK(mk_hash("abc", 3) == mk_hash("abc", 3) && mk_hash("", 0) == 2166136261ul % MK_HASH);
+}
+
+/* --- damaged makefiles -------------------------------------------------------------------- */
+
+static unsigned long seed = 20261122ul;
+
+static unsigned long rnd(void) {
+    seed ^= (seed << 13) & 0xfffffffful;
+    seed ^= seed >> 17;
+    seed ^= (seed << 5) & 0xfffffffful;
+    return seed &= 0xfffffffful;
+}
+
+/* a case of the corpus into the world: its @file and @touch lines */
+static int load_case(const char *path) {
+    static char text[65536];
+    char name[160], *p, *line, *end, *body = NULL;
+    FILE *f = fopen(path, "rb");
+    size_t n;
+    int count = 0;
+
+    if(!f) return 0;
+    n = fread(text, 1, sizeof(text) - 1, f);
+    fclose(f);
+    text[n] = 0;
+    world();
+    name[0] = 0;
+    for(line = text; *line; line = end) {
+        end = strchr(line, '\n');
+        end = end ? end + 1 : line + strlen(line);
+        if(*line != '@' || line[1] == '@') continue;    /* @@ begins a line of the file (its extra @ stays: no harm here) */
+        if(name[0] && body) {                   /* the file before this line ends here */
+            char keep = *line;
+
+            *line = 0;
+            fs_put(name, body, (unsigned long)(100 + 10 * count++));
+            *line = keep;
+        }
+        name[0] = 0;
+        body = NULL;
+        if(!strncmp(line, "@file ", 6)) {
+            sscanf(line + 6, "%159s", name);
+            body = end;
+        } else if(!strncmp(line, "@touch ", 7)) {
+            char keep = end[-1];
+
+            end[-1] = 0;
+            for(p = strtok(line + 7, " "); p; p = strtok(NULL, " ")) fs_put(p, "", (unsigned long)(100 + 10 * count++));
+            end[-1] = keep;
+        }
+    }
+    if(name[0] && body) fs_put(name, body, (unsigned long)(100 + 10 * count++));
+    return fs_find("Makefile") != NULL;
+}
+
+static const char *const bits[] = { "$(", ")", "${", "}", "%", ":", "=", "\\\n", "\t", "\n", "ifeq (", "endif\n", "else\n",
+                                        "define X\n", "endef\n", "include Makefile\n", "$(foreach a,$(L),", ",", "$(call f,",
+                                        "$@", "$$", ";", "|", "#", "+=", ":=", "$(X)", "$(wildcard *)", "$(shell x)", "::",
+                                        ".PHONY:", ".SUFFIXES:", "%.o: %.c\n", "\\", "*", "-include ", "export ", "override ",
+                                        "$(patsubst %,%%,", "$(if ", "$(or ", "$(sort ", "$(word 99999999999,", "$(subst ,,",
+                                        "a", "b.o", "x.c", " ", " ", "all", "$<", "$^", "$*", "$(@D)", "$(A:%.c=%.o)", "A", "f",
+                                        "L", "X", "ifdef A\n", "ifndef A\n", "else ifeq (a,b)\n", "%", "%.c", "\ttouch $@\n",
+                                        "\tfalse\n", "\t@-+", ".DEFAULT:", ".SILENT:", ".IGNORE:", ".DELETE_ON_ERROR:\n",
+                                        "$(dir ", "$(notdir ", "$(join ", "$(addprefix ", "$(wordlist 2,1,", "$(filter %,",
+                                        "$(origin ", "$(value ", "$(flavor ", "$(error ", "$(info ", "undefine ", "unexport ",
+                                        "?=", "!=", "::=", "$(1)", "$(0)", "$(and ", "$(strip ", "$(findstring ", "'", "\"",
+                                        "(", "ifeq \"a\" 'a'\n", "sinclude ", "vpath ", "$(eval ", "\r\n" };
+
+static void damage(char *t, size_t cap) {
+    size_t n = strlen(t), at, len, k;
+    const char *bit;
+    int kind = (int)(rnd() % 6);
+
+    if(!n) kind = 2;
+    at = n ? rnd() % n : 0;
+    if(kind == 0) t[at] = (char)(1 + rnd() % 255);                     /* a byte changed */
+    else if(kind == 1) {                                                /* a piece gone */
+        len = 1 + rnd() % 40;
+        if(at + len > n) len = n - at;
+        memmove(t + at, t + at + len, n - at - len + 1);
+    } else if(kind == 2 || kind == 3) {                                 /* a piece of make's own language put in */
+        bit = bits[rnd() % (sizeof(bits) / sizeof(bits[0]))];
+        k = strlen(bit);
+        if(n + k + 1 < cap) {
+            memmove(t + at + k, t + at, n - at + 1);
+            memcpy(t + at, bit, k);
+        }
+    } else if(kind == 4) t[at] = 0;                                     /* cut short */
+    else {                                                              /* a piece twice */
+        len = 1 + rnd() % 60;
+        if(at + len > n) len = n - at;
+        if(n + len + 1 < cap) {
+            memmove(t + at + len, t + at, n - at + 1);
+            memcpy(t + at + len, t + at, len);
+        }
+    }
+}
+
+static void test_damaged(const char *dir, int rounds) {
+    static char text[70000];
+    char path[600], saved[65536];
+    struct mk_opts o;
+    struct dirent *e;
+    DIR *d = opendir(dir);
+    int cases = 0, runs = 0, i, k, status;
+
+    if(!d) {
+        printf("test_make: no corpus at %s: the damaged makefiles are skipped\n", dir);
+        return;
+    }
+    quiet = 1;
+    while((e = readdir(d)) != NULL) {
+        size_t n = strlen(e->d_name);
+
+        if(n < 5 || strcmp(e->d_name + n - 4, ".mkt")) continue;
+        snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+        if(!load_case(path)) continue;
+        cases++;
+        snprintf(saved, sizeof(saved), "%s", fs_find("Makefile")->text);
+        for(i = 0; i < rounds; i++) {
+            snprintf(text, sizeof(text), "%s", saved);
+            for(k = 1 + (int)(rnd() % 4); k > 0; k--) damage(text, sizeof(text));
+            fs_put("Makefile", text, 1);
+            memset(&o, 0, sizeof(o));
+            o.no_wait = (int)(rnd() & 1);
+            o.dry_run = (int)(rnd() % 3 == 0);
+            o.keep_going = (int)(rnd() & 1);
+            o.print_db = (int)(rnd() % 8 == 0);
+            status = make(&o, rnd() % 4 ? NULL : "all a.o", NULL);
+            checks++;
+            runs++;
+            if(status < 0 || status > 2) {
+                failures++;
+                printf("FAIL: %s damaged: status %d\n", e->d_name, status);
+            }
+        }
+    }
+    closedir(d);
+    CHECK(cases > 50);
+    printf("test_make: %d damaged makefiles from %d cases\n", runs, cases);
+    /* and makefiles that are nothing but pieces of the language in any order */
+    world();
+    fs_put("x.c", "", 10);
+    fs_put("b.o", "", 20);
+    for(i = 0; i < rounds * 20; i++) {
+        size_t at = 0;
+
+        for(k = 5 + (int)(rnd() % 120); k > 0; k--) {
+            const char *bit = bits[rnd() % (sizeof(bits) / sizeof(bits[0]))];
+
+            if(at + strlen(bit) + 2 > 4000) break;
+            strcpy(text + at, bit);
+            at += strlen(bit);
+        }
+        text[at] = 0;
+        fs_put("Makefile", text, 1);
+        memset(&o, 0, sizeof(o));
+        o.no_wait = 1;
+        o.keep_going = (int)(rnd() & 1);
+        o.dry_run = (int)(rnd() & 1);
+        status = make(&o, rnd() % 3 ? NULL : "all b.o", NULL);
+        checks++;
+        if(status < 0 || status > 2) {
+            failures++;
+            printf("FAIL: pieces: status %d\n", status);
+        }
+    }
+    quiet = 0;
+    printf("test_make: %d makefiles of pieces\n", rounds * 20);
+}
+
+int main(int argc, char **argv) {
+    test_parts();
+    test_time_rule();
+    test_wait();
+    test_build();
+    test_refused();
+    test_limits();
+    test_memory();
+    test_args();
+    if(argc > 1) test_damaged(argv[1], argc > 2 ? 2000 : 100);
+    fs_clear();
+    free(out.p); free(err.p); free(cmds.p); free(envlog.p);
+    CHECK(tc_alloc_live == 0);
+    printf("test_make: %d checks, %d failed\n", checks, failures);
+    return failures ? 1 : 0;
+}

@@ -1,0 +1,6 @@
+A pattern rule with no recipe takes the built-in rule away.
+@file Makefile
+%.o: %.c
+all: a.o
+@touch a.c
+@run -n

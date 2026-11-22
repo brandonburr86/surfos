@@ -1,0 +1,20 @@
+Conditionals inside a branch that is not taken.
+@file Makefile
+ifdef NOPE
+ifeq (a,a)
+$(info wrong 1)
+else
+$(info wrong 2)
+endif
+$(info wrong 3)
+else
+ifneq (a,a)
+$(info wrong 4)
+else ifdef NOPE
+$(info wrong 5)
+else
+$(info right)
+endif
+endif
+all: ; @:
+@run

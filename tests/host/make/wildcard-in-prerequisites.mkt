@@ -1,0 +1,13 @@
+A wildcard among a rule's prerequisites is the files there when the makefile is read.
+@file Makefile
+all.txt: parts/*.p
+	cat $^ > $@
+@file parts/1.p
+one
+@file parts/2.p
+two
+@run
+@file parts/3.p
+three
+@run
+@run

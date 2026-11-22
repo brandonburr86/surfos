@@ -1,0 +1,7 @@
+A makefile written on Windows.
+@file Makefile
+A = 1
+all: dep
+	@echo $(A) $<
+dep: ; @:
+@run

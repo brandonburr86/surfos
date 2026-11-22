@@ -1,0 +1,10 @@
+The lines of a define are kept as they are: comments, blanks, continuations.
+@file Makefile
+define text
+one # not a comment
+  two \
+three
+endef
+$(info [$(text)])
+all: ; @:
+@run

@@ -1,0 +1,7 @@
+A second recipe for a target takes the first one's place.
+@file Makefile
+all:
+	@echo first
+all:
+	@echo second
+@run

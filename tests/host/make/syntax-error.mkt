@@ -1,0 +1,6 @@
+A line that is neither a rule nor a macro: nothing runs.
+@file Makefile
+all:
+	@echo before
+nonsense line here
+@run

@@ -1,0 +1,5 @@
+The warning function only says something.
+@file Makefile
+$(warning careful)
+all: ; @echo ok
+@run

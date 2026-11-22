@@ -1,0 +1,12 @@
+A \ at the end of a command.
+@needs 4
+@file Makefile
+all:
+	@echo one \
+	two
+	echo "a\
+b"
+	@echo three \
+      four
+@run
+@run -n

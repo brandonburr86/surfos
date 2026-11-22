@@ -1,0 +1,12 @@
+A static pattern rule.
+@file Makefile
+OBJS = a.o b.o
+all: $(OBJS)
+$(OBJS): %.o: %.c hdr.h
+	@echo $@ from $< stem $* all $^
+	@touch $@
+@touch a.c b.c hdr.h
+@run
+@run
+@touch hdr.h
+@run

@@ -1,0 +1,6 @@
+./a and a are one target.
+@file Makefile
+all: ./a
+a: ; @echo a
+@run
+@run ./a

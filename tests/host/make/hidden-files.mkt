@@ -1,0 +1,6 @@
+A wildcard does not give names that begin with a dot unless it does.
+@file Makefile
+$(info [$(wildcard *)] [$(wildcard .h*)] [$(wildcard sub/*)] [$(wildcard su*/)] [$(wildcard sub)])
+all: ; @:
+@touch .hidden shown sub/.in sub/out
+@run

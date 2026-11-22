@@ -1,0 +1,6 @@
+.DEFAULT_GOAL names the target to make.
+@file Makefile
+a: ; @echo a
+b: ; @echo b
+.DEFAULT_GOAL := b
+@run

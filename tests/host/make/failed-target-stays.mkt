@@ -1,0 +1,8 @@
+Without it the half-made file stays, and looks up to date afterwards.
+@file Makefile
+out: in
+	echo partial > $@
+	false
+@touch in
+@run
+@run

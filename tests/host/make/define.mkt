@@ -1,0 +1,11 @@
+A macro of several lines used as commands: the prefix before it is each line's.
+@file Makefile
+define greet
+echo hello
+echo world
+endef
+all:
+	$(greet)
+	@$(greet)
+@run
+@run -n

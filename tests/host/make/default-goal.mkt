@@ -1,0 +1,8 @@
+The first target that is no pattern and has no dot in front is the one to make.
+@file Makefile
+.PHONY: x
+%.o: %.c ; echo pattern
+.first: ; @echo dot
+real: ; @echo real
+other: ; @echo other
+@run

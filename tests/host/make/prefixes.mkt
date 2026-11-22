@@ -1,0 +1,14 @@
+The signs before a command: quiet, may fail, runs even under -n.
+@file Makefile
+all:
+	@echo quiet
+	echo shown
+	-false
+	echo after ignored
+	@-exit 3
+	-@exit 4
+	  echo indented
+	+echo plus
+@run
+@run -n
+@run -s

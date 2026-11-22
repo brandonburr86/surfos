@@ -1,0 +1,10 @@
+-q with a phony target, and with one that only has prerequisites.
+@file Makefile
+.PHONY: all run
+all: out
+out: in ; cp in out
+run: ; echo running
+@touch in out
+@run -q all
+@run -q run
+@run -q out

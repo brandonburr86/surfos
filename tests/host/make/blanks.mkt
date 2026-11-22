@@ -1,0 +1,6 @@
+Blanks where they do not matter.
+@file Makefile
+A  =  x  
+all:    dep1   dep2   ;   @echo  $^ [$(A)]
+dep1 dep2:;@:
+@run

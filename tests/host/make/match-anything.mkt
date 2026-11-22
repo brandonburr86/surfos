@@ -1,0 +1,8 @@
+A rule whose target is % alone, and the names it is not tried for.
+@file Makefile
+all: x
+%: %.in
+	@echo any $@ from $<
+@touch x.in y.c.in
+@run
+@run y.c

@@ -1,0 +1,10 @@
++= to a recursive macro keeps it recursive; to a simple one expands at once.
+@file Makefile
+R = $(V)
+R += $(V)2
+S := s$(V)
+S += $(V)2
+V = late
+$(info [$(R)] [$(S)] [$(flavor R)] [$(flavor S)])
+all: ; @:
+@run

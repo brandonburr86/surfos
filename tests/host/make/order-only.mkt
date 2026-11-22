@@ -1,0 +1,13 @@
+A prerequisite after |: made first, never a reason to make again.
+@file Makefile
+all: out/a
+out/a: src | out
+	cp src out/a
+	@echo order-only: $|
+out:
+	mkdir out
+@touch src
+@run
+@run
+@touch src
+@run

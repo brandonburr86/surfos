@@ -1,0 +1,6 @@
+.SILENT with no names.
+@file Makefile
+.SILENT:
+all: ; echo quiet
+@run
+@run -n

@@ -1,0 +1,5 @@
+A reference that is not closed.
+@file Makefile
+A = $(B
+all: ; @echo $(A)
+@run

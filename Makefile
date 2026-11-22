@@ -1546,6 +1546,28 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 	$(BUILD)/host/test_wcode_save
 	$(BUILD)/host/test_wcode_win
 
+# 11/22/26 (the C toolchain, track make): make as a host tool, $(BUILD)/host/tc/make (the same source and main; a recipe
+# runs through the host's sh there), and its tests. test_make runs everything but main.c against a world of its own
+# (SurfOS's rule for times, the wait for the clock, what is refused, the limits, every allocation refused in turn) and
+# damages the makefiles of the corpus, tests/host/make/; tests/test_make.py runs the host tool against GNU make on that
+# corpus, process against process (4.3 in the devenv; with no GNU make on PATH it says so and passes). No sanitizer
+# build here: test_make.c's header says how to run them on the Mac. -D_FILE_OFFSET_BITS=64: at -m32 a folder of the
+# devenv's volume cannot be read otherwise (its file numbers do not fit 32 bits, and readdir() gives up).
+MK_HOST_SRC = $(filter-out user/make/main.c,$(wildcard user/make/*.c))
+$(BUILD)/host/tc/make: $(wildcard user/make/*.c) user/make/mk.h user/cc/tc.h user/cc/tcbuf.c user/cc/tcfile.c
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -DMK_HOST_POSIX -D_FILE_OFFSET_BITS=64 -Iuser/cc -Iuser/make $(filter %.c,$^) -o $@
+$(BUILD)/host/test_make: tests/host/test_make.c $(MK_HOST_SRC) user/make/mk.h user/cc/tc.h user/cc/tcbuf.c
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -D_FILE_OFFSET_BITS=64 -Iuser/cc -Iuser/make $(filter %.c,$^) -o $@
+unittest: unittest-tc-make
+.PHONY: unittest-tc-make
+unittest-tc-make: $(BUILD)/host/test_make $(BUILD)/host/tc/make
+	$(BUILD)/host/test_make tests/host/make
+	$(PYTHON) tests/test_make.py $(BUILD)/host/tc/make
+
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
           $(BUILD)/host/test_cp437 $(BUILD)/host/test_pager $(BUILD)/host/test_telnet $(BUILD)/host/test_telnetd \

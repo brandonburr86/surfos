@@ -1,0 +1,7 @@
+export alone: every macro of the makefile goes to the commands.
+@file Makefile
+A = a1
+export
+B = b1
+all: ; @echo $$A $$B
+@run

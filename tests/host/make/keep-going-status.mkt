@@ -1,0 +1,13 @@
+-k: the status and what was still made, with a failure two levels down.
+@file Makefile
+all: lib app
+lib: lib.o
+	@echo lib
+lib.o:
+	@exit 3
+app: app.o
+	@echo app
+app.o:
+	@echo app.o
+@run -k
+@run -k app
