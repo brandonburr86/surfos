@@ -254,6 +254,10 @@ lines. **FAT's rounding**: `fs/fat.c` writes `second / 2` and reads it back time
 the even second; a prerequisite stored as S was written before S+2, make waits until the clock is at S+2, and what it
 writes is stored as S+2 or later: two seconds are enough.
 
+**The gates of the fix round**, on the tree of commit cede2fd9 (everything but this paragraph): `make unittest` in the
+devenv passed whole (`test_make` 17,843 checks; `test_make.py` 295 checks against GNU make 4.3); `make test-all` through
+the lock passed, 559 smoke checks and 51 of the Files test at -O0 and again at -O2.
+
 ## For the integrator
 
 - The `Makefile` and `tools/qemu-run.py` changes are pure insertions at the brief's places.
