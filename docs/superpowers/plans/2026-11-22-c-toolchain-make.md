@@ -167,7 +167,7 @@ and a make started by a make say "Entering directory"; of two pattern rules the 
 
 ## The tests
 
-**`tests/host/test_make.c`** (16,668 checks; `make unittest`): the files but `main.c` against files, a clock and
+**`tests/host/test_make.c`** (16,670 checks; `make unittest`): the files but `main.c` against files, a clock and
 commands of the test's own. The time rule at older, equal and newer; `$?`; the wait (4 waits for a two-level build of
 fresh sources, none when commands take their time, 3 for a clock that stands still, none under `-n` and `-q`), and that
 the second make then does nothing; the bare rule's repeat under `--no-wait`; a prerequisite ahead of the clock, said

@@ -630,7 +630,7 @@ static void test_refused(void) {
 static void test_limits(void) {
     struct tc_buf b;
     char name[32];
-    int i;
+    int i, k;
 
     tc_buf_init(&b);
     world();
@@ -722,6 +722,17 @@ static void test_limits(void) {
     fs_put("Makefile", b.p, 1);
     CHECK(make(NULL, NULL, NULL) == 2);
     SAYS("Makefile:1: error: a line is longer than 1048576 bytes");
+    /* and a value that grows past it line by line: the message has the macro's name and no more */
+    b.len = 0;
+    for(i = 0; i < 70; i++) {
+        tc_buf_puts(&b, "GROWS += ");
+        for(k = 0; k < 1000; k++) tc_buf_puts(&b, "0123456789abcdef");
+        tc_buf_puts(&b, "\n");
+    }
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    ERR("Makefile:66: error: the value of GROWS is longer than 1048576 bytes\n");
     tc_buf_free(&b);
 }
 

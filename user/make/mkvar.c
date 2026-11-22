@@ -35,7 +35,7 @@ int mk_macro_set(struct mk *m, const char *name, size_t n, const char *value, si
         return -1;
     }
     if(vn > MK_TEXT_MAX) {
-        mk_error(m, "the value of %.40s is longer than %lu bytes", name, (unsigned long)MK_TEXT_MAX);
+        mk_error(m, "the value of %.*s is longer than %lu bytes", (int)(n > 40 ? 40 : n), name, (unsigned long)MK_TEXT_MAX);
         return -1;
     }
     v = mk_macro_find(m, name, n);
