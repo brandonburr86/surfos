@@ -192,6 +192,21 @@ $(BUILD)/user/bin/wcode: $(WCODE_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(WCODE_OBJ) $(USER_LIB)
 -include $(WCODE_OBJ:.o=.d)
 USER_PROGS  += wkit          # 11/05/26 (the desktop applications, track kit): every widget of libgui's toolkit
+# 11/22/26 (the C toolchain, track rt): libcc.a, the compiler's run-time library (user/cc/rt/): the 64-bit divisions,
+# which cc1 and GCC both call by libgcc's names. Built by GCC for now, and written in the language cc1 takes. It is
+# made beside libsurf.a and crt0.o: build/O<level>/user/lib/ holds what a program is linked against.
+TC_RT_SRC     = $(wildcard user/cc/rt/*.c)
+TC_RT_OBJ     = $(TC_RT_SRC:user/cc/rt/%.c=$(BUILD)/user/cc/rt/%.o)
+USER_LIBCC    = $(BUILD)/user/lib/libcc.a
+$(BUILD)/user/cc/rt/%.o: user/cc/rt/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(USER_LIBCC): $(TC_RT_OBJ)
+	@mkdir -p $(dir $@)
+	@echo "AR   $@"
+	$(Q)rm -f $@ && $(AR) rcs $@ $(TC_RT_OBJ)
+-include $(TC_RT_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -1526,6 +1541,20 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 	$(BUILD)/host/test_wcode
 	$(BUILD)/host/test_wcode_save
 	$(BUILD)/host/test_wcode_win
+
+# 11/22/26 (the C toolchain, track rt): libcc.a's divisions against the host's own (test_libcc). The functions are
+# compiled under other names: on a 32-bit host the compiler's / is itself a call to __udivdi3, which must reach the
+# host's library and not the code under test.
+TC_RT_NAMES   = -D__udivmoddi4=cc_udivmoddi4 -D__divmoddi4=cc_divmoddi4 -D__udivdi3=cc_udivdi3 -D__umoddi3=cc_umoddi3 \
+                -D__divdi3=cc_divdi3 -D__moddi3=cc_moddi3
+$(BUILD)/host/test_libcc: tests/host/test_libcc.c $(TC_RT_SRC) user/cc/rt/libcc.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -Iuser/cc/rt $(TC_RT_NAMES) tests/host/test_libcc.c $(TC_RT_SRC) -o $@
+unittest: unittest-tc-rt
+.PHONY: unittest-tc-rt
+unittest-tc-rt: $(BUILD)/host/test_libcc
+	$(BUILD)/host/test_libcc
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
