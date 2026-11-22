@@ -1997,6 +1997,35 @@ SMOKE = [
       ('get cut.bin CUT.BIN\nquit', [re.compile(rb'the data connection: |cut\.bin: 426 cut'), '221 bye', re.compile(rb'\[exit status [12]\]'), PROMPT]),
       (net_ftp_result, ['No such file', '\r\n0\r\n', '\r\nnet-ftp-ok\r\n', PROMPT]),
       ('exit', [])]),
+    # 11/22/26 (the C toolchain, track make): make on FAT, with commands that are here already (cp, cat, false: cc is
+    # another track's). -n says the commands and runs none; the build runs them in the graph's order; a second make has
+    # nothing to do, since make waited for the clock and every file is newer than what it was made from; a changed
+    # source makes only what needs it; -q's status; a command that fails, with its target's name and status 2; what
+    # only SurfOS can show, $(shell) through surfsh and $(wildcard) over a FAT folder; a makefile's mistake with its
+    # file and line. The depth is in tests/host/test_make.c and tests/test_make.py (against GNU make). The builds show
+    # their commands, so that each wait for the clock (two seconds) has an expectation's time of its own.
+    ('surfsh', [shown('SURF \u224b> ')],
+     [('echo tc-make', ['\r\ntc-make\r\n', shown('SURF \u224b> ')]),
+      ("mkdir /hda1/MK; echo one > /hda1/MK/a.c; echo two > /hda1/MK/b.c; "
+       "printf 'PARTS = a.o b.o\\nall: prog\\nprog: $(PARTS)\\n\\tcat $(PARTS) > $@\\n' > /hda1/MK/Makefile", [PROMPT]),
+      ("printf '%%.o: %%.c\\n\\tcp $< $@\\nbad:\\n\\tfalse\\n.PHONY: all bad\\n' >> /hda1/MK/Makefile; make -C /hda1/MK -n",
+       ["make: Entering directory '/hda1/MK'", 'cp a.c a.o\r\ncp b.c b.o\r\ncat a.o b.o > prog\r\n',
+        "make: Leaving directory '/hda1/MK'", PROMPT]),
+      ('make -C /hda1/MK; echo status $?',
+       ['cp a.c a.o\r\n', 'cp b.c b.o\r\n', 'cat a.o b.o > prog\r\n', 'status 0\r\n', PROMPT]),
+      ('cat /hda1/MK/prog; make -C /hda1/MK', ['one\r\ntwo\r\n', "make: Nothing to be done for 'all'.", PROMPT]),
+      ("echo three > /hda1/MK/b.c; make -C /hda1/MK -n | grep -c '^cp'", ['\r\n1\r\n', PROMPT]),
+      ('make -C /hda1/MK; cat /hda1/MK/prog', ['cp b.c b.o\r\n', 'cat a.o b.o > prog\r\n', 'one\r\nthree\r\n', PROMPT]),
+      ('make -C /hda1/MK -q; echo q $?; echo more >> /hda1/MK/a.c; make -C /hda1/MK -q; echo q $?',
+       ['q 0\r\n', 'q 1\r\n', PROMPT]),
+      ('make -C /hda1/MK -s bad; echo status $?', ['make: *** [bad] Error 1', 'status 2\r\n', PROMPT]),
+      ("printf 'S := $(wildcard /hda1/MK/*.c)\\nifeq ($(words $(S)),2)\\n$(info two $(notdir $(S:.c=.o)) $(shell echo from sh))"
+       "\\nendif\\nall: ;\\n' > /hda1/MK/F.MK; make -f /hda1/MK/F.MK",
+       ['two a.o b.o from sh\r\n', "make: 'all' is up to date.", PROMPT]),
+      ("printf 'all:\\n\\nx:: y\\n' > /hda1/MK/E.MK; make -f /hda1/MK/E.MK; echo status $?",
+       ["/hda1/MK/E.MK:3: error: rules with :: are not in SurfOS's make", 'status 2\r\n', PROMPT]),
+      ('rm -r /hda1/MK; test -e /hda1/MK || echo mk-gone', ['\r\nmk-gone\r\n', PROMPT]),
+      ('exit', [])]),
     # 10/25/26 (the filters, user/bin): sort and its -u -n -r, tr's ranges, -d and -s, uniq -c, seq and tail -n, grep's
     # patterns and -i -n -v -c -F (status 1 when nothing matches), tee into a file, and dmesg through grep and head
     ('surfsh', [shown('SURF \u224b> ')],
