@@ -1,0 +1,271 @@
+/*
+SurfOS C toolchain: the preprocessor, what its files share
+----------------------
+File: cpp.h     Date: 11/22/26
+----------------------
+cpp_run() (../tc.h) turns C source into the text the compiler proper reads. Its files:
+
+    lex.c       a file's text made ready (line splices out), and cut into preprocessing tokens
+    cpp.c       cpp_run() itself: a run's memory, names, messages and the text it writes
+    direct.c    the files open inside one another, and the lines that start with #
+    macro.c     #define, and a macro's replacement
+    expr.c      the value of an #if
+
+Everything of a run hangs from one struct cpp on cpp_run()'s stack, so two runs never meet. Memory
+is of two kinds. What lasts (names, macros, the open files) is allocated piece by piece and freed
+when it is done with or when the run ends. Tokens live in an arena that is emptied whenever no
+token is in flight: at the top of the text, between one line's macros and the next.
+
+Written from ISO C99 (6.4 and 6.10, and 5.1.1.2 for the phases); the replacement of macros follows
+the algorithm Dave Prosser wrote for the committee that drafted C89, in which every token carries
+the set of macros it must not be replaced by (its hide set).
+*/
+
+#ifndef _CPP_H
+#define _CPP_H
+
+#include <stddef.h>
+#include "../tc.h"
+
+/* --- limits, each with a message ---------------------------------------------------------- */
+
+#define CPP_INCLUDE_MAX 64              /* #include inside #include */
+#define CPP_COND_MAX    256             /* #if inside #if */
+#define CPP_NEST_MAX    200             /* macro calls inside a call's arguments, and ( in an #if: both recurse */
+#define CPP_BUDGET      1000000l        /* what one line and its macros may make before the arena is emptied:
+                                           a token, a member of a hide set or 32 bytes of spelling count 1 */
+#define CPP_HASH        4096            /* chains of names; a power of 2 */
+#define CPP_LINE_MAX    2147483647l     /* #line's largest */
+
+/* --- tokens ------------------------------------------------------------------------------- */
+
+enum {
+    T_EOF, T_NL,                        /* only the lexer gives these: the text's end, a line's end */
+    T_IDENT, T_NUMBER, T_CHAR, T_STRING, T_PUNCT,
+    T_OTHER,                            /* one byte that is nothing else: $ @ \ `, a quote never closed, a byte over 127 */
+    T_HEADER,                           /* <name> or "name" after #include */
+    T_PLACEMARKER                       /* an empty argument beside ##, inside a replacement only */
+};
+
+/* The punctuators, in cpp_punct[]'s order: longest first, so the first that matches is the token. */
+enum {
+    P_HASHHASH2,                                                /* %:%: */
+    P_ELLIPSIS, P_SHLEQ, P_SHREQ,
+    P_ARROW, P_INC, P_DEC, P_SHL, P_SHR, P_LE, P_GE, P_EQ, P_NE, P_ANDAND, P_OROR, P_MULEQ, P_DIVEQ, P_MODEQ,
+    P_ADDEQ, P_SUBEQ, P_ANDEQ, P_XOREQ, P_OREQ, P_HASHHASH,
+    P_LBRACKET2, P_RBRACKET2, P_LBRACE2, P_RBRACE2, P_HASH2,    /* <: :> <% %> %: */
+    P_LBRACKET, P_RBRACKET, P_LPAREN, P_RPAREN, P_LBRACE, P_RBRACE, P_DOT, P_AND, P_STAR, P_PLUS, P_MINUS,
+    P_TILDE, P_NOT, P_SLASH, P_PERCENT, P_LT, P_GT, P_XOR, P_OR, P_QUESTION, P_COLON, P_SEMI, P_ASSIGN,
+    P_COMMA, P_HASH,
+    P_COUNT
+};
+
+extern const char *const cpp_punct[P_COUNT];
+
+struct macro;
+
+/* A name: every identifier of the run has one, kept to the run's end, so a token names it by address. */
+enum { S_NONE, S_FILE, S_LINE, S_DATE, S_TIME, S_DEFINED, S_VA_ARGS, S_HAS_INCLUDE, S_PRAGMA };
+
+struct sym {
+    struct sym *next;                   /* in its chain */
+    struct macro *macro;                /* NULL: not defined */
+    size_t len;
+    int pidx;                           /* while a #define is read: which parameter this is, from 1 */
+    unsigned char special;              /* S_*: a name the preprocessor itself knows */
+    char name[];                        /* with a 0 */
+};
+
+/* A file's name as messages, markers and __FILE__ show it: one for every file opened (so two readings of
+   one file are two), and #line makes more. Kept to the run's end. */
+struct fname {
+    struct fname *next;
+    char name[];
+};
+
+/* A hide set: the macros whose replacement a token came out of. Never changed once made, so sets share tails. */
+struct hs {
+    struct hs *next;
+    struct sym *sym;
+};
+
+struct tok {
+    struct tok *next;
+    const char *s;                      /* the spelling: a name's, cpp_punct[]'s, or bytes in the arena */
+    size_t n;
+    struct sym *sym;                    /* T_IDENT */
+    struct hs *hs;
+    struct fname *file;                 /* where it is from, or for a macro's tokens where the macro was named */
+    int line;
+    unsigned char kind, punct;          /* T_*; P_* when T_PUNCT */
+    unsigned char space;                /* white space came before it */
+    unsigned char bol, indent;          /* it began its line, after that many columns */
+};
+
+/* What the lexer gives: a token still in the file's own text. */
+struct raw {
+    int kind, punct;
+    const char *s;
+    size_t n;
+    int line;
+    int space, bol, indent;
+};
+
+struct lexer {
+    const char *base, *p, *end;
+    const unsigned *splice;             /* offsets in the text where a \ and its newline were taken out, rising */
+    size_t nsplice, si;                 /* si: how many of them lie before p and are counted in line */
+    int line;                           /* of p */
+    int bol;                            /* nothing but white space yet on this line */
+};
+
+#define LEX_HEADER      1               /* a header name may come: the token after #include */
+#define LEX_NOQUOTE     2               /* say nothing about a quote that is not closed (a skipped group, #error's text) */
+#define LEX_NOCOMMENT   4               /* nor about a comment (the text ## made) */
+
+/* --- macros ------------------------------------------------------------------------------- */
+
+enum { M_TEXT, M_STRINGIFY, M_PASTE };
+
+/* A token of a replacement list. */
+struct mtok {
+    const char *s;                      /* as struct tok's, but other bytes are in the macro's text */
+    size_t n;
+    struct sym *sym;
+    int param;                          /* the parameter it names (the variable ones are number nparams), or -1 */
+    unsigned char kind, punct, space;
+    unsigned char op;                   /* M_STRINGIFY: # and its parameter in one; M_PASTE: the ## itself */
+};
+
+struct macro {
+    struct macro *dead_next;            /* undefined while a replacement may still read it: freed with the arena */
+    struct sym **params;
+    struct mtok *body;
+    char *text;
+    int nparams, nbody;
+    struct fname *file;                 /* where it was defined */
+    int line;
+    unsigned char funlike, variadic;
+};
+
+/* --- the files being read ----------------------------------------------------------------- */
+
+/* A file that was read once: what lets a second #include of it be skipped. */
+struct seen {
+    struct seen *next;
+    struct sym *guard;                  /* the whole file is inside #ifndef guard ... #endif */
+    int once;                           /* #pragma once */
+    char path[];
+};
+
+enum { GUARD_START, GUARD_INSIDE, GUARD_DONE, GUARD_NONE };
+
+struct src {
+    struct src *up;                     /* the file that included this one */
+    struct fname *name;                 /* as shown; #line changes it */
+    char *path;                         /* as opened: "x.h" is looked for beside it */
+    struct tc_buf text;
+    unsigned *splice;
+    struct lexer lx;
+    int cond_base;                      /* the #ifs open when it began: its own are above them */
+    struct seen *seen;                  /* NULL for the text the options make */
+    int guard;                          /* GUARD_*: how far it has kept the shape of a guarded header */
+    int guard_level;
+    struct sym *guard_sym;
+};
+
+/* The #ifs open. */
+#define C_LIVE          1               /* the lines of this group are read */
+#define C_TAKEN         2               /* a group of this #if was read, or none may be: no later one is */
+#define C_ELSE          4               /* its #else came */
+#define C_DEAD          8               /* the #if itself is in a group that is not read */
+
+/* Tokens waiting to be scanned (again), and whether the file follows them. */
+struct stream {
+    struct tok *head;
+    int file;
+};
+
+struct chunk;
+
+struct cpp_mark {
+    struct chunk *chunk;
+    size_t used;
+    long spent;
+};
+
+struct cpp {
+    const struct cpp_opts *o;
+    struct tc_buf *out;
+    struct tc_diag *d;
+    int nomem;                          /* an allocation failed: the run ends, status 2 */
+    int stop;                           /* the run ends early: a limit, or too many errors */
+
+    struct chunk *chunks;               /* the arena, newest first */
+    long spent;                         /* of CPP_BUDGET */
+    int hold;                           /* someone keeps tokens across a read: do not empty the arena */
+    struct tc_buf scratch;              /* a spelling being put together */
+
+    struct sym **syms;
+    struct fname *names;
+    struct seen *seen;
+    struct macro *dead;
+
+    struct src *src;                    /* the file being read */
+    int depth;
+    unsigned char cond[CPP_COND_MAX];
+    int cond_line[CPP_COND_MAX];
+    int ncond;
+    int skipping;                       /* the innermost #if's group is not being read */
+
+    struct stream top;                  /* the text itself */
+    int nest;
+
+    struct fname *ofile;                /* where the output stands */
+    int oline;
+    int obol;                           /* at the start of a line */
+    int pkind, ppunct, plast;           /* the token written last: its kind, and its last byte */
+};
+
+/* lex.c */
+int cpp_clean(struct tc_buf *text, unsigned **splice, size_t *nsplice);
+void cpp_lex_init(struct lexer *lx, const char *p, size_t n, const unsigned *splice, size_t nsplice);
+void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags);
+int cpp_need_space(int pkind, int ppunct, int plast, const struct tok *t);
+
+/* cpp.c */
+void *cpp_alloc(struct cpp *c, size_t n);
+int cpp_spend(struct cpp *c, size_t units);
+void cpp_mark(struct cpp *c, struct cpp_mark *m);
+void cpp_release(struct cpp *c, const struct cpp_mark *m);
+void cpp_reset(struct cpp *c);
+struct sym *cpp_intern(struct cpp *c, const char *s, size_t n);
+struct fname *cpp_fname(struct cpp *c, const char *name, size_t n, int fresh);
+struct tok *cpp_tok_new(struct cpp *c);
+struct tok *cpp_tok_raw(struct cpp *c, const struct raw *r);
+struct tok *cpp_tok_text(struct cpp *c, int kind, const char *s, size_t n);
+struct tok *cpp_tok_copy(struct cpp *c, const struct tok *t);
+void cpp_spell(const struct tok *list, struct tc_buf *b);
+int cpp_is(const struct tok *t, int punct);
+void cpp_say(struct cpp *c, int kind, int line, const char *fmt, ...) TC_PRINTF(4, 5);
+void cpp_say_at(struct cpp *c, int kind, const struct fname *file, int line, const char *fmt, ...) TC_PRINTF(5, 6);
+void cpp_emit_pragma(struct cpp *c, struct fname *file, int line, const char *text, size_t n);
+
+/* direct.c */
+enum { READ_ON, READ_PAREN, READ_ARGS };     /* how cpp_read_token() is asked: see there */
+struct tok *cpp_read_token(struct cpp *c, int how);
+int cpp_push_text(struct cpp *c, const char *shown, const char *path, struct tc_buf *text, struct seen *seen);
+void cpp_pop_file(struct cpp *c, int quiet);
+void cpp_pragma_once(struct cpp *c);
+
+/* macro.c */
+void cpp_define(struct cpp *c, struct tok *t, int line);
+void cpp_undef(struct cpp *c, struct tok *t, int line);
+void cpp_macro_free(struct macro *m);
+struct tok *cpp_expand_next(struct cpp *c, struct stream *st);
+struct tok *cpp_expand_list(struct cpp *c, struct tok *list);
+
+/* expr.c */
+int cpp_eval(struct cpp *c, struct tok *list, int line);
+
+#endif
