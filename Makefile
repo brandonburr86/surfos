@@ -1549,6 +1549,31 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 	$(BUILD)/host/test_wcode_save
 	$(BUILD)/host/test_wcode_win
 
+# 11/22/26 (the C toolchain, track as)
+# The assembler on the host. $(BUILD)/host/tc/as is SurfOS's as from the same source and the same main (TC_HOST picks
+# only the host's way of replacing a file): the toolchain's harness and the other tracks' tests find it there.
+# test_as drives as_run() from memory: GNU as's bytes for the corpus are kept in tests/host/as/, so it checks them on
+# a Mac too. oracle.py runs GNU as, objdump and readelf themselves on the corpus and on GCC's output of user/bin
+# where they exist (the devenv's Docker image), and says that it skips where they do not. No sanitizers here (a
+# 32-bit sanitizer binary hangs in the Docker image): test_as.c's header says how to run them on the Mac.
+# make tc-as-fixtures writes the corpus and GNU's dumps afresh into $(BUILD)/tc-as-fixtures, to copy over
+# tests/host/as/ after a change to gen.py or to the corpus.
+$(BUILD)/host/tc/as: $(TC_AS_SRC) user/cc/tcbuf.c user/cc/tcfile.c user/cc/tc.h user/cc/as/as.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -DTC_HOST $(TC_AS_SRC) user/cc/tcbuf.c user/cc/tcfile.c -o $@
+$(BUILD)/host/test_as: tests/host/test_as.c $(TC_AS_LIB) user/cc/tc.h user/cc/as/as.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -Iuser/cc -Iuser/cc/as tests/host/test_as.c $(TC_AS_LIB) -o $@
+unittest: unittest-tc-as
+.PHONY: unittest-tc-as tc-as-fixtures
+unittest-tc-as: $(BUILD)/host/test_as $(BUILD)/host/tc/as
+	$(BUILD)/host/test_as
+	$(PYTHON) tests/host/as/oracle.py --as $(BUILD)/host/tc/as --test $(BUILD)/host/test_as
+tc-as-fixtures: $(BUILD)/host/test_as $(BUILD)/host/tc/as
+	$(PYTHON) tests/host/as/oracle.py --as $(BUILD)/host/tc/as --test $(BUILD)/host/test_as --update $(BUILD)/tc-as-fixtures
+
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
           $(BUILD)/host/test_cp437 $(BUILD)/host/test_pager $(BUILD)/host/test_telnet $(BUILD)/host/test_telnetd \

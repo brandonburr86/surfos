@@ -1,0 +1,10 @@
+# Lines of gen.py's that GNU as takes and SurfOS's as refuses: how many, and the reason SurfOS's as
+# gives (names and numbers left out). oracle.py writes this and fails when it changes; the account
+# (docs/superpowers/plans/2026-11-22-c-toolchain-as.md) says why each is refused.
+2	`X' does not take these operands; `X' takes: label; *reg/mem
+24	`X' does not take these operands; `X' takes: mem
+469	an address takes 4 bytes, and this field has 1
+195	an address takes 4 bytes, and this field has 2
+223	the immediate N does not fit 1 byte
+96	the immediate N does not fit 2 bytes
+6	this jump has only a short form: its label must be in this section

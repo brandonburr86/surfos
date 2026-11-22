@@ -1,0 +1,14 @@
+section .bss type=8 flags=AW align=1 entsize=0 size=0
+section .data type=1 flags=AW align=1 entsize=0 size=0
+section .text type=1 flags=AX align=1 entsize=0 size=0
+section .text.startup type=1 flags=AX align=1 entsize=0 size=41
+section .text.startup+00000000 8b04248b4c24048b54240889150000000083e4f083ec04525150e8fcffffff89
+section .text.startup+00000020 0424e8fcffffffebfe
+reloc .text.startup 0000000d R_386_32 environ
+reloc .text.startup 0000001b R_386_PC32 main
+reloc .text.startup 00000023 R_386_PC32 exit
+symbol _start GLOBAL NOTYPE vis=0 .text.startup 00000000 0
+symbol environ GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol exit GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol main GLOBAL NOTYPE vis=0 UND 00000000 0
+symtab locals-first=yes

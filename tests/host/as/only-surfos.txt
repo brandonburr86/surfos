@@ -1,0 +1,2 @@
+# Lines of gen.py's that SurfOS's as takes and GNU as refuses (oracle.py writes this and fails when
+# it changes).
