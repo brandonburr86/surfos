@@ -2019,9 +2019,11 @@ SMOKE = [
       ('make -C /hda1/MK -q; echo q $?; echo more >> /hda1/MK/a.c; make -C /hda1/MK -q; echo q $?',
        ['q 0\r\n', 'q 1\r\n', PROMPT]),
       ('make -C /hda1/MK -s bad; echo status $?', ['make: *** [bad] Error 1', 'status 2\r\n', PROMPT]),
-      ("printf 'S := $(wildcard /hda1/MK/*.c)\\nifeq ($(words $(S)),2)\\n$(info two $(notdir $(S:.c=.o)) $(shell echo from sh))"
-       "\\nendif\\nall: ;\\n' > /hda1/MK/F.MK; make -f /hda1/MK/F.MK",
-       ['two a.o b.o from sh\r\n', "make: 'all' is up to date.", PROMPT]),
+      # (the fix round: $(SHELL) is the shell the commands run through, and a command continued with a \ at its line's
+      # end reaches surfsh -c as two lines, which it joins as sh does)
+      ("printf 'S := $(wildcard /hda1/MK/*.c)\\nifeq ($(words $(S)),2)\\n$(info two $(notdir $(S:.c=.o)) $(shell echo from sh) $(SHELL))"
+       "\\nendif\\nall:\\n\\t@echo joined \\\\\\n\\twords\\n' > /hda1/MK/F.MK; make -f /hda1/MK/F.MK",
+       ['two a.o b.o from sh /initrd/bin/surfsh\r\n', 'joined words\r\n', PROMPT]),
       ("printf 'all:\\n\\nx:: y\\n' > /hda1/MK/E.MK; make -f /hda1/MK/E.MK; echo status $?",
        ["/hda1/MK/E.MK:3: error: rules with :: are not in SurfOS's make", 'status 2\r\n', PROMPT]),
       ('rm -r /hda1/MK; test -e /hda1/MK || echo mk-gone', ['\r\nmk-gone\r\n', PROMPT]),

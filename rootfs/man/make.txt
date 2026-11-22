@@ -4,8 +4,9 @@ SYNOPSIS
     make [-f file] [-C dir] [-nskBqpire] [NAME=value...] [target...]
 
 DESCRIPTION
-    make reads makefile, or Makefile, in the folder it is started in
-    (on FAT the two are one file), works out which of the targets are
+    make reads GNUmakefile, makefile or Makefile, the first that is
+    in the folder it is started in (on FAT the last two are one
+    file), works out which of the targets are
     out of date, and runs the commands that make them, a target's
     prerequisites first. With no target it makes the first one of the
     makefile. NAME=value sets a macro, over what the makefile says.
@@ -16,7 +17,8 @@ DESCRIPTION
 
     What it does not have is said, with the line, when a makefile
     uses it: rules with ::, a macro for one target (target: NAME =
-    value), several pattern targets in one rule, vpath, the functions
+    value), several pattern targets in one rule or a pattern beside
+    plain names, vpath, the functions
     eval, file, realpath, abspath, let and intcmp, .ONESHELL and
     .SECONDEXPANSION. VPATH means nothing, there are no members of
     archives (lib(x.o)), a makefile is not remade and read again,
@@ -46,7 +48,8 @@ MAKEFILES
     \ at the end joins the next line on.
 
     include file...     Read them here. -include and sinclude do not
-                        mind a file that is not there.
+                        mind a file that is not there (one that is
+                        there and cannot be read is still a mistake).
     ifeq (a,b)          The lines up to else or endif count if a is
     ifneq (a,b)         b; if not; if NAME has a value; if not.
     ifdef NAME          "a" "b" works too, and else ifeq ... goes
@@ -78,17 +81,22 @@ MACROS
     $+  $^ with repeats         $(@D) $(@F)  a folder, a file's name
 
     CC is cc, and CFLAGS, CPPFLAGS, LDFLAGS and LDLIBS are used by
-    the built-in rules. MAKE is make itself, for a command that
-    starts another; MAKEFLAGS takes the options and the command
-    line's macros to it. Also CURDIR, MAKELEVEL, MAKECMDGOALS and
-    MAKEFILE_LIST. SHELL means nothing: see COMMANDS.
+    the built-in rules. MAKE is make itself by its whole path, for a
+    command that starts another; MAKEFLAGS takes the options and the
+    command line's macros to it, and what a makefile adds to it
+    (MAKEFLAGS += -k; also -s -n -i -q -B -r) is in force once the
+    makefiles are read. Also CURDIR, MAKELEVEL, MAKECMDGOALS and
+    MAKEFILE_LIST. SHELL is /initrd/bin/surfsh, the shell every
+    command runs through: the environment's SHELL is not taken, and
+    setting it in a makefile changes the macro and nothing else.
 
 RULES
     targets: prerequisites
     <tab>command
 
     A command line starts with a tab. targets: prerequisites ; command
-    puts the first on the rule's line. Prerequisites after | are made
+    puts the first on the rule's line (a # there is the shell's, as
+    in every command). Prerequisites after | are made
     first but are no reason to make the target again. Several rules
     may name one target; one of them has the commands. * ? [a-z] in
     a name are the files that match.
@@ -109,6 +117,7 @@ RULES
     .IGNORE: [names]    As -i.
     .DELETE_ON_ERROR:   A target whose commands failed after writing
                         it is removed.
+    .PRECIOUS: names    But never these.
 
 COMMANDS
     Each line is expanded and then run by itself, through surfsh:
@@ -142,6 +151,10 @@ FUNCTIONS
     $(shell command)            $(origin NAME) $(flavor NAME)
     $(value NAME)               $(error t) $(warning t) $(info t)
 
+    $(shell) and != give what the command writes, its line ends as
+    blanks and the last ones gone; a 0 byte in it is dropped. call
+    takes 31 arguments.
+
 TIMES
     A file's time is in whole seconds, FAT keeps it in steps of two,
     and nothing on SurfOS can set it. So a target is out of date when
@@ -152,8 +165,10 @@ TIMES
     two seconds past the newest prerequisite, three seconds at most;
     a second make then has nothing to do. --no-wait stops that, and
     then what was built within two seconds of its prerequisites is
-    built once more by the next make. An edit made while make runs
-    may be built twice, never missed.
+    built once more by the next make. An edit saved while make runs
+    is seen by the next make if it came after the command had written
+    its output; one that came between the command's reading of the
+    file and its writing is missed, as with any make.
 
     The clock is the computer's own. A prerequisite whose time is
     ahead of it is said, once: set the clock, or everything that
