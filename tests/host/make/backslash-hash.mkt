@@ -1,0 +1,8 @@
+Backslashes before a # are halved: an odd one makes the # plain.
+@file Makefile
+A = a\\#b
+B = a\\\#b
+C = a\#b
+$(info [$(A)] [$(B)] [$(C)])
+all: ; @:
+@run

@@ -1,0 +1,10 @@
+A # in the command on a rule's own line is the shell's, not a comment of make's.
+@file Makefile
+all: dep ; @echo "#hi" there
+other: dep ; @echo one # two
+esc: ; @echo 'a\#b'
+dep: ; @: # nothing
+@run
+@run other
+@run esc
+@run -n all other

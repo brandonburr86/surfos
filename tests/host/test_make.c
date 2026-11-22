@@ -148,6 +148,8 @@ static int h_load(void *ctx, const char *path, struct tc_buf *b) {
 
     (void)ctx;
     if(!strcmp(path, "nul.mk")) return tc_buf_put(b, "A = 1\n\0B = 2\n", 13) ? -ENOMEM : 0;
+    if(!strcmp(path, "folder.mk")) return -EISDIR;
+    if(!strcmp(path, "broken.mk")) return -EIO;
     if(!f) return -ENOENT;
     return tc_buf_put(b, f->text, strlen(f->text)) ? -ENOMEM : 0;
 }
@@ -205,10 +207,12 @@ static int h_run(void *ctx, const char *cmd) {
     return status;
 }
 
-/* "echo text" writes text; anything else writes two lines */
+/* "echo text" writes text; "nul" a name with a 0 byte in it; "nostart" cannot be started; anything else writes two lines */
 static int h_shell(void *ctx, const char *cmd, struct tc_buf *b) {
     (void)ctx;
-    if(!strncmp(cmd, "echo ", 5)) {
+    if(!strcmp(cmd, "nostart")) return -ENOENT;
+    if(!strcmp(cmd, "nul")) tc_buf_put(b, "CC\0clw\n", 7);
+    else if(!strncmp(cmd, "echo ", 5)) {
         tc_buf_puts(b, cmd + 5);
         tc_buf_putc(b, '\n');
     } else tc_buf_puts(b, "one\ntwo\n\n");
@@ -843,6 +847,192 @@ static void test_memory(void) {
     starve(&o, NULL);
 }
 
+/* --- the review of 11/22/26 --------------------------------------------------------------- */
+
+/* What the independent review of the track found, each held here (docs/superpowers/plans/2026-11-22-c-toolchain-make.md,
+   "The fix round"). The ones only the program shows (a relative $(MAKE), $(SHELL), MAKEFLAGS from a makefile, GNUmakefile)
+   are tests/test_make.py's. */
+static void test_review(void) {
+    static const struct mk_opts none;
+    struct mk_cmdline c;
+    struct tc_diag d;
+    struct tc_buf b;
+    struct mk_opts o;
+    struct mk *m;
+    char name[1100];
+    int i;
+
+    memset(&o, 0, sizeof(o));
+    memset(&d, 0, sizeof(d));
+    d.say = h_say;
+    o.no_wait = 1;
+    o.keep_going = 1;
+    tc_buf_init(&b);
+
+    /* 1: .PRECIOUS is obeyed for the targets it names, as in GNU's (where a pattern is about chain files and no
+       names say nothing: tests/host/make/precious-forms.mkt asks GNU): the others still go */
+    world();
+    fs_put("Makefile", ".DELETE_ON_ERROR:\n.PRECIOUS: kept also\nall: kept also gone\nkept also gone:\n\ttouch $@\n\tfalse\n", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("touch kept\nfalse\ntouch also\nfalse\ntouch gone\nfalse\n(make removes gone)\n");
+    CHECK(fs_find("kept") && fs_find("also") && !fs_find("gone"));
+
+    /* 2: MAKEFLAGS of another make: an option's argument is no letters of this make's */
+    reset_texts();
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, " -Oline", &d) == 0 && !c.o.dry_run && !c.o.ignore_errors && !c.o.env_overrides);
+    CHECK(mk_flags_parse(&c, " -Iinclude -I sink -o skipped -W never", &d) == 0);
+    CHECK(!c.o.dry_run && !c.o.silent && !c.o.keep_going && !c.o.ignore_errors && !c.o.print_db && !c.o.env_overrides && !c.o.no_builtin);
+    CHECK(mk_flags_parse(&c, "k -j8 -Otarget --jobserver-auth=3,4 -l2.5 -l", &d) == 0 && c.o.keep_going && c.jobs_said && !c.o.dry_run);
+    CHECK(mk_flags_parse(&c, " -sOrecurse -C nowhere -B -- V=1", &d) == 0 && c.o.silent && c.o.always && c.defs.n == 1 && !c.files.n && !c.dirs.n);
+    CHECK(mk_flags_parse(&c, " -nt", &d) == 2);        /* a touch that is asked for is still refused */
+    mk_cmdline_free(&c);
+    reset_texts();
+
+    /* 3: a 0 byte in a command's output is dropped, and a name is found by its length, never past its 0 */
+    world();
+    fs_put("Makefile", "CC = cc\nN := $(shell nul)\nM != nul\n$(info [$(N)] [$(M)] [$(origin $(N))] [$(words $(N))])\nall: ;\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    OUT("[CCclw] [CCclw] [undefined] [1]\nmake: 'all' is up to date.\n");
+    m = mk_new(&host, &d, &none);
+    CHECK(m != NULL);
+    if(m) {
+        CHECK(mk_macro_find(m, "CC", 2) != NULL && !mk_macro_find(m, "CC\0clw", 6) && !mk_macro_find(m, "C", 1));
+        CHECK(mk_file_get(m, "out", 3, 1) != NULL && !mk_file_get(m, "out\0x", 5, 0) && mk_file_get(m, "out", 3, 0) != NULL);
+        mk_free(m);
+    }
+
+    /* 4: undefine with a blank before the name, whatever order a compiler takes a call's arguments in */
+    fs_put("Makefile", "E :=\nX := 1\nundefine $(E) X\n$(info [$(X)] $(origin X))\nall: ;\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    OUT("[] undefined\nmake: 'all' is up to date.\n");
+
+    /* 6: -include passes over a file that is not there, and nothing else */
+    fs_put("Makefile", "-include gone.mk\n-include nul.mk\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    ERR("Makefile:2: error: nul.mk: a makefile is text, and this has a 0 byte\n");
+    fs_put("Makefile", "-include gone.mk\nsinclude folder.mk\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:2: error: folder.mk: ");
+    fs_put("Makefile", "-include broken.mk\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    SAYS("Makefile:1: error: broken.mk: ");
+
+    /* 7: a # in the command after a rule's ; is the shell's; before the ; it is a comment still */
+    fs_put("Makefile", "all: a b ; say \"#hi\" there # and this\na: # no ; here\nb: ; say $(X) \\#b\nX = x# gone\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    CMDS("say x \\#b\nsay \"#hi\" there # and this\n");
+
+    /* 9: MAKEFLAGS as the makefiles left it: -k from a makefile is this make's -k */
+    world();
+    fs_put("Makefile", "MAKEFLAGS += -k\nall: a b\na:\n\tfalse\nb:\n\tsay b\n", 1);
+    mk_cmdline_init(&c);
+    reset_texts();
+    m = mk_new(&host, &d, &c.o);
+    CHECK(m && !mk_define(m, "MAKEFLAGS", "", MK_O_DEFAULT, 1) && !mk_read(m, "Makefile", 0));
+    if(m) {
+        CHECK(mk_flags_reread(m, &c) == 0 && c.o.keep_going);
+        CHECK(mk_build(m, NULL, 0) == 2);
+        CMDS("false\nsay b\n");
+        mk_free(m);
+    }
+    mk_cmdline_free(&c);
+
+    /* the lows. call with more arguments than it can number; or and and likewise */
+    world();
+    b.len = 0;
+    tc_buf_puts(&b, "f = $(31)\nX := $(call f");
+    for(i = 1; i <= 31; i++) tc_buf_printf(&b, ",a%d", i);
+    tc_buf_puts(&b, ")\nY := $(call f");
+    for(i = 1; i <= 32; i++) tc_buf_printf(&b, ",a%d", i);
+    tc_buf_puts(&b, ")\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    ERR("Makefile:3: error: the function call has more than 31 arguments\n");
+    /* a command of $(shell) that cannot be started is said, and make goes on */
+    fs_put("Makefile", "X := $(shell nostart)\nall: ; say [$(X)]\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    CMDS("say []\n");
+    SAYS("Makefile:1: warning: the command of $(shell) or != could not be started: ");
+    /* pattern and plain targets in one rule */
+    fs_put("Makefile", "a %.o: x\n\tsay $@\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    ERR("Makefile:1: error: a rule's targets are patterns (with a %) or plain names, not both\n");
+    /* a define keeps the empty lines it begins with */
+    fs_put("Makefile", "define X\n\n\na\n\nendef\n$(info [$(X)])\nall: ;\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    OUT("[\n\na\n]\nmake: 'all' is up to date.\n");
+    /* \\ before a # are halved: \\# is a \\ and a comment, \\\\\\# a \\ and a # */
+    fs_put("Makefile", "A = a\\\\#b\nB = a\\\\\\#b\nC = a\\#b\n$(info [$(A)] [$(B)] [$(C)])\nall: ;\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    OUT("[a\\] [a\\#b] [a#b]\nmake: 'all' is up to date.\n");
+    /* the automatic macros are automatic wherever they are asked about; call of a built-in function */
+    fs_put("Makefile", "$(info $(origin @) $(origin <D) $(origin nope) [$(call subst,a,b,banana)] [$(call words,x y)])\n"
+                       "all: ; say $(origin @) $(origin ^) $(origin CC)\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    OUT("undefined automatic undefined [bbnbnb] [2]\nsay automatic automatic default\n");
+    /* $() in a command: no name, nothing read, nothing written */
+    fs_put("Makefile", "all: ; say [$()] [${}]\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    CMDS("say [] []\n");
+    /* a prerequisite ahead of the clock is said when the target is missing too, and after another decided */
+    world();
+    fs_put("Makefile", "out: old ahead\n\ttouch out\n", 1);
+    fs_put("old", "", 10);
+    fs_put("ahead", "", 9000);
+    CHECK(make(&o, NULL, NULL) == 0);
+    ERR("make: warning: the time of 'ahead' is ahead of the clock: is the clock right?\n");
+    fs_put("out", "", 5);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("touch out\n");
+    ERR("make: warning: the time of 'ahead' is ahead of the clock: is the clock right?\n");
+    /* a name at the limit of 1024 bytes: the rules that would add a suffix to it do not apply, and that is all */
+    world();
+    memset(name, 'n', 1022);
+    name[1022] = 0;
+    b.len = 0;
+    tc_buf_printf(&b, "all: %s\n\tsay made\n%s:\n\tsay long\n", name, name);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say long\nsay made\n");
+    ERR("");
+    b.len = 0;
+    tc_buf_printf(&b, "all: %s\n\tsay made\n", name);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    fs_put(name, "", 10);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say made\n");
+
+    /* work that makes no text is counted: a megabyte of a's searched for a's and a b */
+    world();
+    b.len = 0;
+    tc_buf_puts(&b, "A := aaaaaaaa\n");
+    for(i = 0; i < 15; i++) tc_buf_puts(&b, "A := $(A)$(A)\n");
+    tc_buf_puts(&b, "B := $(A)$(A)\nX := $(subst $(A)b,x,$(B))\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    ERR("Makefile:18: error: this line takes more than 5000000 steps to expand\n");
+    b.len = 0;
+    tc_buf_puts(&b, "A := aaaaaaaa\n");
+    for(i = 0; i < 15; i++) tc_buf_puts(&b, "A := $(A)$(A)\n");
+    tc_buf_puts(&b, "B := $(A)$(A)\nX := $(findstring $(A)b,$(B))\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(NULL, NULL, NULL) == 2);
+    ERR("Makefile:18: error: this line takes more than 5000000 steps to expand\n");
+    /* an honest megabyte goes through */
+    fs_put("Makefile", "A := aaaaaaab\nA := $(A)$(A)$(A)$(A)$(A)$(A)$(A)$(A)\nA := $(A)$(A)$(A)$(A)$(A)$(A)$(A)$(A)\n"
+                       "A := $(A)$(A)$(A)$(A)$(A)$(A)$(A)$(A)\nA := $(A)$(A)$(A)$(A)$(A)$(A)$(A)$(A)\n"
+                       "$(info $(words $(subst ab,a b,$(A))) [$(findstring aab,$(A))] [$(findstring bb,$(A))])\nall: ;\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    OUT("4097 [aab] []\nmake: 'all' is up to date.\n");
+    tc_buf_free(&b);
+}
+
 /* --- the command line --------------------------------------------------------------------- */
 
 static int parse(struct mk_cmdline *c, const char *line) {
@@ -1127,6 +1317,7 @@ int main(int argc, char **argv) {
     test_refused();
     test_limits();
     test_memory();
+    test_review();
     test_args();
     if(argc > 1) test_damaged(argv[1], argc > 2 ? 2000 : 100);
     fs_clear();

@@ -1,0 +1,9 @@
+.PRECIOUS keeps a target that .DELETE_ON_ERROR would remove.
+@file Makefile
+.DELETE_ON_ERROR:
+.PRECIOUS: kept
+all: kept gone
+kept gone:
+	echo data > $@; false
+@run -k
+@run -k

@@ -1,0 +1,15 @@
+What a makefile adds to MAKEFLAGS is in force once the makefiles are read.
+@file Makefile
+MAKEFLAGS += -k
+all: a b
+a: ; false
+b: ; @echo b ran
+@run
+@file Makefile
+MAKEFLAGS += -s
+all: ; echo quiet
+@run
+@file Makefile
+MAKEFLAGS += -n
+all: ; echo not run > out.txt
+@run

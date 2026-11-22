@@ -27,7 +27,8 @@ folders alike; and SurfOS's make runs with --no-wait. No two files ever have one
 itself, the wait and the clock are tests/host/test_make.c's, on a clock of its own.
 
 Not compared: standard error (the wording is each make's own; SurfOS's must say something whenever its status is not 0),
-and -p."""
+and -p. After the corpus come a few checks of the program alone, which no other make can be asked: $(MAKE) when make was
+started by a relative path, and MAKEFLAGS as another make would have left it."""
 
 import os
 import re
@@ -56,6 +57,7 @@ OURS = os.path.abspath(args[0])
 ONLY = set(args[1:])
 
 checks = failures = skipped = 0
+OWN = 9                                         # own_checks()'s
 BIN = OURS
 
 
@@ -295,6 +297,55 @@ def run_case(path):
         ours.remove()
 
 
+def own(what, ok, detail=b''):
+    global checks, failures
+    checks += 1
+    if not ok:
+        failures += 1
+        print(f'FAIL {what}')
+        for line in detail.decode('utf-8', 'replace').splitlines():
+            print('        ' + line)
+
+
+def own_checks():
+    """what GNU make cannot be asked, of the program itself (the review of 11/22/26)"""
+    root = os.path.realpath(tempfile.mkdtemp(prefix='mkown'))
+    env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LC_ALL': 'C', 'HOME': root}
+
+    def put(name, text):
+        os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
+        with open(os.path.join(root, name), 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def run(argv, cwd='.', **more):
+        p = subprocess.run(argv, cwd=os.path.join(root, cwd), env=dict(env, **more), stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=TIMEOUT)
+        return p.returncode, p.stdout
+
+    try:
+        # $(MAKE) when make was started by a path that is not whole: it must still name make after -C and after a cd
+        os.mkdir(os.path.join(root, 'bin'))
+        os.symlink(OURS, os.path.join(root, 'bin', 'make'))
+        put('Makefile', 'all:\n\t@$(MAKE) -C sub\n\t@cd sub && $(MAKE) again\n')
+        put('sub/Makefile', 'all: ; @echo in sub\nagain: ; @echo again in sub\n')
+        put('deep/er/Makefile', 'all: ; @$(MAKE) -C ../../sub\n')
+        for argv, cwd in ((['bin/make'], '.'), (['./bin/make'], '.'), (['bin/make', '-C', 'deep/er'], '.'),
+                          (['../bin/make', '-C', '../deep/er'], 'sub')):
+            rc, out = run(argv + ['--no-wait', '--no-print-directory'], cwd)
+            own(f'$(MAKE) from {" ".join(argv)}', rc == 0 and b'in sub' in out, out)
+        # MAKEFLAGS of another make: an option's argument is not this make's letters
+        put('flags/Makefile', 'all:\n\t@echo built > out.txt\n')
+        for flags in (' -Oline', ' -Iinclude', 'k -j8 -Otarget --jobserver-auth=3,4', ' -I inc -o old.o -W new.c'):
+            if os.path.exists(os.path.join(root, 'flags/out.txt')):
+                os.remove(os.path.join(root, 'flags/out.txt'))
+            rc, out = run([OURS, '--no-wait'], 'flags', MAKEFLAGS=flags)
+            own(f'MAKEFLAGS={flags!r} builds', rc == 0 and os.path.exists(os.path.join(root, 'flags/out.txt')), out)
+        rc, out = run([OURS], 'flags', MAKEFLAGS='t')
+        own('MAKEFLAGS=t is refused', rc == 2 and b'-t' in out, out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def main():
     cases = sorted(os.path.join(CORPUS, n) for n in os.listdir(CORPUS) if n.endswith('.mkt'))
     if ONLY:
@@ -314,10 +365,12 @@ def main():
     try:
         for c in cases:
             run_case(c)
+        if not ONLY:
+            own_checks()
     finally:
         shutil.rmtree(bindir, ignore_errors=True)
-    print(f'test_make.py: {checks} runs of {len(cases)} cases against GNU make {VERSION[0]}.{VERSION[1]}: '
-          f'{failures} differ, {skipped} cases skipped')
+    print(f'test_make.py: {checks} checks: {len(cases)} cases against GNU make {VERSION[0]}.{VERSION[1]}, run by run, and '
+          f'{OWN} of the program itself: {failures} failed, {skipped} cases skipped')
     return 1 if failures else 0
 
 
