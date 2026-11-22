@@ -548,8 +548,33 @@ static void test_directives(void) {
          "t.c:1: error: missing terminating \" character\nt.c:2: error: missing terminating ' character\n");
     SAYS("L\"abc\nL'\n", "L\"abc\nL'\n", 1, "t.c:1: error: missing terminating \" character\nt.c:2: error: missing terminating ' character\n");
     SAYS("#if 1\n/* open\n#endif\n", "", 1, "t.c:2: error: unterminated comment\nt.c:1: error: this #if has no #endif\n");
-    OK("x\\", "x\\\n");                                                         /* a \ and then nothing */
-    OK("x\\\n", "x\n");
+
+    /* a \ with blanks before its newline joins the lines as every compiler has it, and is said: but in a comment */
+#define BLANKS "white space between a \\ and the end of its line: the lines are joined all the same\n"
+    SAYS("#define ADD(a,b) a \\  \n  + b\nint x = ADD(1,2);\n// comment \\ \nint y;\nint z;\n", "int x = 1 + 2;\nint z;\n", 0,
+         "t.c:1: warning: " BLANKS "t.c:4: warning: " BLANKS);
+    SAYS("a \\\t\nb \\ \t \f\v\r\nc\n__LINE__\n", "a\nb\nc\n4\n", 0, "t.c:1: warning: " BLANKS "t.c:2: warning: " BLANKS);
+    OK("/* a \\  \n b \\\t\n */ x /* \\ \n */\n__LINE__\n", "  x\n5\n");
+    SAYS("#if 0\nx \\ \n#endif\ny\n#endif\nz\n", "z\n", 0, "t.c:2: warning: " BLANKS);
+    SAYS("#define F(x) [x]\nF \\ \n;\nF \\ \n(1)\nF\n \\ \n\n(2)\n", "F\n;\n[1]\n[2]\n", 0,
+         "t.c:2: warning: " BLANKS "t.c:4: warning: " BLANKS "t.c:7: warning: " BLANKS);    /* each once, though the ( is looked for first */
+    SAYS("a \\ b \\\\ \nc\n", "a \\ b \\\nc\n", 0, "t.c:1: warning: " BLANKS);                 /* only the last \ of a line */
+    /* and a \ that ends the file has no line to join: it goes, and that is said */
+    SAYS("x\\", "x\n", 0, "t.c:1: warning: the file ends in a \\ with no line after it to join\n");
+    SAYS("x\\\n", "x\n", 0, "t.c:1: warning: the file ends in a \\ with no line after it to join\n");
+    SAYS("a\nint x; \\ \t", "a\nint x;\n", 0, "t.c:2: warning: the file ends in a \\ with no line after it to join\n");
+    SAYS("a\\\nb\\\n\\\n", "ab\n", 0, "t.c:3: warning: the file ends in a \\ with no line after it to join\n");
+
+    /* a quote that is never closed takes the rest of its line with it: no comment opens there */
+    OK("#if 0\ndon't use this /* old way\n#else\nint new_code; /* new */\n#endif\nint after;\n", "int new_code;\nint after;\n");
+    OK("#if 0\ndon't do this /* really\n#endif\nint x;   /* comment */\nint y;\n", "int x;\nint y;\n");
+    OK("#if 0\nsay \"so /* far\n#elif 1\nb /* c */\n#endif\n", "b\n");
+    SAYS("int live1;\n#error can't happen /* note\nint lost; /* end */\nint live2;\n", "int live1;\nint lost;\nint live2;\n", 1,
+         "t.c:2: error: #error can't happen /* note\n");
+    OK("#pragma weak isn't /* x\nint lost; /* end */\nint live2;\n", "#pragma weak isn't /* x\nint lost;\nint live2;\n");
+    SAYS("x = 'a /* b */ // c\ny /* d */ z\n", "x = 'a /* b */ // c\ny z\n", 1, "t.c:1: error: missing terminating ' character\n");
+    SAYS("#define C(a,b) a##b\n#define X(a,b) C(a,b)\n#define Q '\nX(Q,x)|\n", "'x|\n", 1,
+         "t.c:3: error: missing terminating ' character\nt.c:4: error: ## of \"'\" and \"x\" does not make one token\n");
 }
 
 /* --- options -------------------------------------------------------------------------------- */

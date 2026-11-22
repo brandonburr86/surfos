@@ -8,6 +8,12 @@ its newline, as C's second phase has it, and the places are kept so that lines a
 as the file has them. After that a token is always a run of bytes of the text, and cpp_lex() cuts
 the text into the preprocessing tokens of C99 6.4, a comment counting as white space.
 
+Two things are taken that C99's letter does not have, because every other compiler takes them and a
+program must not come to mean something else here without a word: a backslash with blanks between
+it and its newline still joins the lines, with a warning (but inside a comment, where it changes
+nothing); and a quote that is not closed on its line is one token to the line's end, so that no
+comment opens in the rest of a line of prose with an apostrophe in it.
+
 There are no trigraphs: ??/ and the rest are the characters they look like.
 */
 
@@ -39,10 +45,13 @@ static int is_ident_char(int ch) {
 
 /* Takes the line splices out of text and makes \r\n a newline, in place; the text then ends with a
    newline and has a 0 after it. *splice gets the offsets (in the new text) where a splice was, for
-   the caller to free. 0, or -1 when memory ran out. */
-int cpp_clean(struct tc_buf *text, unsigned **splice, size_t *nsplice) {
-    unsigned *sp = NULL, *grown;
-    size_t r = 0, w = 0, n, ns = 0, cap = 0;
+   the caller to free, with SPLICE_BLANK where blanks stood between the backslash and the newline: the
+   lexer says those when it comes by, since in a comment they are nothing. A backslash that ends the
+   file has no line to join and is said here, under name. 0, or -1 when memory ran out. */
+int cpp_clean(struct cpp *c, const struct fname *name, struct tc_buf *text, unsigned long **splice, size_t *nsplice) {
+    unsigned long *sp = NULL, *grown;
+    size_t r = 0, w = 0, n, k, ns = 0, cap = 0;
+    int line = 1, blank, last = 0;
     char *p;
 
     *splice = NULL;
@@ -51,26 +60,36 @@ int cpp_clean(struct tc_buf *text, unsigned **splice, size_t *nsplice) {
     p = text->p;
     n = text->len;
     while(r < n) {
-        if(p[r] == '\\' && r + 1 < n && (p[r + 1] == '\n' || (p[r + 1] == '\r' && r + 2 < n && p[r + 2] == '\n'))) {
-            if(ns == cap) {
-                cap = cap ? cap * 2 : 64;
-                grown = tc_realloc(sp, cap * sizeof(*sp));
-                if(!grown) {
-                    tc_free(sp);
-                    return -1;
+        if(p[r] == '\\') {
+            for(k = r + 1; k < n && (p[k] == ' ' || p[k] == '\t' || p[k] == '\f' || p[k] == '\v'); k++) { }
+            blank = k > r + 1;
+            if(k < n && p[k] == '\r' && k + 1 < n && p[k + 1] == '\n') k++;
+            if(k == n || p[k] == '\n') {                /* a splice, or the backslash that ends the file */
+                if(ns == cap) {
+                    cap = cap ? cap * 2 : 64;
+                    grown = tc_realloc(sp, cap * sizeof(*sp));
+                    if(!grown) {
+                        tc_free(sp);
+                        return -1;
+                    }
+                    sp = grown;
                 }
-                sp = grown;
+                sp[ns++] = (unsigned long)w | (blank && k < n ? SPLICE_BLANK : 0);
+                r = k < n ? k + 1 : n;
+                last = line;
+                line++;
+                continue;
             }
-            sp[ns++] = (unsigned)w;
-            r += p[r + 1] == '\n' ? 2 : 3;
-            continue;
         }
         if(p[r] == '\r' && r + 1 < n && p[r + 1] == '\n') {
             r++;
             continue;
         }
+        if(p[r] == '\n') line++;
+        last = 0;
         p[w++] = p[r++];
     }
+    if(last) cpp_say_at(c, TC_WARNING, name, last, "the file ends in a \\ with no line after it to join");
     if(w == 0 || p[w - 1] != '\n') p[w++] = '\n';
     p[w] = 0;
     text->len = w;
@@ -79,7 +98,7 @@ int cpp_clean(struct tc_buf *text, unsigned **splice, size_t *nsplice) {
     return 0;
 }
 
-void cpp_lex_init(struct lexer *lx, const char *p, size_t n, const unsigned *splice, size_t nsplice) {
+void cpp_lex_init(struct lexer *lx, const char *p, size_t n, unsigned long *splice, size_t nsplice) {
     lx->base = lx->p = p;
     lx->end = p + n;
     lx->splice = splice;
@@ -94,11 +113,16 @@ static void next_line(struct lexer *lx) {
     if(lx->line < CPP_LINE_MAX) lx->line++;
 }
 
-/* The splices before at each stood for a line of the file. */
-static void count_splices(struct lexer *lx, const char *at) {
-    size_t off = (size_t)(at - lx->base);
+/* The splices up to at each stood for a line of the file. One that had blanks after its backslash is said
+   once (the lexer may come by twice, when it looked ahead), unless quiet: it lies in a comment. */
+static void count_splices(struct cpp *c, struct lexer *lx, const char *at, int quiet) {
+    unsigned long off = (unsigned long)(at - lx->base);
 
-    while(lx->si < lx->nsplice && lx->splice[lx->si] <= off) {
+    while(lx->si < lx->nsplice && (lx->splice[lx->si] & SPLICE_AT) <= off) {
+        if((lx->splice[lx->si] & SPLICE_BLANK) && !quiet) {
+            lx->splice[lx->si] &= SPLICE_AT;
+            cpp_say(c, TC_WARNING, lx->line, "white space between a \\ and the end of its line: the lines are joined all the same");
+        }
         next_line(lx);
         lx->si++;
     }
@@ -130,7 +154,7 @@ void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags) {
         } else if(ch == '/' && p + 1 < end && p[1] == '/') {
             while(p < end && *p != '\n') p++;
         } else if(ch == '/' && p + 1 < end && p[1] == '*') {
-            count_splices(lx, p);
+            count_splices(c, lx, p, 0);
             line = lx->line;
             for(q = p + 2; ; q++) {
                 if(q >= end) {
@@ -143,6 +167,7 @@ void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags) {
                 }
                 if(*q == '\n') next_line(lx);
             }
+            count_splices(c, lx, q - 1, 1);             /* those inside it join nothing that matters */
             p = q;
             indent++;
         } else break;
@@ -150,7 +175,7 @@ void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags) {
         if(indent > 250) indent = 250;
     }
 
-    count_splices(lx, p);
+    count_splices(c, lx, p, 0);
     r->space = space;
     r->bol = lx->bol;
     r->indent = indent;
@@ -202,9 +227,9 @@ void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags) {
         if(!q && p != r->s) {                           /* the L before it is a name after all, and the quote */
             q = p;                                      /* is the next token: that call says what is wrong */
             r->kind = T_IDENT;
-        } else if(!q) {
+        } else if(!q) {                                 /* never closed: one token to the line's end, as other */
             if(!(flags & LEX_NOQUOTE)) cpp_say(c, TC_ERROR, r->line, "missing terminating %c character", ch);
-            q = p + 1;
+            for(q = p + 1; q < end && *q != '\n'; q++) { }      /* compilers have it: nothing in it opens a comment */
             r->kind = T_OTHER;
         }
     }

@@ -113,7 +113,8 @@ struct raw {
 
 struct lexer {
     const char *base, *p, *end;
-    const unsigned *splice;             /* offsets in the text where a \ and its newline were taken out, rising */
+    unsigned long *splice;              /* offsets in the text where a \ and its newline were taken out, rising;
+                                           SPLICE_BLANK in one until it was said */
     size_t nsplice, si;                 /* si: how many of them lie before p and are counted in line */
     int line;                           /* of p */
     int bol;                            /* nothing but white space yet on this line */
@@ -122,6 +123,10 @@ struct lexer {
 #define LEX_HEADER      1               /* a header name may come: the token after #include */
 #define LEX_NOQUOTE     2               /* say nothing about a quote that is not closed (a skipped group, #error's text) */
 #define LEX_NOCOMMENT   4               /* nor about a comment (the text ## made) */
+#define LEX_QUIET       (LEX_NOQUOTE | LEX_NOCOMMENT)
+
+#define SPLICE_BLANK    0x80000000ul    /* in a splice's offset: blanks stood between the \ and its newline */
+#define SPLICE_AT       0x7ffffffful
 
 /* --- macros ------------------------------------------------------------------------------- */
 
@@ -165,7 +170,7 @@ struct src {
     struct fname *name;                 /* as shown; #line changes it */
     char *path;                         /* as opened: "x.h" is looked for beside it */
     struct tc_buf text;
-    unsigned *splice;
+    unsigned long *splice;
     struct lexer lx;
     int cond_base;                      /* the #ifs open when it began: its own are above them */
     struct seen *seen;                  /* NULL for the text the options make */
@@ -228,8 +233,8 @@ struct cpp {
 };
 
 /* lex.c */
-int cpp_clean(struct tc_buf *text, unsigned **splice, size_t *nsplice);
-void cpp_lex_init(struct lexer *lx, const char *p, size_t n, const unsigned *splice, size_t nsplice);
+int cpp_clean(struct cpp *c, const struct fname *name, struct tc_buf *text, unsigned long **splice, size_t *nsplice);
+void cpp_lex_init(struct lexer *lx, const char *p, size_t n, unsigned long *splice, size_t nsplice);
 void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags);
 int cpp_need_space(int pkind, int ppunct, int plast, const struct tok *t);
 

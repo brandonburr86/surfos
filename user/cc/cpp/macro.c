@@ -362,7 +362,7 @@ static int paste(struct cpp *c, struct tok *a, const struct tok *b, const struct
     text[n + 1] = 0;
     cpp_lex_init(&lx, text, n + 1, NULL, 0);
     cpp_lex(c, &lx, &r, LEX_NOQUOTE | LEX_NOCOMMENT);
-    if(r.s != text || r.n != n || r.kind == T_NL || r.kind == T_EOF) {
+    if(r.s != text || r.n != n || r.kind == T_NL || r.kind == T_EOF || r.kind == T_OTHER) {
         cpp_say_at(c, TC_ERROR, name->file, name->line, "## of \"%.40s\" and \"%.40s\" does not make one token", a->s, b->s);
         return 0;
     }
