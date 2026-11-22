@@ -1546,6 +1546,32 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 	$(BUILD)/host/test_wcode_save
 	$(BUILD)/host/test_wcode_win
 
+# 11/22/26 (the C toolchain, track cpp): the preprocessor on the host. $(BUILD)/host/tc/cpp is the program as it is,
+# where the other stages' tests and the harness look for it (its saveutil.h through the command-line tools' shim,
+# tests/host/cli/cli_host.h, and so not at -m32). test_cpp links the library and drives it from memory: tables of
+# sources, the standard's examples, #if's arithmetic, every message and limit, every allocation refused in turn,
+# damaged text; it is built as strict C99, which is all the toolchain's own compiler will take. tool.py runs the
+# program for what its main adds (options, standard input, -o, the statuses). oracle.py puts every
+# .c and .h under user/ through the tool and through gcc -E -P and compares token for token (it says so and passes
+# where there is no GCC). Sanitizer runs are the Mac's: test_cpp.c's header says how.
+TCCPP_HOST_SRC = $(TCCPP_LIB_SRC) user/cc/tcbuf.c
+TCCPP_HOST_DEP = $(TCCPP_HOST_SRC) user/cc/cpp/cpp.h user/cc/tc.h
+$(BUILD)/host/tc/cpp: user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_DEP) user/bin/saveutil.h tests/host/cli/cli_host.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTCC $@"
+	$(Q)$(HOSTCC) $(filter-out -m32,$(HOSTFLAGS)) -include tests/host/cli/cli_host.h -Itests/host/cli \
+	    user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_SRC) -o $@
+$(BUILD)/host/test_cpp: tests/host/test_cpp.c $(TCCPP_HOST_DEP)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -pedantic-errors -Wextra -Iuser/cc tests/host/test_cpp.c $(TCCPP_HOST_SRC) -o $@
+unittest: unittest-tc-cpp
+.PHONY: unittest-tc-cpp
+unittest-tc-cpp: $(BUILD)/host/test_cpp $(BUILD)/host/tc/cpp
+	$(BUILD)/host/test_cpp
+	$(PYTHON) tests/host/cpp/tool.py $(BUILD)/host/tc/cpp
+	$(PYTHON) tests/host/cpp/oracle.py $(BUILD)/host/tc/cpp
+
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
           $(BUILD)/host/test_cp437 $(BUILD)/host/test_pager $(BUILD)/host/test_telnet $(BUILD)/host/test_telnetd \
