@@ -1,0 +1,12 @@
+00000000 T half
+         U lib_a
+00000000 T main
+00000000 T never_called
+00000000 T pick
+00000000 D scale
+00000000 D table
+00000000 D table_end
+         U util_counter
+         U util_name
+         U util_sum
+         U weak_default

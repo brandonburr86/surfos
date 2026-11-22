@@ -1,0 +1,15 @@
+
+l_a.o:
+00000000 T lib_a
+         U lib_b
+
+l_unused.o:
+00000000 T lib_unused
+00000000 D lib_unused_value
+
+l_c.o:
+00000000 T lib_c
+00000000 b memo
+
+a_very_long_member_name_indeed.o:
+00000000 T long_named

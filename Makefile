@@ -1560,6 +1560,53 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 	$(BUILD)/host/test_wcode_save
 	$(BUILD)/host/test_wcode_win
 
+# 11/22/26 (the C toolchain, track ld): ld, ar and nm as host tools at $(BUILD)/host/tc/, the same sources and mains
+# as the programs' (-DTC_HOST: ldio.c writes a file with POSIX's calls there, since saveutil.h reads SurfOS's stat),
+# in strict C99 so that the toolchain's own compiler will take them. test_ld drives the libraries from memory against
+# the objects, archives and GNU-linked programs kept in tests/host/ld/fix/ (tests/host/ld/mkfix.sh makes them in the
+# build's Docker image); oracle.py holds the three tools to those files too, and where GNU's binutils for the i386 are
+# installed (the image; not the Mac) to GNU's ld, ar and nm themselves, both ways. The sanitizer and fuzzing runs are
+# the Mac's (test_ld.c's header).
+TCLD_HOST_FLAGS = $(HOSTFLAGS) -std=c99 -pedantic -Wextra -D_POSIX_C_SOURCE=200809L -DTC_HOST -Iuser/bin
+TCLD_HOST_LIB   = $(addprefix user/cc/ld/,link.c output.c elfread.c archive.c) user/cc/tcbuf.c
+TCLD_HOST_HDRS  = $(wildcard user/cc/ld/*.h) user/cc/tc.h
+$(BUILD)/host/tc/ld: user/cc/ld/ldmain.c user/cc/ld/ldio.c $(TCLD_HOST_LIB) user/cc/tcfile.c $(TCLD_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCLD_HOST_FLAGS) $(filter %.c,$^) -o $@
+$(BUILD)/host/tc/ar: user/cc/ld/armain.c user/cc/ld/ldio.c user/cc/ld/archive.c user/cc/ld/elfread.c user/cc/tcbuf.c \
+                     user/cc/tcfile.c $(TCLD_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCLD_HOST_FLAGS) $(filter %.c,$^) -o $@
+$(BUILD)/host/tc/nm: user/cc/ld/nmmain.c user/cc/ld/nmlist.c user/cc/ld/ldio.c user/cc/ld/archive.c user/cc/ld/elfread.c \
+                     user/cc/tcbuf.c user/cc/tcfile.c $(TCLD_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCLD_HOST_FLAGS) $(filter %.c,$^) -o $@
+$(BUILD)/host/test_ld: tests/host/test_ld.c $(TCLD_HOST_LIB) user/cc/ld/nmlist.c user/cc/tcfile.c $(TCLD_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCLD_HOST_FLAGS) -Iuser/cc/ld $(filter %.c,$^) -o $@
+unittest: unittest-tc-ld
+.PHONY: unittest-tc-ld
+unittest-tc-ld: $(BUILD)/host/test_ld $(BUILD)/host/tc/ld $(BUILD)/host/tc/ar $(BUILD)/host/tc/nm
+	$(BUILD)/host/test_ld
+	$(PYTHON) tests/host/ld/oracle.py --tools $(BUILD)/host/tc
+# TC_LD=1: every user program is linked by $(BUILD)/host/tc/ld instead of GNU's ld (tests/host/ld/tcld.py stands in
+# for $(LD) and takes "-T user/user.ld" out: that layout is built into the linker), so that the smoke test runs from
+# an initrd SurfOS's own linker made. TC_LD=check: and each program is held against GNU's link of the same objects,
+# byte for byte (tcld.py --check). Without TC_LD nothing here changes the build. The programs are linked again
+# whenever the linker changes hands: a stamp in $(BUILD)/user/bin says who linked them last.
+TCLD_STAMP = $(BUILD)/user/bin/.linked-by-tc-ld
+ifneq ($(TC_LD),)
+$(shell test -f $(TCLD_STAMP) || { rm -f $(USER_BINS); mkdir -p $(BUILD)/user/bin; : > $(TCLD_STAMP); })
+$(USER_BINS): LD = $(PYTHON) tests/host/ld/tcld.py $(if $(filter check,$(TC_LD)),--check) $(BUILD)/host/tc/ld --
+$(USER_BINS): | $(BUILD)/host/tc/ld
+else
+$(shell test -f $(TCLD_STAMP) && rm -f $(USER_BINS) $(TCLD_STAMP))
+endif
+
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
           $(BUILD)/host/test_cp437 $(BUILD)/host/test_pager $(BUILD)/host/test_telnet $(BUILD)/host/test_telnetd \
