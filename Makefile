@@ -1585,6 +1585,63 @@ unittest-tc-rt: unittest-tc-rt-sysroot
 unittest-tc-rt-sysroot:
 	HOSTCC="$(HOSTCC)" $(PYTHON) tests/cc/test_sysroot.py
 
+# 11/22/26 (the C toolchain, track rt): the corpus of tests/cc/ through its harness, tests/cc/run.py. It runs where
+# i386 Linux programs do (the build's Docker container): libsurf on the Linux shim of tests/cc/linuxrt/ (libsurf.a
+# with the shim's syscalls.o in the place of its own, which must define every name the real one does), the shim's own
+# check (with setjmp's registers, and libcc.a linked without libgcc), then every test three times: by GCC against
+# glibc, whose output must be what the corpus keeps, and through the harness with GNU's tools standing in for the
+# toolchain's (tests/cc/gnu/), at -O0 and at -O2. On the Mac it says that it is skipped. make test-tc-rt-surfos runs
+# the corpus on SurfOS in QEMU instead, against the headers and libraries as the initrd has them (a boot; not part of
+# unittest or test-all).
+TC_I386      := $(if $(HOST32),$(shell uname -sm | grep -Eq '^Linux (x86_64|i[3-6]86)$$' && echo yes))
+TC_LINUXRT    = $(BUILD)/host/tc/linuxrt
+TC_LINUXRT_LIBS = $(TC_LINUXRT)/crt0.o $(TC_LINUXRT)/libsurf.a $(TC_LINUXRT)/libcc.a
+$(TC_LINUXRT)/%.o: tests/cc/linuxrt/%.S
+	@mkdir -p $(dir $@)
+	@echo "UAS  $<"
+	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
+$(TC_LINUXRT)/%.o: tests/cc/linuxrt/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(TC_LINUXRT)/libsurf.a: $(USER_LIB) $(TC_LINUXRT)/syscalls.o
+	@echo "AR   $@"
+	$(Q)$(NM) -g --defined-only $(BUILD)/user/lib/user/libsurf/syscalls.o | sed 's/.* //' | sort > $(TC_LINUXRT)/names.surfos
+	$(Q)$(NM) -g --defined-only $(TC_LINUXRT)/syscalls.o | sed 's/.* //' | sort > $(TC_LINUXRT)/names.linux
+	$(Q)missing="$$(comm -23 $(TC_LINUXRT)/names.surfos $(TC_LINUXRT)/names.linux | tr '\n' ' ')"; test -z "$$missing" \
+		|| { echo "tests/cc/linuxrt/syscalls.c does not define what user/libsurf/syscalls.c does: $$missing"; exit 1; }
+	$(Q)cp $(USER_LIB) $@.new && $(AR) d $@.new syscalls.o && $(AR) rs $@.new $(TC_LINUXRT)/syscalls.o && mv $@.new $@
+$(TC_LINUXRT)/libcc.a: $(USER_LIBCC)
+	@mkdir -p $(dir $@)
+	$(Q)cp $< $@
+$(TC_LINUXRT)/selftest: $(TC_LINUXRT)/selftest.o $(TC_LINUXRT)/regs.o $(TC_LINUXRT_LIBS) user/user.ld
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(TC_LINUXRT)/crt0.o $(TC_LINUXRT)/selftest.o \
+		$(TC_LINUXRT)/regs.o $(TC_LINUXRT)/libsurf.a $(TC_LINUXRT)/libcc.a
+-include $(wildcard $(TC_LINUXRT)/*.d)
+unittest-tc-rt: unittest-tc-rt-corpus
+.PHONY: unittest-tc-rt-corpus test-tc-rt-surfos tc-rt-expected
+ifeq ($(TC_I386),yes)
+unittest-tc-rt-corpus: $(TC_LINUXRT)/selftest $(TC_LINUXRT_LIBS)
+	@mkdir -p $(TC_LINUXRT)/run
+	cd $(TC_LINUXRT)/run && { LINUXRT_WORD=seen ../selftest one "two words" < /dev/null > ../selftest.out; echo "[status $$?]" >> ../selftest.out; }
+	@cat $(TC_LINUXRT)/selftest.out
+	@grep -q '^LINUXRT PASS$$' $(TC_LINUXRT)/selftest.out && grep -q '^\[status 0\]$$' $(TC_LINUXRT)/selftest.out
+	$(PYTHON) tests/cc/run.py --oracle check --build $(BUILD)
+	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode linux --build $(BUILD)
+	TC_GNU_O=2 $(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode linux --build $(BUILD)
+else
+unittest-tc-rt-corpus:
+	@echo "unittest-tc-rt: the Linux shim and the corpus of tests/cc are skipped: this host cannot build and run i386 Linux programs (in Docker: devenv/build.sh unittest)"
+endif
+# after a new test: its expected output from GCC and glibc, written into tests/cc/corpus/ (in Docker, whose export
+# has it: copy build/docker/tests/cc/corpus/NAME.expected into the tree)
+tc-rt-expected:
+	$(PYTHON) tests/cc/run.py --oracle write --build $(BUILD)
+test-tc-rt-surfos: $(KERNEL) images
+	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode surfos --build $(BUILD) --qemu $(QEMU) --initrd $(INITRD) --disk $(DISKIMG) \
+		--lib $(IMAGES)/initrd/lib --include $(IMAGES)/initrd/include
+
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
           $(BUILD)/host/test_cp437 $(BUILD)/host/test_pager $(BUILD)/host/test_telnet $(BUILD)/host/test_telnetd \

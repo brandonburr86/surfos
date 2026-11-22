@@ -1,0 +1,15 @@
+tests/cc/gnu/: GNU's tools under the names of SurfOS's toolchain (11/22/26, the C toolchain, track rt)
+
+Four small scripts, cpp, cc1, as and ld, each GNU's tool for the same step, taking the arguments
+tests/cc/run.py gives the toolchain's own:
+
+    tests/cc/run.py --tools tests/cc/gnu --mode linux
+
+They are how the harness, the corpus, the Linux shim and libcc.a were proved before any stage of the
+toolchain existed (make unittest runs them so, in Docker), and they stay as the reference: a test that
+fails with the toolchain's stage and passes with the stand-in for it is that stage's.
+
+One stage at a time can be the toolchain's: make a folder with links to three of these and to the stage
+under test, and give it to --tools.
+
+They need GCC and binutils for the i386 (the build's Docker image), so they do not run on the Mac.

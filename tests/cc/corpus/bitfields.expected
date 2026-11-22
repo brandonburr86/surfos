@@ -1,0 +1,24 @@
+small        size  4: af 02 00 00
+cross        size  8: de bc 0a 00 45 23 f1 3f
+signs        size  4: dd 06 1e 0b
+chars        size  2: ad 64
+shorts       size  6: 55 01 aa 00 7f 00
+mixed        size  8: 11 1f 22 22 33 01 00 00
+zero         size  8: 07 00 00 00 05 00 00 00
+unnamed      size  4: 07 a5 00 00
+full         size 12: ef be ad de fe ff ff ff 01 00 00 00
+with_bool    size  4: ab 00 00 00
+after        size  4: 05 33 06 00
+init         size  4: 6d 02 00 00
+auto_init    size  4: cd c7 10 98
+signs: -3 13 -2 -40000
+wrap: -8 0 -3
+wrap: 15 0 3
+counted: 1
+promoted: 1 1 1 4
+promoted: 0
+assigned: 2 0 2 0
+in place: 1 3 6 6
+bool: 1
+pointer: 12 1
+[status 0]

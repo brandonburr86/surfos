@@ -1,0 +1,23 @@
+p: 1 2
+q: 10 2
+r: 2 10
+swap(swap): 7 8
+field of a result: 6 2
+chain: 2 10
+one: x 1
+three: ABC 3
+floats: 1.5 3
+mixed: 3 300 300000 30000000000 1.5
+mixed as an argument: 30000303304.5
+mixed made in place: -20000200200.0
+big: 4 efghijklmn 6.25 11203 11240
+big after the call: 4 e 99
+big copies: 1 1
+nest: 2 3 C 3 2 20 40
+nest: 2 3
+array: 2 4 1 4
+pointer: 1 1 1 1
+union: 41424344 D 12
+union: 63
+conditional: 100 200
+[status 0]

@@ -1,0 +1,28 @@
+5 2 0
+5 0 20 0 0 0 0 70 71 0 0 
+word 5 4 abcd 8 ab 0 braced 7
+zero one two
+0 0 3 4 8 9
+first (1,2) 7 8 9 1.5 braces everywhere
+second (3,4) 10 11 12 2.5 braces left out
+third (0,6) 0 5 0 0 designators
+fourth (0,0) 0 0 0 0 (none)
+77 2.5 seven
+1 2 3 4 | 5 0 0 0 | 9 10 0 0 | 3 0
+4 5 string o 4
+42 63 1
+123456789abcdef 18446744073709551615 0.5 -0.25 1000 3 0.1 -32768
+97 10 92 39 127 65 255 0 
+64 11 22 0
+1 b 3 4
+100 101 102
+3 3 2 3 3 auto 0 0
+1 -1 -1 0 2 5
+1 0 1 0 0.5 no note 1
+1 0 0 1 300 3 5
+6 3 4 6 5 auto 0 0
+2 -2 -2 0 4 5
+2 0 2 0 1 no note 2
+2 0 0 2 600 4 5
+6 2 one two 8 4 5
+[status 0]

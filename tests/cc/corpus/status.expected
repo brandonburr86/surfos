@@ -1,0 +1,4 @@
+main runs
+leaving with 3: this line has no newline of its own, second registered, run before it
+first registered, last run
+[status 3]

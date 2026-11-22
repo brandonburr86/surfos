@@ -1,0 +1,12 @@
+setjmp says 0, count 0
+setjmp says 7, count 1
+setjmp says 1, count 2
+after: 1 2 12345
+from 40 calls down: -3
+two notes: 22 11
+1000 round trips
+1+2+3 = 6
+10+x: 'x' is no number
+4+: it ends too soon
+7*7: '*' is no number
+[status 0]

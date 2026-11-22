@@ -1,0 +1,5 @@
+#!/bin/sh
+# GNU's preprocessor under the name and the arguments of SurfOS's cpp (tests/cc/gnu/README): the stand-in that
+# proves the harness before the toolchain's own stages exist, and the reference to hold them against after.
+#     cpp [-I dir]... [-D name[=value]]... -o out.i in.c
+exec gcc -m32 -E -nostdinc "$@"
