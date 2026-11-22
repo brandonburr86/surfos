@@ -1,0 +1,1364 @@
+/*
+SurfOS C toolchain: cc1's declarations
+----------------------
+File: decl.c    Date: 11/22/26
+----------------------
+Declaration specifiers, declarators, struct, union and enum definitions, initialisers, and the
+external declarations of a file: objects, which go to data.c, and function definitions, whose
+bodies stmt.c reads and gen.c writes.
+
+A declarator in parentheses, as in int (*f)(void), is read before what follows the parentheses is
+known: it is built around an empty type that is filled in afterwards. Nothing looks into a type
+before its declarator is complete; what a whole type may not be is checked then (check_type()).
+
+An initialiser becomes a list of pieces, each an expression for one scalar (or one string, or one
+whole structure) at an offset into the object. The reading follows C99 6.7.8: a stack of the
+aggregates being filled says what the next expression without braces is for, and a designator
+moves it. data.c writes the list as bytes for an object with static storage; gen.c stores each
+piece for one in the frame.
+*/
+
+#include "cc1.h"
+
+struct declspec {
+    struct type *ty;
+    int sc;                     /* 0, or K_TYPEDEF K_EXTERN K_STATIC K_AUTO K_REGISTER */
+    int is_inline;
+    int packed, aligned;        /* from __attribute__ */
+};
+
+static struct type *declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds);
+static void declspecs_or_int(struct cc *c, struct declspec *ds);
+static struct type *check_type(struct cc *c, struct type *t);
+
+/* --- attributes --------------------------------------------------------------------------- */
+
+static int attr_is(struct ident *id, const char *name) {
+    const char *s = id->name;
+    int len = id->len, n = (int)strlen(name);
+
+    if(len > 4 && s[0] == '_' && s[1] == '_' && s[len - 1] == '_' && s[len - 2] == '_') {
+        s += 2;
+        len -= 4;
+    }
+    return len == n && !memcmp(s, name, (size_t)n);
+}
+
+/* __attribute__((...)), as often as it is repeated. packed and aligned are obeyed; the three that say
+   nothing about the code's meaning are accepted; any other is an error. */
+static void attributes(struct cc *c, struct declspec *ds) {
+    while(c->tok.kind == K_ATTRIBUTE) {
+        c1_next(c);
+        c1_expect(c, '(');
+        c1_expect(c, '(');
+        while(c->tok.kind != ')' && c->tok.kind != T_EOF) {
+            struct ident *id = c->tok.id;
+            int depth = 0;
+            i64 v = 16;
+
+            if(!id) {
+                c1_error(c, "an attribute's name is needed");
+                break;
+            }
+            c1_next(c);
+            if(attr_is(id, "packed")) ds->packed = 1;
+            else if(attr_is(id, "aligned")) {
+                if(c1_accept(c, '(')) {
+                    c1_const_int(c, &v);
+                    c1_expect(c, ')');
+                }
+                if(v < 1 || v > 4096 || (v & (v - 1))) c1_error(c, "an alignment must be a power of two up to 4096");
+                else if(v > ds->aligned) ds->aligned = (int)v;
+            }
+            else if(!attr_is(id, "noreturn") && !attr_is(id, "format") && !attr_is(id, "unused"))
+                c1_error(c, "the attribute '%s' is not supported", id->name);
+            if(c->tok.kind == '(') {            /* arguments nobody reads: format's */
+                do {
+                    if(c->tok.kind == '(') depth++;
+                    else if(c->tok.kind == ')') depth--;
+                    c1_next(c);
+                } while(depth > 0 && c->tok.kind != T_EOF);
+            }
+            if(!c1_accept(c, ',')) break;
+        }
+        c1_expect(c, ')');
+        c1_expect(c, ')');
+    }
+}
+
+/* --- struct, union, enum ------------------------------------------------------------------ */
+
+static struct tag *new_tag(struct cc *c, struct ident *id, int kind) {
+    struct tag *t = c1_alloc(c, sizeof(*t));
+
+    t->id = id;
+    t->kind = kind;
+    t->level = c->level;
+    t->line = c->tok.line;
+    t->ty = c1_alloc(c, sizeof(*t->ty));
+    t->ty->kind = kind;
+    t->ty->len = -1;
+    t->ty->tag = t;
+    if(id) {
+        t->outer = id->tag;
+        id->tag = t;
+        t->scope_next = c->scopes[c->level].tags;
+        c->scopes[c->level].tags = t;
+    }
+    return t;
+}
+
+static const char *kind_name(int kind) {
+    return kind == TY_STRUCT ? "struct" : kind == TY_UNION ? "union" : "enum";
+}
+
+/* The tag a specifier names: the one being defined here, or one already known, or a new incomplete one. */
+static struct tag *find_tag(struct cc *c, struct ident *id, int kind, int defining) {
+    struct tag *t = id ? id->tag : NULL;
+
+    if(defining || c->tok.kind == ';') {        /* "struct s;" alone also means this scope's */
+        if(t && t->level != c->level) t = NULL;
+    }
+    if(t && t->kind != kind) {
+        c1_error(c, "'%s' was declared as a %s", id->name, kind_name(t->kind));
+        t = NULL;
+        id = NULL;
+    }
+    if(t && defining && (t->complete || t->defining)) {
+        c1_error(c, "'%s %s' is defined twice", kind_name(kind), id->name);
+        t = NULL;
+        id = NULL;
+    }
+    return t ? t : new_tag(c, id, kind);
+}
+
+static void struct_members(struct cc *c, struct tag *tag) {
+    struct member **tail = &tag->members, *m;
+    struct declspec ds;
+    int serial = ++c->struct_serial, flexible = 0;
+
+    while(c->tok.kind != '}' && c->tok.kind != T_EOF) {
+        const char *before = c->p;
+
+        if(c->tok.kind == K_STATIC_ASSERT) {
+            c1_error(c, "_Static_assert inside a structure is not supported");
+            c->stop = 1;
+            break;
+        }
+        declspecs_or_int(c, &ds);
+        if(ds.sc) c1_error(c, "a member has no storage class");
+        if(ds.packed || ds.aligned) c1_error(c, "an attribute on one member is not supported");
+        if(c->tok.kind == ';') {                /* no declarator: an anonymous struct or union, or nothing */
+            if(c1_is_agg(ds.ty) && !ds.ty->tag->id) {
+                m = c1_alloc(c, sizeof(*m));
+                m->ty = ds.ty;
+                m->bits = -1;
+                *tail = m;
+                tail = &m->next;
+            }
+            else c1_error(c, "a member declaration that declares nothing");
+        }
+        else for(;;) {
+            struct ident *name = NULL;
+            struct type *ty = ds.ty;
+            struct declspec ma;
+            i64 width = -1;
+
+            ma.packed = ma.aligned = 0;
+            if(c->tok.kind != ':') ty = declarator(c, ds.ty, &name, &ma);
+            if(c1_accept(c, ':')) {
+                if(!c1_const_int(c, &width)) width = 1;
+                if(!c1_is_int(ty) || c1_is_64(ty)) {
+                    c1_error(c, c1_is_64(ty) ? "a bit-field of a 64-bit type is not supported"
+                                             : "a bit-field must have an integer type");
+                    ty = c->basic[TY_INT];
+                }
+                if(width < 0 || width > c1_size(ty) * 8 || (ty->kind == TY_BOOL && width > 1)) {
+                    c1_error(c, "a bit-field wider than its type");
+                    width = 1;
+                }
+                if(width == 0 && name) {
+                    c1_error(c, "a bit-field of width 0 must have no name");
+                    width = 1;
+                }
+            }
+            else if(!name) c1_error(c, "a member needs a name");
+            attributes(c, &ma);
+            if(flexible) c1_error(c, "a member after an array of unknown size");
+            if(ty->kind == TY_FUNC) {
+                c1_error(c, "a member cannot be a function");
+                ty = c->basic[TY_INT];
+            }
+            else if(width < 0 && c1_size(ty) < 0) {
+                if(ty->kind == TY_ARRAY && c1_size(ty->base) >= 0 && tag->kind == TY_STRUCT) flexible = 1;
+                else {
+                    c1_error(c, "a member of an incomplete type");
+                    ty = c->basic[TY_INT];
+                }
+            }
+            if(name) {
+                if(name->mark == serial) c1_error(c, "the member '%s' is declared twice", name->name);
+                name->mark = serial;
+            }
+            if(name || width >= 0) {
+                m = c1_alloc(c, sizeof(*m));
+                m->id = name;
+                m->ty = ty;
+                m->bits = (int)width;
+                *tail = m;
+                tail = &m->next;
+                if(ma.aligned || ma.packed) c1_error(c, "an attribute on one member is not supported");
+            }
+            if(!c1_accept(c, ',')) break;
+        }
+        c1_expect(c, ';');
+        if(c->p == before && !c->has_ahead) c1_next(c);         /* an error that consumed nothing */
+    }
+}
+
+static struct type *struct_spec(struct cc *c, int kind) {
+    struct ident *id = NULL;
+    struct declspec at;
+    struct tag *tag;
+
+    at.packed = at.aligned = 0;
+    c1_next(c);
+    attributes(c, &at);
+    if(c->tok.kind == T_IDENT) {
+        id = c->tok.id;
+        c1_next(c);
+    }
+    if(c->tok.kind != '{') {
+        if(!id) {
+            c1_error(c, "a %s needs a name or a definition", kind_name(kind));
+            return c->basic[TY_INT];
+        }
+        return find_tag(c, id, kind, 0)->ty;
+    }
+    tag = find_tag(c, id, kind, 1);
+    c1_next(c);
+    if(!c1_deeper(c)) return tag->ty;
+    tag->defining = 1;
+    struct_members(c, tag);
+    c->nest--;
+    c1_expect(c, '}');
+    attributes(c, &at);
+    tag->defining = 0;
+    if(!tag->members) c1_error(c, "a %s with no members", kind_name(kind));
+    c1_layout(c, tag, at.packed, at.aligned);
+    return tag->ty;
+}
+
+static struct type *enum_spec(struct cc *c) {
+    struct ident *id = NULL;
+    struct tag *tag;
+    struct sym *s;
+    i64 next = 0, v;
+    int negative = 0;
+
+    c1_next(c);
+    if(c->tok.kind == T_IDENT) {
+        id = c->tok.id;
+        c1_next(c);
+    }
+    if(c->tok.kind != '{') {
+        if(!id) {
+            c1_error(c, "an enum needs a name or a definition");
+            return c->basic[TY_INT];
+        }
+        return find_tag(c, id, TY_ENUM, 0)->ty;
+    }
+    tag = find_tag(c, id, TY_ENUM, 1);
+    c1_next(c);
+    while(c->tok.kind != '}' && c->tok.kind != T_EOF) {
+        struct ident *name = c->tok.id;
+
+        if(c->tok.kind != T_IDENT) {
+            c1_error(c, "an enumerator's name is needed");
+            break;
+        }
+        c1_next(c);
+        v = next;
+        if(c1_accept(c, '=')) c1_const_int(c, &v);
+        if(v < -((i64)1 << 31) || v > 0xffffffffu) {
+            c1_error(c, "the value of '%s' does not fit an int", name->name);
+            v = 0;
+        }
+        if(v < 0) negative = 1;
+        if(name->sym && name->sym->level == c->level) c1_error(c, "'%s' is declared twice", name->name);
+        s = c1_declare(c, name, SK_ENUM, c->basic[v > 0x7fffffff ? TY_UINT : TY_INT]);
+        s->val = v;
+        next = v + 1;
+        if(!c1_accept(c, ',')) break;
+    }
+    c1_expect(c, '}');
+    tag->is_unsigned = !negative;
+    tag->size = tag->align = 4;
+    tag->complete = 1;
+    return tag->ty;
+}
+
+/* --- specifiers --------------------------------------------------------------------------- */
+
+static int is_typedef_name(struct tok *t) {
+    return t->kind == T_IDENT && t->id->sym && t->id->sym->kind == SK_TYPEDEF;
+}
+
+int c1_starts_type(struct cc *c, struct tok *t) {
+    (void)c;
+    switch(t->kind) {
+    case K_VOID: case K_CHAR: case K_SHORT: case K_INT: case K_LONG: case K_FLOAT: case K_DOUBLE: case K_SIGNED:
+    case K_UNSIGNED: case K_BOOL: case K_COMPLEX: case K_STRUCT: case K_UNION: case K_ENUM: case K_CONST:
+    case K_VOLATILE: case K_RESTRICT: case K_TYPEDEF: case K_EXTERN: case K_STATIC: case K_AUTO: case K_REGISTER:
+    case K_INLINE: case K_VA_LIST: case K_ATTRIBUTE:
+        return 1;
+    default:
+        return is_typedef_name(t);
+    }
+}
+
+/* Reads declaration specifiers; 0 when there were none at all. */
+static int declspecs(struct cc *c, struct declspec *ds) {
+    int n_void = 0, n_char = 0, n_short = 0, n_int = 0, n_long = 0, n_float = 0, n_double = 0, n_signed = 0,
+        n_unsigned = 0, n_bool = 0, quals = 0, any = 0, words = 0, bad = 0, kind;
+    struct type *ty = NULL;
+
+    ds->ty = NULL;
+    ds->sc = ds->is_inline = ds->packed = ds->aligned = 0;
+    for(;;) {
+        switch(c->tok.kind) {
+        case K_TYPEDEF: case K_EXTERN: case K_STATIC: case K_AUTO: case K_REGISTER:
+            if(ds->sc) c1_error(c, "more than one storage class");
+            ds->sc = c->tok.kind;
+            break;
+        case K_INLINE: ds->is_inline = 1; break;
+        case K_CONST: quals |= Q_CONST; break;
+        case K_VOLATILE: quals |= Q_VOLATILE; break;
+        case K_RESTRICT: quals |= Q_RESTRICT; break;
+        case K_VOID: n_void++; words++; break;
+        case K_CHAR: n_char++; words++; break;
+        case K_SHORT: n_short++; words++; break;
+        case K_INT: n_int++; words++; break;
+        case K_LONG: n_long++; words++; break;
+        case K_FLOAT: n_float++; words++; break;
+        case K_DOUBLE: n_double++; words++; break;
+        case K_SIGNED: n_signed++; words++; break;
+        case K_UNSIGNED: n_unsigned++; words++; break;
+        case K_BOOL: n_bool++; words++; break;
+        case K_COMPLEX:
+            c1_error(c, "_Complex is not supported");
+            break;
+        case K_VA_LIST:
+            if(ty || words) bad = 1;
+            ty = c->ty_charptr;
+            break;
+        case K_STRUCT: case K_UNION:
+            if(ty || words) bad = 1;
+            ty = struct_spec(c, c->tok.kind == K_STRUCT ? TY_STRUCT : TY_UNION);
+            any = 1;
+            continue;
+        case K_ENUM:
+            if(ty || words) bad = 1;
+            ty = enum_spec(c);
+            any = 1;
+            continue;
+        case K_ATTRIBUTE:
+            attributes(c, ds);
+            any = 1;
+            continue;
+        case T_IDENT:
+            if(ty || words || !is_typedef_name(&c->tok)) goto done;
+            ty = c->tok.id->sym->ty;
+            break;
+        default:
+            goto done;
+        }
+        any = 1;
+        c1_next(c);
+    }
+done:
+    if(!any) return 0;
+    if(ty) {
+        if(words) bad = 1;
+    }
+    else if(!words) ty = NULL;                  /* only a storage class or a qualifier: the caller decides */
+    else {
+        if(n_void > 1 || n_char > 1 || n_short > 1 || n_int > 1 || n_long > 2 || n_float > 1 || n_double > 1
+           || n_signed > 1 || n_unsigned > 1 || n_bool > 1 || (n_signed && n_unsigned)) bad = 1;
+        if(n_void) { kind = TY_VOID; if(words != 1) bad = 1; }
+        else if(n_bool) { kind = TY_BOOL; if(words != 1) bad = 1; }
+        else if(n_float) { kind = TY_FLOAT; if(words != 1) bad = 1; }
+        else if(n_double) {
+            kind = n_long ? TY_LDOUBLE : TY_DOUBLE;
+            if(words != 1 + n_long || n_long > 1) bad = 1;
+        }
+        else if(n_char) {
+            kind = n_signed ? TY_SCHAR : n_unsigned ? TY_UCHAR : TY_CHAR;
+            if(n_short || n_int || n_long) bad = 1;
+        }
+        else if(n_short) {
+            kind = n_unsigned ? TY_USHORT : TY_SHORT;
+            if(n_long) bad = 1;
+        }
+        else if(n_long == 2) kind = n_unsigned ? TY_ULLONG : TY_LLONG;
+        else if(n_long == 1) kind = n_unsigned ? TY_ULONG : TY_LONG;
+        else kind = n_unsigned ? TY_UINT : TY_INT;
+        ty = c->basic[kind];
+    }
+    if(bad) {
+        c1_error(c, "these type words do not make a type together");
+        if(!ty) ty = c->basic[TY_INT];
+    }
+    ds->ty = ty ? c1_qual(c, ty, quals) : NULL;
+    if(!ty && quals) {
+        c1_warn(c, "no type given: taken as int");
+        ds->ty = c1_qual(c, c->basic[TY_INT], quals);
+    }
+    return 1;
+}
+
+/* For a member, a parameter, a type name: there must be a type. */
+static void declspecs_or_int(struct cc *c, struct declspec *ds) {
+    if(!declspecs(c, ds) || !ds->ty) {
+        if(!ds->ty) {
+            if(c->tok.kind == T_IDENT) c1_error(c, "'%s' is not a type", c->tok.id->name);
+            else c1_error(c, "a type is needed here");
+        }
+        ds->ty = c->basic[TY_INT];
+    }
+}
+
+/* --- declarators -------------------------------------------------------------------------- */
+
+static struct type *params(struct cc *c, struct type *ret) {
+    struct param tmp[MAX_PARAMS];
+    struct type *ft = c1_func(c, ret);
+    struct declspec ds;
+    int n = 0, i, depth = ret->depth;
+
+    if(c->tok.kind == ')') ft->oldstyle = 1;
+    else if(c->tok.kind == K_VOID && c1_peek(c)->kind == ')') c1_next(c);
+    else if(c->tok.kind == T_IDENT && !is_typedef_name(&c->tok)) {
+        /* the old style: names here, their types before the body */
+        ft->oldstyle = 1;
+        for(;;) {
+            if(c->tok.kind != T_IDENT) {
+                c1_error(c, "a parameter's name is needed");
+                break;
+            }
+            if(n < MAX_PARAMS) {
+                tmp[n].id = c->tok.id;
+                tmp[n].ty = NULL;
+                n++;
+            }
+            else c1_error(c, "more than %d parameters", MAX_PARAMS);
+            c1_next(c);
+            if(!c1_accept(c, ',')) break;
+        }
+    }
+    else {
+        c1_scope_enter(c);                      /* a tag first named among the parameters ends with them */
+        for(;;) {
+            struct ident *name = NULL;
+            struct type *ty;
+
+            if(c1_accept(c, T_ELLIPSIS)) {
+                if(!n) c1_error(c, "'...' needs a named parameter before it");
+                ft->variadic = 1;
+                break;
+            }
+            declspecs_or_int(c, &ds);
+            if(ds.sc && ds.sc != K_REGISTER) c1_error(c, "a parameter has no storage class but register");
+            ty = check_type(c, declarator(c, ds.ty, &name, &ds));
+            if(ty->kind == TY_ARRAY) ty = c1_ptr(c, ty->base);
+            else if(ty->kind == TY_FUNC) ty = c1_ptr(c, ty);
+            else if(ty->kind == TY_VOID) {
+                c1_error(c, "a parameter of type void");
+                ty = c->basic[TY_INT];
+            }
+            if(n < MAX_PARAMS) {
+                tmp[n].id = name;
+                tmp[n].ty = ty;
+                n++;
+            }
+            else c1_error(c, "more than %d parameters", MAX_PARAMS);
+            if(!c1_accept(c, ',')) break;
+        }
+        c1_scope_leave(c);
+    }
+    c1_expect(c, ')');
+    if(n) {
+        ft->params = c1_alloc(c, (size_t)n * sizeof(struct param));
+        memcpy(ft->params, tmp, (size_t)n * sizeof(struct param));
+        ft->nparams = n;
+        for(i = 0; i < n; i++)
+            if(tmp[i].ty && tmp[i].ty->depth > depth) depth = tmp[i].ty->depth;
+    }
+    ft->depth = depth + 1;
+    return ft;
+}
+
+/* What follows a declarator's name: [n] and (parameters), the first of them outermost. */
+static struct type *suffixes(struct cc *c, struct type *base) {
+    struct type *t;
+    i64 n = -1;
+
+    if(c->tok.kind == '[') {
+        c1_next(c);
+        while(c->tok.kind == K_STATIC || c->tok.kind == K_CONST || c->tok.kind == K_VOLATILE || c->tok.kind == K_RESTRICT)
+            c1_next(c);                         /* of a parameter, which becomes a pointer anyway */
+        if(c->tok.kind == '*' && c1_peek(c)->kind == ']') {
+            c1_error(c, "variable length arrays are not supported");
+            c1_next(c);
+        }
+        else if(c->tok.kind != ']') {
+            if(!c1_const_int_or(c, &n, "an array's size must be a constant: variable length arrays are not supported")) n = 1;
+            if(n < 0 || n > MAX_OBJECT) {
+                c1_error(c, n < 0 ? "an array of negative size" : "an array too large");
+                n = 1;
+            }
+        }
+        c1_expect(c, ']');
+    }
+    else if(c->tok.kind == '(') {
+        c1_next(c);
+        if(!c1_deeper(c)) return base;
+        t = params(c, c->basic[TY_INT]);        /* its result comes from what follows */
+        t->base = suffixes(c, base);
+        if(t->base->depth >= t->depth) t->depth = t->base->depth + 1;
+        c->nest--;
+        return t;
+    }
+    else return base;
+    if(!c1_deeper(c)) return base;
+    t = suffixes(c, base);
+    c->nest--;
+    return c1_array(c, t, (int)n);
+}
+
+static struct type *declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds) {
+    struct type *t, *hole, *outer;
+    struct tok *ahead;
+    int quals;
+
+    attributes(c, ds);
+    while(c->tok.kind == '*') {
+        c1_next(c);
+        quals = 0;
+        for(;;) {
+            if(c->tok.kind == K_CONST) quals |= Q_CONST;
+            else if(c->tok.kind == K_VOLATILE) quals |= Q_VOLATILE;
+            else if(c->tok.kind == K_RESTRICT) quals |= Q_RESTRICT;
+            else if(c->tok.kind == K_ATTRIBUTE) {
+                attributes(c, ds);
+                continue;
+            }
+            else break;
+            c1_next(c);
+        }
+        base = c1_qual(c, c1_ptr(c, base), quals);
+    }
+    if(c->tok.kind == '(') {
+        ahead = c1_peek(c);
+        if(ahead->kind != ')' && !c1_starts_type(c, ahead)) {
+            /* a declarator in parentheses: read it around a type not known yet, then fill that in */
+            c1_next(c);
+            if(!c1_deeper(c)) return base;
+            hole = c1_alloc(c, sizeof(*hole));
+            hole->kind = TY_INT;
+            hole->len = -1;
+            t = declarator(c, hole, name, ds);
+            c->nest--;
+            c1_expect(c, ')');
+            outer = suffixes(c, base);
+            *hole = *outer;
+            return t;
+        }
+    }
+    if(c->tok.kind == T_IDENT) {
+        *name = c->tok.id;
+        c1_next(c);
+    }
+    t = suffixes(c, base);
+    attributes(c, ds);
+    return t;
+}
+
+/* What no type may be, looked for once the whole of it is known. Returns int when it was refused. */
+static struct type *check_type(struct cc *c, struct type *t) {
+    struct type *p, *b;
+    const char *bad = NULL;
+
+    if(t->depth > MAX_NEST) bad = "a type too complicated";
+    for(p = t; !bad && (p->kind == TY_ARRAY || p->kind == TY_FUNC || p->kind == TY_PTR); p = p->base) {
+        b = p->base;
+        if(p->kind == TY_ARRAY) {
+            if(b->kind == TY_FUNC) bad = "an array of functions";
+            else if(c1_size(b) < 0) bad = "an array of elements whose size is not known";
+            else if(p->len > 0 && (i64)p->len * c1_size(b) > MAX_OBJECT) bad = "an array too large";
+        }
+        else if(p->kind == TY_FUNC && (b->kind == TY_FUNC || b->kind == TY_ARRAY))
+            bad = "a function cannot return a function or an array";
+    }
+    if(!bad) return t;
+    c1_error(c, "%s", bad);
+    return c->basic[TY_INT];
+}
+
+struct type *c1_type_name_parse(struct cc *c) {
+    struct declspec ds;
+    struct ident *name = NULL;
+    struct type *t;
+
+    declspecs_or_int(c, &ds);
+    if(ds.sc) c1_error(c, "a storage class in a type name");
+    t = declarator(c, ds.ty, &name, &ds);
+    if(name) c1_error(c, "a name ('%s') in a type name", name->name);
+    return check_type(c, t);
+}
+
+/* --- the frame ---------------------------------------------------------------------------- */
+
+/* Room for an object below %ebp; its offset. %ebp is 8 past a multiple of 16 when the caller kept the ABI. */
+int c1_frame_alloc(struct cc *c, int size, int align) {
+    i64 f = (i64)c->frame + (size > 0 ? size : 1);
+
+    if(align < 4) align = 4;
+    if(align > 16) {
+        c1_error(c, "an alignment above 16 for an object in a function is not supported");
+        align = 16;
+    }
+    f = (f + 3) / 4 * 4;
+    while((f - 8) % align) f += 4;
+    if(f > MAX_OBJECT / 2) {
+        c1_error(c, "the function's objects are too large together");
+        return -c->frame;
+    }
+    c->frame = (int)f;
+    if(c->frame > c->frame_max) c->frame_max = c->frame;
+    return -c->frame;
+}
+
+static char *label_name(struct cc *c, const char *prefix, int n) {
+    char digits[16];
+    size_t plen = strlen(prefix);
+    int k = 0;
+    char *s;
+
+    do {
+        digits[k++] = (char)('0' + n % 10);
+        n /= 10;
+    } while(n);
+    s = c1_alloc(c, plen + (size_t)k + 1);
+    memcpy(s, prefix, plen);
+    while(k) s[plen++] = digits[--k];
+    return s;
+}
+
+/* An object without a name, for a compound literal: in the frame, or static at file scope. */
+struct sym *c1_anon_object(struct cc *c, struct type *ty) {
+    struct sym *s = c->fn ? c1_talloc(c, sizeof(*s)) : c1_alloc(c, sizeof(*s));
+
+    s->kind = SK_VAR;
+    s->ty = ty;
+    s->level = (unsigned char)c->level;
+    s->line = c->tok.line;
+    if(c->fn) s->offset = c1_frame_alloc(c, c1_size(ty), c1_align(ty));
+    else {
+        s->label = label_name(c, ".LC", c1_new_label(c));
+        s->linkage = LINK_INTERNAL;
+        s->defined = DEF_YES;
+    }
+    return s;
+}
+
+/* --- initialisers ------------------------------------------------------------------------- */
+
+#define INIT_DEPTH 48
+
+struct cursor {
+    struct type *ty;            /* the aggregate or array being filled */
+    int off;                    /* where it starts in the object */
+    int idx;                    /* an array's next element */
+    struct member *m;           /* a struct's or union's next member; NULL when done */
+};
+
+struct ilist {
+    struct init *first, **tail;
+};
+
+static void add_init(struct cc *c, struct ilist *out, int off, struct type *ty, struct member *bf, struct node *e) {
+    struct init *i;
+
+    if(e->op == N_ERR) return;
+    i = c1_talloc(c, sizeof(*i));
+    i->off = off;
+    i->ty = ty;
+    i->bf = bf;
+    i->e = e;
+    *out->tail = i;
+    out->tail = &i->next;
+}
+
+static int is_char_array(struct type *t) {
+    return t->kind == TY_ARRAY && (t->base->kind == TY_CHAR || t->base->kind == TY_SCHAR || t->base->kind == TY_UCHAR);
+}
+
+static struct member *skip_unnamed(struct member *m) {
+    while(m && !m->id && m->bits >= 0) m = m->next;     /* unnamed bit-fields are padding */
+    return m;
+}
+
+static void cursor_set(struct cursor *cu, struct type *ty, int off) {
+    cu->ty = ty;
+    cu->off = off;
+    cu->idx = 0;
+    cu->m = c1_is_agg(ty) && ty->tag->complete ? skip_unnamed(ty->tag->members) : NULL;
+}
+
+static int cursor_done(struct cursor *cu, int top) {
+    if(cu->ty->kind == TY_ARRAY) return cu->ty->len >= 0 ? cu->idx >= cu->ty->len : !top;
+    return !cu->m;
+}
+
+static void cursor_advance(struct cursor *cu) {
+    if(cu->ty->kind == TY_ARRAY) cu->idx++;
+    else if(cu->ty->kind == TY_UNION) cu->m = NULL;     /* one member is the whole union */
+    else if(cu->m) cu->m = skip_unnamed(cu->m->next);
+}
+
+/* the element the cursor is at */
+static void cursor_elem(struct cursor *cu, struct type **ty, int *off, struct member **bf) {
+    *bf = NULL;
+    if(cu->ty->kind == TY_ARRAY) {
+        i64 at = (i64)cu->off + (i64)cu->idx * c1_size(cu->ty->base);
+
+        *ty = cu->ty->base;
+        *off = at > MAX_OBJECT ? MAX_OBJECT : (int)at;         /* the array is refused when its size is known */
+    }
+    else {
+        *ty = cu->m->ty;
+        *off = cu->off + cu->m->offset;
+        if(cu->m->bits >= 0) *bf = cu->m;
+    }
+}
+
+static void string_init(struct cc *c, struct ilist *out, struct type **ty, int off, struct node *e) {
+    struct type *t = *ty;
+
+    if(t->len < 0) *ty = t = c1_array(c, t->base, e->s->len);
+    else if(e->s->len - 1 > t->len) c1_error(c, "a string longer than the array it initialises");
+    add_init(c, out, off, t, NULL, e);
+}
+
+static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out, int *count);
+
+/* An initialiser in braces for one element: a list for an aggregate, one expression for a scalar. */
+static void braced_elem(struct cc *c, struct type *ty, int off, struct member *bf, struct ilist *out) {
+    struct node *e;
+
+    c1_next(c);
+    if(!c1_deeper(c)) return;
+    if(c1_is_agg(ty) || ty->kind == TY_ARRAY) init_list(c, ty, off, out, NULL);
+    else if(c->tok.kind == '}') c1_error(c, "an empty initialiser for a scalar");
+    else {
+        if(c->tok.kind == '{') {
+            c1_error(c, "too many braces around a scalar's initialiser");
+            c->stop = 1;
+        }
+        e = c1_assign_expr(c);
+        add_init(c, out, off, ty, bf, c1_convert_assign(c, c1_unqual(c, ty), e, "initialisation"));
+        c1_accept(c, ',');
+    }
+    c->nest--;
+    c1_expect(c, '}');
+}
+
+/* The list inside braces for the aggregate or array ty; the closing brace is left. *count, for an array of
+   unknown size, gets its number of elements. */
+static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out, int *count) {
+    struct cursor st[INIT_DEPTH];
+    struct type *ety;
+    struct member *bf, *m;
+    struct node *e;
+    int sp = 0, eoff, max = 0, sub, first = 0;
+    i64 v;
+
+    cursor_set(&st[0], ty, off);
+    while(c->tok.kind != '}' && c->tok.kind != T_EOF) {
+        if(c->tok.kind == '[' || c->tok.kind == '.') {
+            sp = 0;
+            for(;;) {
+                if(c->tok.kind == '[') {
+                    c1_next(c);
+                    if(!c1_const_int(c, &v)) v = 0;
+                    c1_expect(c, ']');
+                    if(st[sp].ty->kind != TY_ARRAY) {
+                        c1_error(c, "an index for something that is not an array");
+                        goto skip;
+                    }
+                    sub = c1_size(st[sp].ty->base);
+                    if(v < 0 || (st[sp].ty->len >= 0 ? v >= st[sp].ty->len : v >= MAX_OBJECT / (sub > 0 ? sub : 1))) {
+                        c1_error(c, "an index outside the array");
+                        goto skip;
+                    }
+                    st[sp].idx = (int)v;
+                }
+                else {
+                    c1_next(c);
+                    if(c->tok.kind != T_IDENT || !c1_is_agg(st[sp].ty)) {
+                        c1_error(c, "a member's name for something that is not a structure or union");
+                        goto skip;
+                    }
+                    /* the member itself, or the anonymous member that holds it, and so on inwards */
+                    for(;;) {
+                        for(m = st[sp].ty->tag->members; m; m = m->next) {
+                            if(m->id == c->tok.id) break;
+                            if(!m->id && m->bits < 0 && c1_is_agg(m->ty) && c1_member(c, m->ty, c->tok.id, &sub)) break;
+                        }
+                        if(!m) {
+                            c1_error(c, "there is no member '%s' to initialise", c->tok.id->name);
+                            goto skip;
+                        }
+                        st[sp].m = m;
+                        if(m->id || sp + 1 >= INIT_DEPTH) break;
+                        cursor_set(&st[sp + 1], m->ty, st[sp].off + m->offset);
+                        sp++;
+                    }
+                    c1_next(c);
+                }
+                if(c->tok.kind != '[' && c->tok.kind != '.') break;
+                cursor_elem(&st[sp], &ety, &eoff, &bf);
+                if(sp + 1 >= INIT_DEPTH || bf || !(c1_is_agg(ety) || ety->kind == TY_ARRAY)) {
+                    c1_error(c, "a designator that goes into something with no parts");
+                    goto skip;
+                }
+                cursor_set(&st[sp + 1], ety, eoff);
+                sp++;
+            }
+            c1_expect(c, '=');
+        }
+        else {
+            while(cursor_done(&st[sp], sp == 0)) {
+                if(!sp) {
+                    c1_error(c, "more initialisers than the object has parts");
+                    goto skip;
+                }
+                sp--;
+                cursor_advance(&st[sp]);
+            }
+        }
+        if(cursor_done(&st[sp], sp == 0)) {
+            c1_error(c, "more initialisers than the object has parts");
+            goto skip;
+        }
+        cursor_elem(&st[sp], &ety, &eoff, &bf);
+        if(c->tok.kind == '{') braced_elem(c, ety, eoff, bf, out);
+        else {
+            e = c1_assign_expr(c);
+            if(e->op == N_STR && is_char_array(ty) && !first && (c->tok.kind == '}' || c->tok.kind == ',')) {
+                struct type *t = ty;            /* char s[] = { "abc" }: the string is the whole array's */
+
+                string_init(c, out, &t, off, e);
+                if(count) *count = t->len;
+                c1_accept(c, ',');
+                return;
+            }
+            for(;;) {
+                if(is_char_array(ety) && e->op == N_STR) {
+                    if(ety->len < 0) c1_error(c, "a string for an array of unknown size inside another object");
+                    else string_init(c, out, &ety, eoff, e);
+                    break;
+                }
+                if(e->op == N_ERR) break;
+                if(c1_is_agg(ety) && c1_is_agg(e->ty) && e->ty->tag == ety->tag) {
+                    add_init(c, out, eoff, ety, NULL, e);
+                    break;
+                }
+                if(!c1_is_agg(ety) && ety->kind != TY_ARRAY) {
+                    add_init(c, out, eoff, ety, bf, c1_convert_assign(c, c1_unqual(c, ety), e, "initialisation"));
+                    break;
+                }
+                /* no braces: the expression is for the first part of this aggregate */
+                if(sp + 1 >= INIT_DEPTH) {
+                    c1_error(c, "an initialiser nested too deeply");
+                    break;
+                }
+                cursor_set(&st[sp + 1], ety, eoff);
+                sp++;
+                if(cursor_done(&st[sp], 0)) {
+                    c1_error(c, "an initialiser for something with no parts");
+                    break;
+                }
+                cursor_elem(&st[sp], &ety, &eoff, &bf);
+            }
+        }
+        if(sp == 0 && ty->kind == TY_ARRAY && st[0].idx + 1 > max) max = st[0].idx + 1;
+        first = 1;
+        cursor_advance(&st[sp]);
+        if(!c1_accept(c, ',')) break;
+    }
+    if(count) *count = max;
+    return;
+skip:
+    /* to this list's closing brace, counting the braces between */
+    for(sub = 0; c->tok.kind != T_EOF; c1_next(c)) {
+        if(c->tok.kind == '{') sub++;
+        else if(c->tok.kind == '}' && sub-- == 0) break;
+    }
+    if(count) *count = max;
+}
+
+/* An initialiser for an object of type *ty, which it completes when that is an array of unknown size. */
+struct init *c1_initializer(struct cc *c, struct type **ty) {
+    struct ilist out;
+    struct type *t = *ty;
+    struct node *e;
+    int count = 0;
+
+    out.first = NULL;
+    out.tail = &out.first;
+    if(c->tok.kind == '{') {
+        if(c1_is_agg(t) || t->kind == TY_ARRAY) {
+            c1_next(c);
+            if(c1_deeper(c)) {
+                init_list(c, t, 0, &out, &count);
+                c->nest--;
+            }
+            c1_expect(c, '}');
+            if(t->kind == TY_ARRAY && t->len < 0) {
+                if((i64)count * c1_size(t->base) > MAX_OBJECT) {
+                    c1_error(c, "an array too large");
+                    count = 1;
+                }
+                *ty = c1_array(c, t->base, count);
+            }
+        }
+        else braced_elem(c, t, 0, NULL, &out);
+        return out.first;
+    }
+    e = c1_assign_expr(c);
+    if(is_char_array(t) && e->op == N_STR) string_init(c, &out, ty, 0, e);
+    else if(t->kind == TY_ARRAY) c1_error(c, "an array is initialised by a list in braces");
+    else if(c1_is_agg(t)) {
+        e = c1_rvalue(c, e);
+        if(e->op != N_ERR && !(c1_is_agg(e->ty) && e->ty->tag == t->tag)) c1_error(c, "a structure is initialised by a list in braces or by another of its type");
+        else add_init(c, &out, 0, t, NULL, e);
+    }
+    else add_init(c, &out, 0, t, NULL, c1_convert_assign(c, c1_unqual(c, t), e, "initialisation"));
+    return out.first;
+}
+
+/* --- declarations ------------------------------------------------------------------------- */
+
+static struct sym *same_scope(struct cc *c, struct ident *id) {
+    return id->sym && id->sym->level == c->level ? id->sym : NULL;
+}
+
+static void add_global(struct cc *c, struct sym *s) {
+    if(c->globals_tail) c->globals_tail->global_next = s;
+    else c->globals = s;
+    c->globals_tail = s;
+}
+
+/* A function declared (not defined) or about to be defined: the symbol all its declarations share. */
+static struct sym *declare_function(struct cc *c, struct declspec *ds, struct ident *name, struct type *ty) {
+    struct sym *prev = same_scope(c, name), *s;
+    int inline_only = ds->is_inline && ds->sc != K_EXTERN;
+
+    if(ds->sc == K_TYPEDEF || ds->sc == K_AUTO || ds->sc == K_REGISTER) c1_error(c, "a function cannot have that storage class");
+    if(c->level && ds->sc == K_STATIC) c1_error(c, "a function declared inside a function cannot be static");
+    if(prev) {
+        if(prev->kind != SK_FUNC || !c1_compat(prev->ty, ty)) {
+            c1_error(c, "'%s' is declared again as something else (first on line %d)", name->name, prev->line);
+            return prev->kind == SK_FUNC ? prev : NULL;
+        }
+        if(ds->sc == K_STATIC && prev->linkage == LINK_EXTERNAL && !prev->implicit)
+            c1_error(c, "'%s' is static here and was not on line %d", name->name, prev->line);
+        if(!ty->oldstyle || prev->ty->oldstyle) prev->ty = ty;         /* the one that says more */
+        if(prev->inline_only && !inline_only) {
+            prev->inline_only = 0;
+            if(prev->local_def) tc_buf_printf(c->out, "\t.globl\t%s\n", prev->label);   /* it is external after all */
+        }
+        return prev;
+    }
+    s = c1_declare(c, name, SK_FUNC, ty);
+    s->label = name->name;
+    s->linkage = ds->sc == K_STATIC ? LINK_INTERNAL : LINK_EXTERNAL;
+    s->inline_only = (unsigned char)inline_only;
+    if(c->level) {
+        /* inside a function it names the file's function of that name, if one is in sight */
+        struct sym *file = s->outer;
+
+        while(file && file->level) file = file->outer;
+        if(file && file->kind == SK_FUNC) {
+            if(!c1_compat(file->ty, ty)) c1_error(c, "'%s' is declared again with another type", name->name);
+            s->linkage = file->linkage;
+        }
+    }
+    return s;
+}
+
+/* An object at file scope. */
+static void declare_global(struct cc *c, struct declspec *ds, struct ident *name, struct type *ty) {
+    struct sym *prev = same_scope(c, name), *s;
+    struct init *init = NULL;
+    int has_init = c->tok.kind == '=';
+
+    if(ds->sc == K_AUTO || ds->sc == K_REGISTER) c1_error(c, "an object outside any function cannot be auto or register");
+    if(prev) {
+        if(prev->kind != SK_VAR || !c1_compat(prev->ty, ty)) {
+            c1_error(c, "'%s' is declared again as something else (first on line %d)", name->name, prev->line);
+            prev = NULL;
+        }
+        else if(ds->sc == K_STATIC && prev->linkage == LINK_EXTERNAL)
+            c1_error(c, "'%s' is static here and was not on line %d", name->name, prev->line);
+        else if(!ds->sc && prev->linkage == LINK_INTERNAL)
+            c1_error(c, "'%s' is not static here and was on line %d", name->name, prev->line);
+    }
+    if(prev) {
+        s = prev;
+        s->ty = c1_composite(c, ty, prev->ty);
+        ty = s->ty;
+    }
+    else {
+        s = c1_declare(c, name, SK_VAR, ty);
+        s->label = name->name;
+        s->linkage = ds->sc == K_STATIC ? LINK_INTERNAL : LINK_EXTERNAL;
+        add_global(c, s);
+    }
+    if(ds->aligned > s->align) s->align = ds->aligned;
+    if(has_init) {
+        c1_next(c);
+        if(ds->sc == K_EXTERN) c1_warn(c, "'%s' is declared extern and initialised", name->name);
+        if(s->defined == DEF_YES) c1_error(c, "'%s' is defined twice (first on line %d)", name->name, s->line);
+        init = c1_initializer(c, &ty);
+        s->ty = ty;
+        if(c1_size(ty) < 0) {
+            c1_error(c, "'%s' has a type whose size is not known", name->name);
+            return;
+        }
+        s->defined = DEF_YES;
+        c1_emit_object(c, s, init);
+    }
+    else if(ds->sc != K_EXTERN && s->defined == DEF_NO) s->defined = DEF_TENTATIVE;
+}
+
+static struct stmt *declare_local(struct cc *c, struct declspec *ds, struct ident *name, struct type *ty) {
+    struct sym *s;
+    struct init *init;
+    struct stmt *st = NULL;
+    int has_init = c->tok.kind == '=';
+
+    if(same_scope(c, name)) c1_error(c, "'%s' is declared twice in this block", name->name);
+    if(ds->sc == K_EXTERN) {
+        struct sym *file;
+
+        if(has_init) c1_error(c, "'%s' is declared extern inside a function and initialised", name->name);
+        s = c1_declare(c, name, SK_VAR, ty);
+        s->label = name->name;
+        s->linkage = LINK_EXTERNAL;
+        for(file = s->outer; file && file->level; file = file->outer) continue;
+        if(file && file->kind == SK_VAR) {
+            if(!c1_compat(file->ty, ty)) c1_error(c, "'%s' is declared again with another type", name->name);
+            else s->ty = c1_composite(c, ty, file->ty);
+            s->linkage = file->linkage;
+        }
+        return NULL;
+    }
+    s = c1_declare(c, name, SK_VAR, ty);
+    if(ds->aligned) s->align = ds->aligned;
+    if(ds->sc == K_STATIC) {
+        char prefix[MAX_IDENT + 2];
+
+        memcpy(prefix, name->name, (size_t)name->len);
+        prefix[name->len] = '.';
+        prefix[name->len + 1] = 0;
+        s->label = label_name(c, prefix, ++c->static_count);
+        s->linkage = LINK_INTERNAL;
+        if(has_init) {
+            c1_next(c);
+            init = c1_initializer(c, &ty);
+            s->ty = ty;
+        }
+        else init = NULL;
+        if(c1_size(ty) < 0) {
+            c1_error(c, "'%s' has a type whose size is not known", name->name);
+            return NULL;
+        }
+        s->defined = DEF_YES;
+        if(has_init) c1_emit_object(c, s, init);
+        else c1_emit_tentative(c, s);
+        return NULL;
+    }
+    if(has_init) {
+        c1_next(c);
+        init = c1_initializer(c, &ty);
+        s->ty = ty;
+        st = c1_stmt_new(c, S_INIT);
+        st->sym = s;
+        st->init = init;
+    }
+    if(c1_size(ty) < 0) {
+        c1_error(c, "'%s' has a type whose size is not known", name->name);
+        s->ty = c->basic[TY_INT];
+    }
+    s->offset = c1_frame_alloc(c, c1_size(s->ty), s->align > c1_align(s->ty) ? s->align : c1_align(s->ty));
+    return st;
+}
+
+static void declare_typedef(struct cc *c, struct ident *name, struct type *ty) {
+    struct sym *prev = same_scope(c, name);
+
+    if(prev) {
+        if(prev->kind != SK_TYPEDEF || !c1_compat(prev->ty, ty) || prev->ty->qual != ty->qual)
+            c1_error(c, "'%s' is declared again as something else (first on line %d)", name->name, prev->line);
+        return;
+    }
+    c1_declare(c, name, SK_TYPEDEF, ty);
+}
+
+static void static_assertion(struct cc *c) {
+    i64 v;
+    int ok;
+
+    c1_next(c);
+    c1_expect(c, '(');
+    ok = c1_const_int(c, &v);
+    if(c1_accept(c, ',')) {
+        if(c->tok.kind != T_STR) c1_error(c, "_Static_assert's message must be a string");
+        while(c->tok.kind == T_STR) c1_next(c);
+    }
+    if(ok && !v) c1_error(c, "a static assertion failed");
+    c1_expect(c, ')');
+    c1_expect(c, ';');
+}
+
+/* To the end of a declaration that made no sense: its ; or the } of its body. */
+static void skip_declaration(struct cc *c) {
+    int depth = 0;
+
+    for(; c->tok.kind != T_EOF; c1_next(c)) {
+        if(c->tok.kind == '{') depth++;
+        else if(c->tok.kind == '}') {
+            if(--depth <= 0) {
+                c1_next(c);
+                return;
+            }
+        }
+        else if(c->tok.kind == ';' && depth <= 0) {
+            c1_next(c);
+            return;
+        }
+    }
+}
+
+static void function_definition(struct cc *c, struct declspec *ds, struct ident *name, struct type *ty);
+
+/* One declaration, at file scope or in a block. In a block it returns the statements that initialise its
+   objects; *list_tail-style chaining is the caller's. */
+static struct stmt *declaration(struct cc *c) {
+    struct declspec ds;
+    struct stmt *first = NULL, **tail = &first, *st;
+    int n = 0;
+
+    if(c->tok.kind == K_STATIC_ASSERT) {
+        static_assertion(c);
+        return NULL;
+    }
+    if(!declspecs(c, &ds)) {
+        if(c->tok.kind == T_IDENT) c1_error(c, "'%s' is not a type: a declaration is needed here", c->tok.id->name);
+        else c1_error(c, "a declaration is needed here");
+        skip_declaration(c);
+        return NULL;
+    }
+    if(!ds.ty) {
+        c1_warn(c, "no type given: taken as int");
+        ds.ty = c->basic[TY_INT];
+    }
+    if(c->tok.kind == ';') {
+        if(!(c1_is_agg(ds.ty) || ds.ty->kind == TY_ENUM)) c1_warn(c, "a declaration that declares nothing");
+        c1_next(c);
+        return NULL;
+    }
+    for(;;) {
+        struct ident *name = NULL;
+        struct declspec da = ds;
+        struct type *ty = declarator(c, ds.ty, &name, &da);
+
+        if(!name) {
+            c1_error(c, "a name is needed in this declaration");
+            skip_declaration(c);
+            return first;
+        }
+        ty = check_type(c, ty);
+        if(!n && ty->kind == TY_FUNC && ds.sc != K_TYPEDEF
+           && (c->tok.kind == '{' || (ty->oldstyle && ty->nparams && c->tok.kind != ';' && c->tok.kind != ','))) {
+            if(c->level) {
+                c1_error(c, "a function defined inside a function is not supported");
+                c->stop = 1;
+                return first;
+            }
+            function_definition(c, &ds, name, ty);
+            return NULL;
+        }
+        n++;
+        if(ds.sc == K_TYPEDEF) {
+            if(c->tok.kind == '=') c1_error(c, "a typedef is initialised");
+            if(da.aligned > ds.aligned) c1_error(c, "an alignment on a typedef is not supported");
+            declare_typedef(c, name, ty);
+        }
+        else if(ty->kind == TY_FUNC) {
+            if(ty->oldstyle && ty->nparams) c1_error(c, "parameter names without types in a declaration that is no definition");
+            if(c->tok.kind == '=') c1_error(c, "a function is initialised like an object");
+            declare_function(c, &ds, name, ty);
+        }
+        else if(ty->kind == TY_VOID) c1_error(c, "'%s' is declared void", name->name);
+        else if(!c->level) declare_global(c, &da, name, ty);
+        else {
+            st = declare_local(c, &da, name, ty);
+            if(st) {
+                *tail = st;
+                tail = &st->next;
+            }
+        }
+        if(!c1_accept(c, ',')) break;
+    }
+    if(c->tok.kind != ';') {
+        c1_expect(c, ';');
+        skip_declaration(c);
+    }
+    else c1_next(c);
+    return first;
+}
+
+struct stmt *c1_local_declaration(struct cc *c) {
+    return declaration(c);
+}
+
+/* --- function definitions ----------------------------------------------------------------- */
+
+/* The declarations between an old-style definition's parameter names and its body. */
+static void old_style_types(struct cc *c, struct type *ft) {
+    struct declspec ds;
+    int i;
+
+    while(c->tok.kind != '{' && c->tok.kind != T_EOF) {
+        const char *before = c->p;
+
+        declspecs_or_int(c, &ds);
+        for(;;) {
+            struct ident *name = NULL;
+            struct type *ty = check_type(c, declarator(c, ds.ty, &name, &ds));
+
+            if(ty->kind == TY_ARRAY) ty = c1_ptr(c, ty->base);
+            else if(ty->kind == TY_FUNC) ty = c1_ptr(c, ty);
+            for(i = 0; i < ft->nparams; i++)
+                if(ft->params[i].id == name) break;
+            if(!name || i == ft->nparams) c1_error(c, "a declaration for something that is no parameter");
+            else if(ft->params[i].ty) c1_error(c, "the parameter '%s' is declared twice", name->name);
+            else ft->params[i].ty = ty;
+            if(!c1_accept(c, ',')) break;
+        }
+        c1_expect(c, ';');
+        if(c->p == before && !c->has_ahead) c1_next(c);
+    }
+    for(i = 0; i < ft->nparams; i++)
+        if(!ft->params[i].ty) ft->params[i].ty = c->basic[TY_INT];
+}
+
+static void function_definition(struct cc *c, struct declspec *ds, struct ident *name, struct type *ty) {
+    struct sym *fn, *s;
+    struct stmt *body;
+    struct label *l;
+    int i, off, errors = c->diag->errors;
+
+    if(ty->oldstyle && ty->nparams) old_style_types(c, ty);
+    fn = declare_function(c, ds, name, ty);
+    if(c->tok.kind != '{') {
+        c1_expect(c, '{');
+        skip_declaration(c);
+        return;
+    }
+    if(!fn) {
+        skip_declaration(c);
+        return;
+    }
+    if(fn->defined == DEF_YES) c1_error(c, "the function '%s' is defined twice (first on line %d)", name->name, fn->line);
+    fn->defined = DEF_YES;
+    fn->ty = ty;                                /* the definition's own, for its parameters' names */
+    fn->line = c->tok.line;
+    if(ty->base->kind != TY_VOID && c1_size(ty->base) < 0) c1_error(c, "'%s' returns a type whose size is not known", name->name);
+
+    c->fn = fn;
+    c->labels = NULL;
+    c->frame = c->frame_max = 0;
+    c->func_name = NULL;
+    c->returns_value = 0;
+    c->loop_depth = c->switch_depth = 0;
+    c->cur_switch = NULL;
+    c1_scope_enter(c);
+    off = c1_is_agg(ty->base) ? 12 : 8;         /* past the saved %ebp, the return address, and the result's address */
+    for(i = 0; i < ty->nparams; i++) {
+        struct type *pt = ty->params[i].ty;
+        int size = c1_size(pt);
+
+        if(size < 0) {
+            c1_error(c, "a parameter of a type whose size is not known");
+            size = 4;
+        }
+        if(!ty->params[i].id) c1_error(c, "a parameter of '%s' has no name", name->name);
+        else {
+            if(same_scope(c, ty->params[i].id)) c1_error(c, "two parameters are called '%s'", ty->params[i].id->name);
+            s = c1_declare(c, ty->params[i].id, SK_VAR, pt);
+            s->offset = off;
+            s->is_param = 1;
+            if(ty->oldstyle && pt->kind == TY_FLOAT) s->kr_float = 1;
+        }
+        if(ty->oldstyle && pt->kind == TY_FLOAT) size = 8;
+        off += (size + 3) & ~3;
+    }
+    c->va_offset = off;
+    body = c1_block(c);
+    for(l = c->labels; l; l = l->next) {
+        if(!l->defined) c1_error_at(c, l->line, "the label '%s' is used and never defined", l->id->name);
+        l->id->label = NULL;
+    }
+    c1_scope_leave(c);
+    if(c->opts && c->opts->warn_all && !c->returns_value && ty->base->kind != TY_VOID
+       && !(name->len == 4 && !memcmp(name->name, "main", 4)))
+        c1_warn_at(c, fn->line, "'%s' returns a value and has no return that gives one", name->name);
+    if(c->diag->errors == errors && !c->stop) c1_gen_function(c, fn, body);
+    c->fn = NULL;
+    c->labels = NULL;
+}
+
+/* --- the file ----------------------------------------------------------------------------- */
+
+void c1_translation_unit(struct cc *c) {
+    struct sym *s;
+
+    while(c->tok.kind != T_EOF) {
+        const char *before = c->p;
+        int ahead = c->has_ahead;
+
+        if(c->tok.kind == ';') c1_next(c);      /* a stray one after a function's body is common */
+        else if(c->tok.kind == K_ASM) {
+            c1_error(c, "inline assembly is not supported");
+            c->stop = 1;
+        }
+        else declaration(c);
+        if(c->p == before && c->has_ahead == ahead && c->tok.kind != T_EOF) c1_next(c);
+        c->nest = 0;
+        c1_tree_reset(c);
+    }
+    for(s = c->globals; s; s = s->global_next) {
+        if(s->defined != DEF_TENTATIVE) continue;
+        if(c1_size(s->ty) < 0) {
+            if(!c->stop) c1_error_at(c, s->line, "'%s' has a type whose size is not known", s->id->name);
+            continue;
+        }
+        c1_emit_tentative(c, s);
+    }
+    if(c->ro.len && !c->ro.failed) tc_buf_put(c->out, c->ro.p, c->ro.len);
+}
