@@ -192,6 +192,10 @@ one changed source rebuilding one object; `-q` at 0 and at 1; a failing command 
 status 2; `$(shell)` through surfsh and `$(wildcard)` over a FAT folder; a mistake with its file and line. It adds about
 12 seconds to a smoke run, 5 of them the waits.
 
+**The gates**, on the tree of commit bd5c280b (everything but this paragraph): `make unittest` in the devenv passed whole;
+`make test-all` through the lock passed, 559 smoke checks and 51 of the Files test at -O0 and again at -O2. The smoke
+block alone passed 4 times of 4 at -O2 and 2 of 2 at -O0 with the machine loaded (five other tracks building).
+
 ## For the integrator
 
 - The `Makefile` and `tools/qemu-run.py` changes are pure insertions at the brief's places.
