@@ -1997,6 +1997,32 @@ SMOKE = [
       ('get cut.bin CUT.BIN\nquit', [re.compile(rb'the data connection: |cut\.bin: 426 cut'), '221 bye', re.compile(rb'\[exit status [12]\]'), PROMPT]),
       (net_ftp_result, ['No such file', '\r\n0\r\n', '\r\nnet-ftp-ok\r\n', PROMPT]),
       ('exit', [])]),
+    # 11/22/26 (the C toolchain, track cpp): the C preprocessor. A macro, an #ifdef and __LINE__ from standard input; -D,
+    # a header on FAT found through -I and beside the file, read once for its guard, under the line markers; errors
+    # with their file and line, status 1; -o, which replaces its file only when all went well and leaves no .tmp; -U
+    # and a wrong option; __DATE__ and __TIME__ in C's shape from the kernel's clock
+    ('surfsh', [shown('SURF \u224b> ')],
+     [('echo tc-cpp', ['tc-cpp\r\n', shown('SURF \u224b> ')]),
+      ("printf '#define SQ(x) ((x)*(x))\\n#ifdef __SURFCC__\\nint v = SQ(3) + __LINE__;\\n#endif\\n' | cpp -P",
+       ['int v = ((3)*(3)) + 3;\r\n', shown('SURF \u224b> ')]),
+      ("mkdir /hda1/TCPP /hda1/TCPP/INC; printf '#ifndef G_H\\n#define G_H\\n#define WHO \"surf\"\\nint g;\\n#endif\\n' "
+       "> /hda1/TCPP/INC/g.h; printf '#include <g.h>\\n#include \"INC/g.h\"\\nchar *w = WHO N;\\n' > /hda1/TCPP/a.c; "
+       "cpp -DN=2 -I /hda1/TCPP/INC /hda1/TCPP/a.c",
+       ['# 1 "/hda1/TCPP/a.c"\r\n# 4 "/hda1/TCPP/INC/g.h"\r\nint g;\r\n# 3 "/hda1/TCPP/a.c"\r\nchar *w = "surf" 2;\r\n',
+        shown('SURF \u224b> ')]),
+      ("printf 'int a;\\n#include \"nope.h\"\\n#error stop here\\n' > /hda1/TCPP/e.c; cpp -P /hda1/TCPP/e.c; echo status $?",
+       ['/hda1/TCPP/e.c:2: error: nope.h: no such file\r\n', '/hda1/TCPP/e.c:3: error: #error stop here\r\n', 'int a;\r\n',
+        'status 1\r\n', shown('SURF \u224b> ')]),
+      ('cpp -P -o /hda1/TCPP/a.i -DN=7 -I/hda1/TCPP/INC /hda1/TCPP/a.c; echo status $?; cat /hda1/TCPP/a.i',
+       ['status 0\r\n', 'int g;\r\nchar *w = "surf" 7;\r\n', shown('SURF \u224b> ')]),
+      ('cpp -P -o /hda1/TCPP/a.i /hda1/TCPP/e.c 2> /dev/null; echo status $?; cat /hda1/TCPP/a.i; ls /hda1/TCPP | grep -c tmp; true',
+       ['status 1\r\n', 'int g;\r\nchar *w = "surf" 7;\r\n0\r\n', shown('SURF \u224b> ')]),
+      ('echo __surfos__ __i386__ __GNUC__ | cpp -P -U __i386__ -; cpp -x; echo status $?',
+       ['1 __i386__ __GNUC__\r\n', 'cpp: unknown option: -x\r\n', 'usage: cpp [-P] [-I dir]', 'status 2\r\n', shown('SURF \u224b> ')]),
+      ("echo __DATE__ __TIME__ | cpp -P | grep -c -E '^\"[A-Z][a-z][a-z] [ 0-9][0-9] 20[0-9][0-9]\" \"[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\"$'",
+       ['1\r\n', shown('SURF \u224b> ')]),
+      ('rm -r /hda1/TCPP; ls /hda1 | grep -c TCPP; true', ['0\r\n', shown('SURF \u224b> ')]),
+      ('exit', [])]),
     # 10/25/26 (the filters, user/bin): sort and its -u -n -r, tr's ranges, -d and -s, uniq -c, seq and tail -n, grep's
     # patterns and -i -n -v -c -F (status 1 when nothing matches), tee into a file, and dmesg through grep and head
     ('surfsh', [shown('SURF \u224b> ')],
