@@ -214,6 +214,19 @@ $(BUILD)/user/lib/user/libsurf/setjmp.o: user/libsurf/setjmp.S
 	@mkdir -p $(dir $@)
 	@echo "UAS  $<"
 	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
+# 11/22/26 (the C toolchain, track rt): the sysroot, what a program built on SurfOS is compiled and linked against,
+# in both initrds (initrd_sysroot, in their rules below): /initrd/include, all of user/include made to stand by itself
+# (tools/mkimage.py headers: a header that only passes on to the kernel's own file gets its text), and /initrd/lib:
+# libsurf.a, crt0.o and libcc.a without GCC's debug information, which SurfOS's toolchain neither reads nor writes
+# and which is more than half their bytes. A copy is stripped; the build's own files keep theirs. The first program
+# to build there and its makefile are rootfs/share/cc/.
+OBJCOPY       = objcopy
+SYSROOT_LIBS  = $(USER_LIB) $(USER_CRT0) $(USER_LIBCC)
+SYSROOT_FILES = $(SYSROOT_LIBS) $(shell find user/include -type f 2>/dev/null)
+define initrd_sysroot
+mkdir -p $(1)/lib && $(PYTHON) tools/mkimage.py headers $(1)/include user/include > /dev/null && \
+for f in $(SYSROOT_LIBS); do $(OBJCOPY) --strip-debug $$f $(1)/lib/$$(basename $$f) || exit 1; done
+endef
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -439,10 +452,11 @@ define initrd_licenses
 mkdir -p $(1)/licenses && cp third_party/mbedtls/LICENSE $(1)/licenses/mbedtls.txt
 endef
 
-$(INITRD): $(ROOTFS_FILES) $(USER_BINS) tools/mkimage.py FORCE | $(IMAGES)
+$(INITRD): $(ROOTFS_FILES) $(USER_BINS) $(SYSROOT_FILES) tools/mkimage.py FORCE | $(IMAGES)
 	@echo "IMG  $@"
 	$(Q)rm -rf $(IMAGES)/initrd && mkdir -p $(IMAGES)/initrd/bin && cp -r rootfs/. $(IMAGES)/initrd/ && cp $(USER_BINS) $(IMAGES)/initrd/bin/
 	$(Q)$(call initrd_licenses,$(IMAGES)/initrd)
+	$(Q)$(call initrd_sysroot,$(IMAGES)/initrd)
 	$(Q)$(PYTHON) tools/mkimage.py initrd $@ $(IMAGES)/initrd --build-id $(BUILD_REV)
 
 # ---- user programs --------------------------------------------------------------------
@@ -590,11 +604,12 @@ SURFOS_REV   ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknow
 SURFOS_DIRTY ?= $(shell git rev-parse --git-dir >/dev/null 2>&1 && { test -z "$$(git status --porcelain 2>/dev/null)" && echo no || echo yes; } || echo unknown)
 OVMF_ARGS    = $(if $(OVMF_CODE),--ovmf-code $(OVMF_CODE)) $(if $(OVMF_VARS),--ovmf-vars $(OVMF_VARS))
 
-$(USB_INITRD): $(ROOTFS_FILES) $(USER_BINS) tools/mkimage.py FORCE
+$(USB_INITRD): $(ROOTFS_FILES) $(USER_BINS) $(SYSROOT_FILES) tools/mkimage.py FORCE
 	@echo "IMG  $@"
 	$(Q)rm -rf $(BUILD)/initrd && mkdir -p $(BUILD)/initrd/bin && cp -r rootfs/. $(BUILD)/initrd/ && cp $(USER_BINS) $(BUILD)/initrd/bin/
 	$(Q)$(call initrd_firmware,$(BUILD)/initrd)
 	$(Q)$(call initrd_licenses,$(BUILD)/initrd)
+	$(Q)$(call initrd_sysroot,$(BUILD)/initrd)
 	$(Q)$(PYTHON) tools/mkimage.py initrd $@ $(BUILD)/initrd --build-id $(BUILD_REV)
 
 usb-image: $(KERNEL) $(USB_INITRD) boot/grub-usb.cfg boot/grub-usb-bootstrap.cfg tools/mkusb.py
@@ -1562,6 +1577,13 @@ unittest: unittest-tc-rt
 .PHONY: unittest-tc-rt
 unittest-tc-rt: $(BUILD)/host/test_libcc
 	$(BUILD)/host/test_libcc
+
+# 11/22/26 (the C toolchain, track rt): the sysroot's headers stand by themselves: every one of them through a
+# preprocessor that is given the copy and nothing else (tests/cc/test_sysroot.py)
+unittest-tc-rt: unittest-tc-rt-sysroot
+.PHONY: unittest-tc-rt-sysroot
+unittest-tc-rt-sysroot:
+	HOSTCC="$(HOSTCC)" $(PYTHON) tests/cc/test_sysroot.py
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
