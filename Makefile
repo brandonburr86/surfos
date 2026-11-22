@@ -192,6 +192,28 @@ $(BUILD)/user/bin/wcode: $(WCODE_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(WCODE_OBJ) $(USER_LIB)
 -include $(WCODE_OBJ:.o=.d)
 USER_PROGS  += wkit          # 11/05/26 (the desktop applications, track kit): every widget of libgui's toolkit
+USER_PROGS  += as            # 11/22/26 (the C toolchain, track as): the assembler, user/cc/as/
+# as, AT&T i386 assembly into ELF32 objects (11/22/26, the C toolchain's track as: docs/superpowers/plans/
+# 2026-11-22-c-toolchain-as.md). user/cc/as/ is the stage as a library, as_run() of user/cc/tc.h, with no system call
+# in it, and main.c the program; tcbuf.c and tcfile.c are the toolchain's shared pieces, built here into objects of
+# as's own. The host builds are by unittest-tc-as, below.
+TC_AS_SRC     = $(wildcard user/cc/as/*.c)
+TC_AS_LIB     = $(filter-out user/cc/as/main.c,$(TC_AS_SRC)) user/cc/tcbuf.c
+TC_AS_OBJ     = $(TC_AS_SRC:user/cc/as/%.c=$(BUILD)/user/cc/as/%.o) $(BUILD)/user/cc/as/tc_tcbuf.o \
+                $(BUILD)/user/cc/as/tc_tcfile.o
+$(BUILD)/user/cc/as/%.o: user/cc/as/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/cc/as/tc_%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/as: $(TC_AS_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(TC_AS_OBJ) $(USER_LIB)
+-include $(TC_AS_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)

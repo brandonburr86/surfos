@@ -1,0 +1,94 @@
+as - the assembler: i386 assembly into an object file
+
+SYNOPSIS
+    as [-o out.o] [--32] [file | -]
+
+DESCRIPTION
+    as reads AT&T assembly for the i486 and its x87, as cc writes it
+    and as GCC's -S does, and writes an ELF32 relocatable object for
+    ld. Without a file, or for -, the text is standard input. The
+    object is written whole or not at all: an error leaves a file of
+    that name as it was.
+
+    A statement ends at the line's end or at a ;. A # starts a comment
+    to the end of the line, and /* */ is a comment too. Mnemonics and
+    registers may be in capitals. A message names the line; lines are
+    counted as cpp's markers (# 12 "file.S") number them.
+
+    Operands are source first: movl $1, %eax puts 1 into eax.
+    $expr       An immediate.
+    %eax        A register: the 32-bit, 16-bit and 8-bit ones, %st
+                and %st(0) to %st(7).
+    disp(base,index,scale)
+                Memory, each part optional: 8(%ebp), (%eax,%ebx,4),
+                table(,%ecx,4), or a symbol alone.
+    *%eax, *disp(base)
+                What a jmp or a call goes through.
+
+    A size comes from the suffix (b w l) or from a register among the
+    operands. as refuses to guess one: incl (%eax), never inc (%eax).
+    On the x87's memory operands s l t are float, double and long
+    double, and for fild, fist and their like s l ll are 16, 32 and
+    64 bits (q is taken for ll).
+
+    An expression is numbers (decimal, 0x hex, 0 octal, 0b binary, 'c
+    a character), a symbol plus or minus a number, or the difference
+    of two labels of one section; . is the address of the statement.
+    Numbers have GNU as's levels, which are not C's: * / % << >> bind
+    tightest, then | & ^, then + -.
+
+    Labels are name:. A name that starts with .L stays out of the
+    object's symbols. A number is a label that may be set again: 1:
+    with 1b for the last one before and 1f for the next one after.
+
+    A jump to a label is the short form when the label is in reach,
+    the long one when not: as tries until every jump fits. A symbol
+    that nothing defines is taken to be another file's.
+
+DIRECTIVES
+    .text .data .bss
+    .section name[,"flags"[,@type[,size]]]
+                Flags a w x M S; types @progbits @nobits @note.
+                Also .pushsection, .popsection, .previous.
+    .globl .global .weak .local .hidden name[, name...]
+    .type name, @function | @object
+    .size name, expr
+    .comm name, size[, align]       .lcomm name, size
+    .set name, expr     name = expr
+    .byte .short .word .long .quad expr[, expr...]
+    .ascii .asciz .string "text"[, ...]
+                With C's escapes: \n \t \\ \" \123 \x41.
+    .zero n     .skip n[, byte]     .space n[, byte]
+    .fill count[, size[, value]]
+    .align n[, byte[, max]]         .balign likewise, in bytes
+    .p2align n[, byte[, max]]       to 2 to the power n
+                Code is padded with instructions that do nothing.
+    .file .ident and every .cfi_ directive are read and dropped.
+
+OPTIONS
+    -o out.o    The object's name; a.out without it.
+    --32        Taken and not needed: the objects are always 32-bit.
+
+    Status 0, 1 for errors in the text, 2 for a file that cannot be
+    read or written and for a wrong command line.
+
+WHAT IT DOES NOT DO
+    Any other directive or instruction is an error with its line,
+    never something passed over. There are no macros, .if or .rept
+    (cpp comes first for a .S file), no debug information, no
+    position independent code (foo@PLT, foo@GOT), no 16-bit code or
+    addressing, no segment, control or MMX registers, and none of the
+    instructions newer than the i486 (cmov, fucomi). A symbol's
+    address needs four bytes: .byte and .word take numbers only. An
+    immediate must fit its size: movb $300, %al is an error here,
+    where GNU as cuts it. fsub, fsubr, fdiv and fdivr to %st(i) have
+    AT&T's encodings, as GNU as and GCC count on. A text is 16 MB at
+    most.
+
+EXAMPLES
+    as -o start.o start.s
+    cpp crt0.S | as -o crt0.o
+    printf 'f:\tmovl $1, %%eax\n\tret\n' | as -o /hda1/F.O
+
+SEE ALSO
+    file, od
