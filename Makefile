@@ -192,6 +192,25 @@ $(BUILD)/user/bin/wcode: $(WCODE_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(WCODE_OBJ) $(USER_LIB)
 -include $(WCODE_OBJ:.o=.d)
 USER_PROGS  += wkit          # 11/05/26 (the desktop applications, track kit): every widget of libgui's toolkit
+USER_PROGS  += make          # 11/22/26 (the C toolchain, track make): make, a program of several files in user/make/
+# make (11/22/26): everything in user/make/ but main.c makes no system call, and tests/host/test_make.c runs it against
+# files, a clock and commands of its own. It uses the toolchain's buffer, messages and counted memory (user/cc/tcbuf.c,
+# tcfile.c), built here into objects of make's own, so that this block needs no other track's rule.
+MK_SRC        = $(wildcard user/make/*.c)
+MK_OBJ        = $(MK_SRC:user/make/%.c=$(BUILD)/user/make/%.o) $(BUILD)/user/make/tc/tcbuf.o $(BUILD)/user/make/tc/tcfile.o
+$(BUILD)/user/make/%.o: user/make/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -Iuser/cc -c $< -o $@
+$(BUILD)/user/make/tc/%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/make: $(MK_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(MK_OBJ) $(USER_LIB)
+-include $(MK_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)

@@ -1,0 +1,188 @@
+make - bring files up to date by the rules of a makefile
+
+SYNOPSIS
+    make [-f file] [-C dir] [-nskBqpire] [NAME=value...] [target...]
+
+DESCRIPTION
+    make reads makefile, or Makefile, in the folder it is started in
+    (on FAT the two are one file), works out which of the targets are
+    out of date, and runs the commands that make them, a target's
+    prerequisites first. With no target it makes the first one of the
+    makefile. NAME=value sets a macro, over what the makefile says.
+
+    It is POSIX's make with the parts of GNU make that makefiles
+    count on, and where the two differ it does as GNU's does. With no
+    makefile it still knows how to make x.o and x from x.c.
+
+    What it does not have is said, with the line, when a makefile
+    uses it: rules with ::, a macro for one target (target: NAME =
+    value), several pattern targets in one rule, vpath, the functions
+    eval, file, realpath, abspath, let and intcmp, .ONESHELL and
+    .SECONDEXPANSION. VPATH means nothing, there are no members of
+    archives (lib(x.o)), a makefile is not remade and read again,
+    and files in the middle of a chain of rules are not deleted.
+
+OPTIONS
+    -f file  Read this makefile; - is standard input. Several add up.
+    -C dir   Go to this folder first.
+    -n       Say the commands and run none, but those marked + and
+             those that name $(MAKE).
+    -s       Do not show the commands.
+    -k       After a failure, still make what does not need the
+             failed target. -S takes it back.
+    -B       Take every target as out of date.
+    -q       Run nothing: status 0 when all is up to date, 1 if not.
+    -p       Print the macros and rules as read, then go on.
+    -i       Go on when a command fails.
+    -r       No built-in rules.
+    -e       The environment's macros beat the makefile's.
+    -w       Say which folder make works in.
+    -j n     Taken; one command runs at a time all the same.
+    --no-wait  Never wait for the clock (see TIMES).
+    -t is refused: nothing on SurfOS can set a file's time.
+
+MAKEFILES
+    A line is a macro, a rule, or one of these; # starts a comment,
+    \ at the end joins the next line on.
+
+    include file...     Read them here. -include and sinclude do not
+                        mind a file that is not there.
+    ifeq (a,b)          The lines up to else or endif count if a is
+    ifneq (a,b)         b; if not; if NAME has a value; if not.
+    ifdef NAME          "a" "b" works too, and else ifeq ... goes
+    ifndef NAME         on in the same conditional.
+    define NAME         The lines up to endef are the value.
+    export NAME...      The commands get it in their environment.
+                        export NAME = value sets it too; export alone
+                        is for every macro. unexport takes it back.
+    override NAME = v   Even over the command line's.
+    undefine NAME       As if never set.
+
+MACROS
+    NAME = value    Expanded each time it is used.
+    NAME := value   Expanded now, once. ::= is the same.
+    NAME ?= value   Only if NAME is not set.
+    NAME += value   Added after a blank.
+    NAME != command What the command writes.
+
+    $(NAME) or ${NAME} is the value; $X for a name of one letter; $$
+    is a $. $(NAME:.c=.o) changes the ending of each word, and
+    $(NAME:%.c=o/%.o) does it by pattern. A macro comes from, the
+    stronger last: make itself, the environment, the makefile, the
+    command line, override. Those of the environment and the command
+    line go on to the commands. In a rule's commands:
+
+    $@  the target              $<  the first prerequisite
+    $^  all prerequisites       $?  those not older than the target
+    $*  what % matched          $|  those after |
+    $+  $^ with repeats         $(@D) $(@F)  a folder, a file's name
+
+    CC is cc, and CFLAGS, CPPFLAGS, LDFLAGS and LDLIBS are used by
+    the built-in rules. MAKE is make itself, for a command that
+    starts another; MAKEFLAGS takes the options and the command
+    line's macros to it. Also CURDIR, MAKELEVEL, MAKECMDGOALS and
+    MAKEFILE_LIST. SHELL means nothing: see COMMANDS.
+
+RULES
+    targets: prerequisites
+    <tab>command
+
+    A command line starts with a tab. targets: prerequisites ; command
+    puts the first on the rule's line. Prerequisites after | are made
+    first but are no reason to make the target again. Several rules
+    may name one target; one of them has the commands. * ? [a-z] in
+    a name are the files that match.
+
+    %.o: %.c            A pattern rule: for any target the pattern
+                        matches when the prerequisite is there or can
+                        be made. Of several the one whose % matches
+                        least; with no commands it takes a built-in
+                        rule away.
+    a.o b.o: %.o: %.c   The same for these targets only.
+    .c.o:               The old way to say %.o: %.c, for the suffixes
+                        of .SUFFIXES (.o .c .s .S; .SUFFIXES: alone
+                        empties the list and so ends the built-in
+                        rules).
+    .PHONY: names       No files: always made.
+    .DEFAULT:           Its commands are for a target with no rule.
+    .SILENT: [names]    As -s, for these or for all.
+    .IGNORE: [names]    As -i.
+    .DELETE_ON_ERROR:   A target whose commands failed after writing
+                        it is removed.
+
+COMMANDS
+    Each line is expanded and then run by itself, through surfsh:
+    a cd lasts for its line. Before a command, @ keeps it from being
+    shown, - lets it fail, + runs it even under -n. A command that
+    fails ends make, with
+
+        make: *** [target] Error 1
+
+    The language is surfsh's (man surfsh), not sh's. What differs:
+    SurfOS has no fork, so ( ) and a part of a pipeline that is
+    surfsh's own run in a new surfsh; a kernel command may begin a
+    pipeline but not follow a |; a program gets descriptors 0 to 3;
+    one word of a command is at most 255 bytes and a whole command
+    8 KB, so a long list of files wants a macro per part or xargs.
+    A command that was killed gives status 137, Ctrl+C 130.
+
+FUNCTIONS
+    $(subst from,to,text)       $(patsubst %.c,%.o,names)
+    $(strip text)               $(findstring find,in)
+    $(filter patterns,names)    $(filter-out patterns,names)
+    $(sort names)               $(words names)
+    $(word n,names)             $(wordlist first,last,names)
+    $(firstword names)          $(lastword names)
+    $(dir names)                $(notdir names)
+    $(basename names)           $(suffix names)
+    $(addprefix p,names)        $(addsuffix s,names)
+    $(join a,b)                 $(wildcard patterns)
+    $(foreach v,list,text)      $(call macro,a,b)  ($(1), $(2))
+    $(if c,then,else)           $(or a,b) $(and a,b)
+    $(shell command)            $(origin NAME) $(flavor NAME)
+    $(value NAME)               $(error t) $(warning t) $(info t)
+
+TIMES
+    A file's time is in whole seconds, FAT keeps it in steps of two,
+    and nothing on SurfOS can set it. So a target is out of date when
+    it is missing or NOT NEWER than a prerequisite: GNU make's rule,
+    older than, would never see a change made in the same step as
+    the last build. So that make's own work does not look out of
+    date, it waits before a rule's first command until the clock is
+    two seconds past the newest prerequisite, three seconds at most;
+    a second make then has nothing to do. --no-wait stops that, and
+    then what was built within two seconds of its prerequisites is
+    built once more by the next make. An edit made while make runs
+    may be built twice, never missed.
+
+    The clock is the computer's own. A prerequisite whose time is
+    ahead of it is said, once: set the clock, or everything that
+    needs the file is made every time.
+
+    On FAT x.s and x.S are one file, and the rule for .s comes
+    first: it is assembled, not put through cc.
+
+STATUS
+    0    Everything is up to date.
+    1    With -q: something is out of date.
+    2    A command failed, a target has no rule, the makefile has a
+         mistake (said as file:line: error: ...), or a wrong option.
+
+EXAMPLES
+    make
+    make -n clean all
+    make -C /hda1/SRC CFLAGS=-Wall prog
+    make -f /hda1/BUILD.MK -k
+
+    A makefile for a program of two files:
+
+        OBJS = main.o util.o
+        prog: $(OBJS)
+        <tab>$(CC) $(LDFLAGS) -o $@ $(OBJS)
+        main.o util.o: util.h
+        clean:
+        <tab>rm -f prog $(OBJS)
+        .PHONY: clean
+
+SEE ALSO
+    surfsh, test, xargs, touch
