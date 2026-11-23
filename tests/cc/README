@@ -1,0 +1,74 @@
+tests/cc/: the C toolchain's corpus and its harness (11/22/26, the C toolchain, track rt)
+
+    corpus/     the tests: small C programs that print what they worked out
+    run.py      the harness: builds each with the toolchain's stages and runs it (its header says how to call it)
+    gnu/        GNU's tools under the stages' names: the stand-ins, and the reference
+    linuxrt/    libsurf's system calls on Linux, so that a libsurf program runs in the build's container
+
+What a test is
+
+A test is corpus/NAME.c, or a folder corpus/NAME/ whose .c files are compiled one by one and linked together.
+Beside it are NAME.expected (what the program writes to standard output, then a line "[status N]" with its exit
+status) and, when the test wants them, NAME.stdin (its standard input) and NAME.args (its arguments, a line
+each). Every program runs with one variable in its environment, CCTEST=corpus, and in a folder it may write in
+(under a name FAT takes: CCTEST.TMP).
+
+In a folder, a file named x.gcc.c is always compiled by GCC (gnu/'s cpp, cc1 and as), whatever tools are under
+test: that is how the toolchain's code meets GCC's across a call (corpus/mixed/). Such a test is skipped, and
+said to be, where there is no GCC for the i386.
+
+How the expected output is made
+
+By GCC and glibc, in the build's Docker container, once, and kept (make tc-rt-expected, which is run.py --oracle
+write; copy build/docker/tests/cc/corpus/NAME.expected into the tree). It comes from neither the toolchain nor
+libsurf. The compiler is
+
+    gcc -m32 -std=c99 -fexcess-precision=standard -D_GNU_SOURCE -O0 -march=i486 -mfpmath=387
+
+which is C99 for the machine the toolchain writes for. For floating point that means FLT_EVAL_METHOD 2, and
+the toolchain's C is the same by decision (11/22/26): every operation is done in the x87's 80 bits; a value
+that has to wait, across a call or because eight are waiting already, waits in 80 bits; and a value is rounded
+to its own type at an assignment, a cast, an argument and a return, and nowhere else. corpus/float_wide.c holds
+each of those.
+
+The same program is then built again with -fsanitize=undefined,float-cast-overflow and must run the same: a
+test that does something C leaves undefined is refused before it has an expectation. make unittest repeats
+both (run.py --oracle check), so a test edited without its expectation fails there too.
+
+A test that needs libsurf itself says "oracle: libsurf" in its first lines (corpus/headers.c: most of the
+sysroot's headers exist nowhere else). Its expected output is made by GCC against libsurf on the shim, and it
+has no second run. Such a test must print nothing that libsurf could get wrong unseen.
+
+The rules a test keeps
+
+  - It prints what it worked out and nothing that depends on where it runs: no address, no time, no path, not
+    argv[0], and nothing to standard output that is not flushed by a return from main or by exit().
+  - Nothing depends on the order in which a call's arguments are worked out. GCC goes from the right; the
+    toolchain need not. Two calls with side effects are two statements. No tool catches this one: with GCC on
+    both sides of the comparison such a test passes until another compiler arrives. Read the test again.
+  - Nothing undefined, and nothing the standard leaves unspecified that a compiler could fairly do otherwise:
+    setjmp() only as the whole test of an if or a switch (or there compared with a constant); offsetof only
+    on a type declared before it; no padding shown.
+  - Floating point results are exact, or come from one operation rounded by an assignment, unless the test
+    is about how expressions are evaluated (float_wide). No last bits of libm: only what is exact or what the
+    standard pins (sqrt).
+  - It is in the language the brief gives the toolchain: C99 as SurfOS's programs use it, no variable length
+    arrays, no GCC extension but the ones user/include needs.
+
+Running it
+
+    make unittest                (in Docker: devenv/build.sh unittest) the shim's own check, the oracle, and the
+                                 corpus through run.py with gnu/ as the tools, at -O0 and -O2
+    make test-tc-rt-surfos       the corpus on SurfOS in QEMU, against the headers and libraries as the initrd
+                                 has them (a boot; not part of unittest or test-all)
+    tests/cc/run.py --tools build/O0/host/tc --mode linux [NAME...]      the toolchain's own stages
+
+A test that fails with a stage and passes with the stand-in for it is that stage's: give --tools a folder of
+links to three of gnu/'s and the stage under test.
+
+What the shim keeps of SurfOS
+
+linuxrt/ makes Linux look like SurfOS to libsurf, limits included, so that a program which passes in linux mode
+is not one SurfOS would stop: 16 descriptors (EMFILE after), 128 MB from sbrk() (what a program can count on on
+the 256 MB machine SurfOS is tested on), 4 MB of stack (crt0.S maps the next 4 MB away). What only SurfOS has
+(programs, terminals, connections, windows, directories read) answers ENOSYS there.

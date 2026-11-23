@@ -1641,7 +1641,7 @@ unittest-tc-rt-corpus:
 endif
 # after a new test: its expected output from GCC and glibc, written into tests/cc/corpus/ (in Docker, whose export
 # has it: copy build/docker/tests/cc/corpus/NAME.expected into the tree)
-tc-rt-expected:
+tc-rt-expected: $(TC_LINUXRT_LIBS)
 	$(PYTHON) tests/cc/run.py --oracle write --build $(BUILD)
 test-tc-rt-surfos: $(KERNEL) images
 	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode surfos --build $(BUILD) --qemu $(QEMU) --initrd $(INITRD) --disk $(DISKIMG) \
