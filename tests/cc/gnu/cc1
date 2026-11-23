@@ -3,10 +3,28 @@
 # in, assembly for the i486 and its x87 out, as libsurf is built (the Makefile's USER_CFLAGS).
 #     cc1 -o out.s in.i
 # TC_GNU_O is the optimisation level (0 when unset): at 2 GCC also calls libcc.a's __udivmoddi4.
-# -fexcess-precision=standard: a floating point value is rounded to its type when it is assigned or cast, at
-# every level, as C99 has it and as a compiler that keeps every variable in memory does anyway.
+# -fexcess-precision=standard: floating point as the toolchain has it (C99's FLT_EVAL_METHOD 2: operations in the
+# x87's 80 bits, a value rounded to its type at an assignment, a cast, an argument and a return), at every level.
 # No -ffreestanding, which libsurf's own build has: SurfOS's cc is a hosted compiler (main may end without a return).
+# gnu99 and not c99 only because c99 would turn trigraphs on, which SurfOS's cpp does not have.
+#
+# GCC's code calls three helpers of libgcc to turn a floating point number into an unsigned long long, which
+# SurfOS's cc1 does inline. The stand-in for ld links no libgcc, so this stand-in brings them itself: fixuns.c is
+# compiled at the end of every file, its three functions weak, and the linker keeps one copy of those a program
+# calls and none of the others.
+here=$(dirname "$(readlink -f "$0")")
+out=
+in=
+while [ $# -gt 0 ]; do
+    case "$1" in
+    -o) out=$2; shift 2 ;;
+    *) in=$1; shift ;;
+    esac
+done
+[ -n "$out" ] && [ -n "$in" ] || { echo "usage: cc1 -o out.s in.i" >&2; exit 2; }
+[ -r "$in" ] || { echo "cc1: $in: cannot be read" >&2; exit 2; }
+{ cat "$in" && printf '\n# 1 "%s"\n' "$here/fixuns.c" && cat "$here/fixuns.c"; } |
 exec gcc -m32 -march=i486 -std=gnu99 -fexcess-precision=standard -O"${TC_GNU_O:-0}" -S -x cpp-output -fno-builtin \
     -fno-pie -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables -fcf-protection=none \
     -mno-sse -mno-sse2 -mno-mmx -fno-strict-aliasing -ffunction-sections -fdata-sections \
-    -fno-tree-loop-distribute-patterns -w "$@"
+    -fno-tree-loop-distribute-patterns -w -o "$out" -

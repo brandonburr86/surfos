@@ -2,8 +2,8 @@
 # GNU's linker under the name and the arguments of SurfOS's ld (tests/cc/gnu/README): a static program at
 # 0x40000000, laid out by user/user.ld, which SurfOS's ld has built in.
 #     ld -o out [--gc-sections] crt0.o file.o... libsurf.a libcc.a
-# libgcc comes last, after libcc.a: GCC's code calls it to turn a floating point number into an unsigned long
-# long (__fixunsdfdi and its kin), which SurfOS's cc1 does inline. The divisions are found in libcc.a first.
+# Nothing is added to what it is given: no libgcc. What links here is what SurfOS's ld will find on SurfOS, so a
+# compiler that calls a helper libcc.a does not have fails here, with the helper's name, and not later there.
 # The script's own folder, also when it is reached through a link from a folder that mixes stand-ins with stages.
 here=$(dirname "$(readlink -f "$0")")
-exec ld -m elf_i386 -nostdlib -T "$here/../../../user/user.ld" "$@" "$(gcc -m32 -print-libgcc-file-name)"
+exec ld -m elf_i386 -nostdlib -T "$here/../../../user/user.ld" "$@"

@@ -12,4 +12,12 @@ fails with the toolchain's stage and passes with the stand-in for it is that sta
 One stage at a time can be the toolchain's: make a folder with links to three of these and to the stage
 under test, and give it to --tools.
 
+ld links exactly what it is given, as SurfOS's ld will: crt0.o, the objects, libsurf.a, libcc.a. There is
+no libgcc behind it. So a compiler under test that calls a helper libcc.a does not have (__muldi3, say)
+fails at the link here, with the helper's name, and does not link here and fail on SurfOS. GCC itself
+needs three such helpers, to turn floating point into an unsigned long long; the stand-in for cc1 brings
+them with it (fixuns.c, compiled at the end of every file it compiles, weak).
+
+The harness also uses cpp, cc1 and as from here for a test's files named x.gcc.c, whatever --tools is.
+
 They need GCC and binutils for the i386 (the build's Docker image), so they do not run on the Mac.
