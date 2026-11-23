@@ -512,6 +512,7 @@ static int fn_or(struct mk *m, struct call *c, struct tc_buf *out) {
 
 struct function;
 static const struct function *function_named(const char *s, size_t n);
+static int function_min(const struct function *f);
 static int function_call(struct mk *m, const struct function *f, struct call *c, struct tc_buf *out);
 
 static int fn_call(struct mk *m, struct call *c, struct tc_buf *out) {
@@ -529,6 +530,7 @@ static int fn_call(struct mk *m, struct call *c, struct tc_buf *out) {
         inner = *c;
         for(i = 0; i < MK_CALL_ARGS; i++) inner.a[i] = c->a[i + 1];
         inner.n = c->n - 1;
+        if(inner.n < function_min(f)) return 0;        /* too few for it: nothing, as in GNU's, where $(subst a) is a mistake */
         return function_call(m, f, &inner, out);
     }
     /* every number a call could have set is set, so that $(3) inside is never an outer call's */
@@ -565,8 +567,9 @@ static int fn_origin(struct mk *m, struct call *c, struct tc_buf *out) {
 
     /* as GNU's says it: -e's macro is "environment" until the makefile tries to set it */
     if(v && v->origin == MK_O_ENV_OVERRIDE && !v->contested) s = mk_origin_name(MK_O_ENV);
-    /* $@ and the rest, as GNU's says them: automatic inside a recipe; outside one only the D and F forms are */
-    if(!v && n >= 1 && n <= 2 && strchr("@%<?^+|*", nm[0]) && (n == 2 ? nm[1] == 'D' || nm[1] == 'F' : m->cur != NULL))
+    /* $@ and the rest, as GNU's says them: automatic inside a recipe, whatever a makefile set under the name (the
+       recipe's own is what a reference gives); outside one only the D and F forms are, and only while nothing set them */
+    if(n >= 1 && n <= 2 && strchr("@%<?^+|*", nm[0]) && (n == 1 || nm[1] == 'D' || nm[1] == 'F') && (m->cur || (n == 2 && !v)))
         s = mk_origin_name(MK_O_AUTOMATIC);
     return mk_put(m, out, s, strlen(s));
 }
@@ -596,12 +599,12 @@ int mk_shell(struct mk *m, const char *text, size_t len, struct tc_buf *out) {
     status = m->host->shell(m->host->ctx, cmd.p, &got);
     if(got.failed) { mk_nomem(m); goto done; }
     if(status < 0) mk_warn(m, "the command of $(shell) or != could not be started: %s", strerror(-status));
-    n = got.len;
+    /* a 0 byte is dropped, before anything else looks: a makefile's text has none, and a name with one in it
+       would end there for everything that takes names as C strings */
+    for(i = n = 0; i < got.len; i++) if(got.p[i]) got.p[n++] = got.p[i];
     while(n && (got.p[n - 1] == '\n' || got.p[n - 1] == '\r')) n--;
     for(i = 0; i < n; i++) {
-        /* a 0 byte is dropped: a makefile's text has none, and a name with one in it would end there for
-           everything that takes names as C strings */
-        if(!got.p[i] || (got.p[i] == '\r' && i + 1 < n && got.p[i + 1] == '\n')) continue;
+        if(got.p[i] == '\r' && i + 1 < n && got.p[i + 1] == '\n') continue;
         if(mk_put(m, out, got.p[i] == '\n' ? " " : got.p + i, 1)) goto done;
     }
     r = 0;
@@ -684,6 +687,10 @@ static const struct function *function_of(const char *body, size_t n, size_t *ar
     while(k < n && mk_space((unsigned char)body[k])) k++;
     *args = k;
     return f;
+}
+
+static int function_min(const struct function *f) {
+    return f->min;
 }
 
 /* the function on arguments that are expanded already (or its own to expand) */

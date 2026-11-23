@@ -72,6 +72,8 @@ struct mk *mk_new(const struct mk_host *h, struct tc_diag *d, const struct mk_op
     m->diag = d;
     m->o = *o;
     tc_buf_init(&m->suffixes);
+    tc_buf_init(&m->precious);
+    tc_buf_init(&m->own_suffixes);
     m->builtin = 1;
     mk_read_text(m, "(built in)", builtin_macros, sizeof(builtin_macros) - 1);
     if(!o->no_builtin) mk_read_text(m, "(built in)", builtin_rules, sizeof(builtin_rules) - 1);
@@ -90,6 +92,8 @@ void mk_free(struct mk *m) {
     mk_macros_free(m);
     mk_chunks_free(m);
     tc_buf_free(&m->suffixes);
+    tc_buf_free(&m->precious);
+    tc_buf_free(&m->own_suffixes);
     tc_free(m);
 }
 

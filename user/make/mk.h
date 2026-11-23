@@ -50,8 +50,8 @@ This source is in the language SurfOS's own compiler takes (the brief, "It compi
 #define MK_INCLUDE_DEPTH 16
 #define MK_COND_DEPTH    64                     /* conditionals inside conditionals */
 #define MK_GRAPH_DEPTH   200                    /* a target's prerequisite's prerequisite's ... */
-#define MK_CHAIN_DEPTH   6                      /* implicit rules one after another */
-#define MK_SEARCH_MAX    100000L                /* rules and names tried in the search for one target's rule */
+#define MK_CHAIN_DEPTH   8                      /* implicit rules one after another */
+#define MK_SEARCH_MAX    1000000L               /* rules looked at in the search for one target's rule */
 #define MK_GLOB_MAX      4096                   /* names one wildcard gives */
 #define MK_CALL_ARGS     32                     /* $(call)'s arguments, and or's and and's */
 #define MK_STEP          2                      /* seconds: FAT's step for a file's time */
@@ -186,6 +186,7 @@ struct mk_dep {
 };
 
 enum { MK_NEW, MK_BUSY, MK_DONE };
+enum { MK_UNASKED, MK_CAN, MK_CANNOT };
 
 struct mk_file {
     struct mk_file *hnext;
@@ -205,6 +206,8 @@ struct mk_file {
     unsigned char stat_done, exists;
     unsigned char newest;       /* remade just now, as far as anything that depends on it goes */
     unsigned char searched;     /* the implicit rule search was made */
+    unsigned char can;          /* as a rule's missing prerequisite: MK_CAN be made by a rule, MK_CANNOT, or not asked yet */
+    unsigned char looking;      /* that is being worked out now */
     unsigned char suffix_rule;  /* ".c.o": a rule's name, no file */
     unsigned char is_goal;
 };
@@ -243,6 +246,8 @@ struct mk {
     int stop;                                   /* a mistake was said: the reading or the build ends */
     int all_silent, all_ignore;                 /* .SILENT: and .IGNORE: with no names */
     int delete_on_error;
+    struct tc_buf precious;                     /* .PRECIOUS's patterns, each followed by a 0 */
+    struct tc_buf own_suffixes;                 /* the suffixes the makefiles named: all that -r leaves */
     int export_all;                             /* export alone */
     int builtin;                                /* the built-in text is being read */
     int rules_done;                             /* the suffix rules were made pattern rules */
@@ -258,7 +263,9 @@ struct mk {
     struct mk_file *cur;                        /* the target whose recipe is expanded: $@ and the rest */
 
     /* building */
-    long search_steps;
+    long search_steps;                          /* rules looked at for the target being searched for */
+    long search_total;                          /* and in the whole run (a test reads it) */
+    int search_over, chain_cut;                 /* that search passed MK_SEARCH_MAX; it was cut at MK_CHAIN_DEPTH */
     long ncmds;                                 /* commands run, or said under -n */
     int question_hit;
     int future_said;

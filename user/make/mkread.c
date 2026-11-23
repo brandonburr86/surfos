@@ -602,8 +602,11 @@ static int special(struct reader *r, const char *t, const struct tc_buf *deps) {
     else if(!strcmp(t, ".DELETE_ON_ERROR")) m->delete_on_error = 1;
     else if(!strcmp(t, ".EXPORT_ALL_VARIABLES")) m->export_all = 1;
     else if(!strcmp(t, ".SUFFIXES")) {
-        if(s == end) m->suffixes.len = 0;       /* with no names: none are left */
+        if(s == end) m->suffixes.len = m->own_suffixes.len = 0;         /* with no names: none are left */
         for(; s < end; s += strlen(s) + 1) {
+            /* what a makefile names is kept apart too: -r, which may come as late as the last makefile's
+               MAKEFLAGS, leaves these and takes the built-in ones away (mk_rules_finish()) */
+            if(!m->builtin && tc_buf_put(&m->own_suffixes, s, strlen(s) + 1)) { mk_nomem(m); break; }
             if(mk_known_suffix(m, s, strlen(s))) continue;
             if(tc_buf_put(&m->suffixes, s, strlen(s) + 1)) { mk_nomem(m); break; }
         }
@@ -611,10 +614,13 @@ static int special(struct reader *r, const char *t, const struct tc_buf *deps) {
         if(s == end && silent) m->all_silent = 1;
         if(s == end && ignore) m->all_ignore = 1;
         for(; s < end; s += strlen(s) + 1) {
-            /* .PRECIOUS, as GNU's has it: the targets it names are never deleted. A pattern there is about the
-               files in the middle of a chain of rules, which this make never deletes anyway, and with no names
-               it says nothing (unlike .SILENT and .IGNORE). */
-            if(precious && strchr(s, '%')) continue;
+            /* .PRECIOUS, as GNU's has it: the targets it names are never deleted, and a pattern there (%.o) is
+               for every target made by an implicit rule with that target pattern (mk_implicit() marks them).
+               With no names it says nothing (unlike .SILENT and .IGNORE). */
+            if(precious && strchr(s, '%')) {
+                if(tc_buf_put(&m->precious, s, strlen(s) + 1)) { mk_nomem(m); break; }
+                continue;
+            }
             f = mk_file_get(m, s, strlen(s), 1);
             if(!f) break;
             if(precious) f->precious = 1;
@@ -852,9 +858,9 @@ int mk_read(struct mk *m, const char *path, int optional) {
     if(!err && b.len && memchr(b.p, 0, b.len)) err = -EINVAL;
     if(err) {
         tc_buf_free(&b);
-        /* -include passes over a file that is not there, and nothing else: one that is there and cannot be
-           read, or is no makefile, was meant to be read */
-        if(optional && (err == -ENOENT || err == -ENOTDIR)) return 0;
+        /* -include passes over a file that is not there (a name too long to be one's is not there either), and
+           nothing else: one that is there and cannot be read, or is no makefile, was meant to be read */
+        if(optional && (err == -ENOENT || err == -ENOTDIR || err == -ENAMETOOLONG)) return 0;
         if(err == -ENOMEM) mk_nomem(m);
         else if(m->file) mk_error(m, "%s: %s", path, err == -EINVAL ? "a makefile is text, and this has a 0 byte" : strerror(-err));
         else mk_error(m, "*** %s: %s.  Stop.", path, err == -EINVAL ? "a makefile is text, and this has a 0 byte" : strerror(-err));

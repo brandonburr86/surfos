@@ -18,9 +18,14 @@ from that description:
   - a rule whose target is % alone is not tried for a name with a known suffix or one that some
     other pattern matches: nothing looks for x.c.o;
   - first a rule all of whose prerequisites are there or are named in a makefile, then one whose
-    missing prerequisites another implicit rule can make (MK_CHAIN_DEPTH rules at most, no rule
-    twice in a chain, MK_SEARCH_MAX rules and names tried in all, and giving up is said);
+    missing prerequisites another implicit rule can make: never one whose target is % alone
+    (GNU's makes no file in the middle of a chain with one), no rule twice in a chain,
+    MK_CHAIN_DEPTH rules at most;
   - among those that apply, the one whose % matched least, and of equals the first.
+
+Whether a name can be made is worked out once in a run and kept (search()). The two limits,
+MK_SEARCH_MAX rules looked at for one target and MK_CHAIN_DEPTH, end the build with the target's
+name when they decide anything: a search given up must never pass for "there is no rule".
 
 What it does not do: delete the files in the middle of a chain afterwards. Nothing make did not
 itself write is ever removed.
@@ -146,6 +151,13 @@ int mk_rules_finish(struct mk *m) {
 
     if(m->rules_done) return 0;
     m->rules_done = 1;
+    if(m->o.no_builtin) {                       /* -r: only the suffixes the makefiles named, wherever the -r came from */
+        m->suffixes.len = 0;
+        if(m->own_suffixes.len && tc_buf_put(&m->suffixes, m->own_suffixes.p, m->own_suffixes.len)) {
+            mk_nomem(m);
+            return -1;
+        }
+    }
     for(f = m->file_first; f; f = f->next) {
         if(!f->is_target || !f->cmd || f->deps || f->name[0] != '.' || strchr(f->name, '/')) continue;
         if(m->o.no_builtin && f->cmd->builtin) continue;       /* -r, also when a makefile put it into MAKEFLAGS */
@@ -191,8 +203,18 @@ static struct mk_file *dep_file(struct mk *m, const struct mk_pdep *d, const cha
     return g;
 }
 
-/* 1 and the rule, 0 when none applies, -1 for trouble */
-static int search(struct mk *m, struct mk_file *f, int depth, struct found *out) {
+/* Can f be made by an implicit rule, and by which? 1 and the rule, 0 when none applies, -1 for
+   trouble (no memory, or the search passed MK_SEARCH_MAX: m->search_over).
+
+   depth 0 is the search for a target; deeper ones ask whether a rule's missing prerequisite
+   could be made in its turn. There a rule whose target is % alone is never tried (GNU's does
+   not make a file in the middle of a chain with one), any rule that applies will do, and the
+   answer is kept in the file (can), so that each name is worked out once in a run and the work
+   is names times rules, not rules to the power of the chain's length. An answer "no" is kept
+   only when nothing cut the search short on the way (*cut): a rule that was in use further up,
+   a name being worked out further up, or the chain's limit; such a "no" could be a "yes" from
+   somewhere else. */
+static int search(struct mk *m, struct mk_file *f, int depth, struct found *out, int *cut) {
     const char *name = f->name;
     size_t n = strlen(name), dir = mk_dir_len(name, n);
     struct mk_prule *r;
@@ -200,40 +222,59 @@ static int search(struct mk *m, struct mk_file *f, int depth, struct found *out)
     struct mk_file *g;
     struct found fo, best, sub;
     struct mk_str stem;
-    int typed, pass, ok, slash, got, fits;
+    int typed = 1, pass, ok, slash, got, fits, below;
 
-    typed = mk_ends_with_suffix(m, name, n) != 0;
-    for(r = m->prules; r && !typed; r = r->next) {
-        if(++m->search_steps > MK_SEARCH_MAX) return 0;
-        if(r->any) continue;
-        slash = strchr(r->target, '/') != NULL;
-        typed = slash ? mk_pat_match(r->target, strlen(r->target), name, n, &stem)
-                      : mk_pat_match(r->target, strlen(r->target), name + dir, n - dir, &stem);
-        if(typed && !stem.n) typed = 0;
+    if(!depth) {
+        typed = mk_ends_with_suffix(m, name, n) != 0;
+        for(r = m->prules; r && !typed; r = r->next) {
+            if(r->any) continue;
+            slash = strchr(r->target, '/') != NULL;
+            typed = slash ? mk_pat_match(r->target, strlen(r->target), name, n, &stem)
+                          : mk_pat_match(r->target, strlen(r->target), name + dir, n - dir, &stem);
+            if(typed && !stem.n) typed = 0;
+        }
     }
     best.rule = NULL;
     best.stem.n = 0;
     for(pass = 0; pass < 2 && !best.rule; pass++) {
-        for(r = m->prules; r; r = r->next) {
-            if(++m->search_steps > MK_SEARCH_MAX) return 0;   /* every rule looked at counts, not only its prerequisites */
-            if(!r->cmd || r->in_use || (r->any && typed)) continue;
+        for(r = m->prules; r && !(best.rule && depth); r = r->next) {
+            m->search_total++;
+            if(++m->search_steps > MK_SEARCH_MAX) {            /* every rule looked at counts */
+                m->search_over = 1;
+                return -1;
+            }
+            if(!r->cmd || (r->any && typed)) continue;
             slash = strchr(r->target, '/') != NULL;
             fo.rule = r;
             fo.dir = slash ? 0 : dir;
             if(!mk_pat_match(r->target, strlen(r->target), name + fo.dir, n - fo.dir, &fo.stem) || !fo.stem.n) continue;
+            if(r->in_use) {                     /* no rule twice in one chain */
+                *cut = 1;
+                continue;
+            }
             if(best.rule && fo.stem.n >= best.stem.n) continue;
             ok = 1;
             for(d = r->deps; d && ok; d = d->next) {
-                if(++m->search_steps > MK_SEARCH_MAX) return 0;
                 g = dep_file(m, d, name, &fo, &fits);
                 if(!g && fits) return -1;
                 if(!g || g == f) { ok = 0; break; }
                 if(g->mentioned || g->is_target || (!g->phony && mk_exists(m, g))) continue;
-                if(!pass || depth >= MK_CHAIN_DEPTH) { ok = 0; break; }
-                r->in_use = 1;
-                got = search(m, g, depth + 1, &sub);
-                r->in_use = 0;
+                if(!pass || g->can == MK_CANNOT) { ok = 0; break; }     /* the first time round only what is there counts */
+                if(g->can == MK_CAN) continue;
+                if(g->looking || depth + 1 >= MK_CHAIN_DEPTH) {
+                    if(!g->looking) m->chain_cut = 1;
+                    *cut = 1;
+                    ok = 0;
+                    break;
+                }
+                r->in_use = g->looking = 1;
+                below = 0;
+                got = search(m, g, depth + 1, &sub, &below);
+                r->in_use = g->looking = 0;
                 if(got < 0) return -1;
+                if(got) g->can = MK_CAN;
+                else if(!below) g->can = MK_CANNOT;
+                else *cut = 1;
                 if(!got) ok = 0;
             }
             if(ok) best = fo;
@@ -245,21 +286,37 @@ static int search(struct mk *m, struct mk_file *f, int depth, struct found *out)
 }
 
 /* f has no recipe of its own: the implicit rule for it, if there is one, gives it its
-   prerequisites (before the ones f has, so that $< is the rule's first) and its recipe. */
+   prerequisites (before the ones f has, so that $< is the rule's first) and its recipe.
+   A search that had to be given up is a mistake that ends the build, never "no rule": the
+   target would be left as it is and the build would look done. */
 int mk_implicit(struct mk *m, struct mk_file *f) {
     struct mk_dep *old, *tail;
     struct mk_pdep *d;
     struct mk_file *g;
     struct found fo;
     struct tc_buf b;
-    int r, fits;
+    const char *p, *end;
+    int r, fits, cut = 0;
 
     if(f->searched) return f->cmd != NULL;
     f->searched = 1;
     m->search_steps = 0;
-    r = search(m, f, 0, &fo);
-    if(m->search_steps > MK_SEARCH_MAX)
-        tc_say(m->diag, TC_WARNING, NULL, 0, "the search for a rule that makes '%s' was given up after %ld tries", f->name, MK_SEARCH_MAX);
+    m->search_over = m->chain_cut = 0;
+    f->looking = 1;
+    r = search(m, f, 0, &fo, &cut);
+    f->looking = 0;
+    if(m->search_over) {
+        tc_say(m->diag, TC_ERROR, NULL, 0, "*** the search for a rule that makes '%s' took more than %ld steps.  Stop.", f->name,
+               MK_SEARCH_MAX);
+        m->stop = 1;
+        return -1;
+    }
+    if(!r && m->chain_cut) {
+        tc_say(m->diag, TC_ERROR, NULL, 0, "*** a rule for '%s' may need more than %d implicit rules one after another.  Stop.",
+               f->name, MK_CHAIN_DEPTH);
+        m->stop = 1;
+        return -1;
+    }
     if(r <= 0) return r;
     old = f->deps;
     tail = f->deps_tail;
@@ -285,5 +342,9 @@ int mk_implicit(struct mk *m, struct mk_file *f) {
     tc_buf_free(&b);
     if(!f->stem) return -1;
     f->cmd = fo.rule->cmd;
+    /* .PRECIOUS: %.o keeps every target made by a rule whose target pattern is %.o, as GNU's does */
+    p = m->precious.p;
+    end = p ? p + m->precious.len : p;
+    for(; p < end; p += strlen(p) + 1) if(!strcmp(p, fo.rule->target)) f->precious = 1;
     return 1;
 }
