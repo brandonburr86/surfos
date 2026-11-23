@@ -369,58 +369,83 @@ static int sj_dive(jmp_buf env, int depth, int val) {
     return sj_dive(env, depth - 1, val) + a + b + c + frame[0];
 }
 
-/* where a called function's variables are: the same place every time, unless a jump left the stack somewhere else */
+/* Where a called function's variables are: the same place every time, unless a jump left the stack pointer somewhere
+   else. It is called through a pointer the compiler may not look through, so that it is a call at every level:
+   called by name, GCC at -O2 makes it part of its caller, where the address says nothing of the stack pointer. */
 static unsigned long sj_stack(void) {
     volatile int here = 0;
     return (unsigned long)&here;
 }
+static unsigned long (*volatile sj_probe)(void) = sj_stack;
 
+/* setjmp() stands only where the standard lets it (7.13.1.1): as the whole test of an if or a switch, or there
+   compared with a constant. Its value is never assigned: what came back is kept by the branch it led to. */
 static int mode_setjmp(void) {
-    volatile int count = 0, round;
+    volatile int count = 0, round, got = 0, inner = 0;
     volatile unsigned long first_at = 0, at;
     int kept1 = atoi("1111"), kept2 = atoi("2222"), kept3 = atoi("3333"), kept4 = atoi("4444");
-    int r;
 
-    r = setjmp(sj_outer);
-    if(r == 0) {
+    switch(setjmp(sj_outer)) {
+    case 0:
         check(count == 0, "the first return is 0, once");
         count = 1;
         longjmp(sj_outer, 7);
         check(0, "longjmp() returned");
+        break;
+    case 7: got = 7; break;
+    default: got = -1;
     }
-    check(r == 7 && count == 1, "the second return has longjmp()'s value");
+    check(got == 7 && count == 1, "the second return has longjmp()'s value");
     check(kept1 == 1111 && kept2 == 2222 && kept3 == 3333 && kept4 == 4444, "the caller's variables after a jump");
 
-    r = setjmp(sj_outer);
-    if(r == 0) longjmp(sj_outer, 0);
-    check(r == 1, "a value of 0 comes back as 1");
+    got = 0;
+    switch(setjmp(sj_outer)) {
+    case 0: longjmp(sj_outer, 0);
+    case 1: got = 1; break;
+    default: got = -1;
+    }
+    check(got == 1, "a value of 0 comes back as 1");
 
-    r = setjmp(sj_outer);
-    if(r == 0) sj_dive(sj_outer, 60, -5);
-    check(r == -5, "a jump from 60 calls down");
+    got = 0;
+    switch(setjmp(sj_outer)) {
+    case 0: sj_dive(sj_outer, 60, -5); break;
+    case -5: got = -5; break;
+    default: got = -1;
+    }
+    check(got == -5, "a jump from 60 calls down");
     check(kept1 == 1111 && kept2 == 2222 && kept3 == 3333 && kept4 == 4444, "the caller's variables after the deep jump");
 
     /* two notes at once: the inner jump lands at the inner one, the outer at the outer */
     count = 0;
-    r = setjmp(sj_outer);
-    if(r == 0) {
-        int in = setjmp(sj_inner);
-        if(in == 0) sj_dive(sj_inner, 5, 21);
-        check(in == 21, "the inner note");
+    got = 0;
+    switch(setjmp(sj_outer)) {
+    case 0:
+        switch(setjmp(sj_inner)) {
+        case 0: sj_dive(sj_inner, 5, 21); break;
+        case 21: inner = 21; break;
+        default: inner = -1;
+        }
+        check(inner == 21, "the inner note");
         count = count + 1;
         sj_dive(sj_outer, 5, 22);
+        break;
+    case 22: got = 22; break;
+    default: got = -1;
     }
-    check(r == 22 && count == 1, "the outer note");
+    check(got == 22 && count == 1, "the outer note");
 
-    /* again and again: the stack is where it was after every jump, however deep it came from. sj_stack() is
-       called from one place: at -O2 two calls in one function need not find the stack pointer in the same place */
-    for(round = 0; round < 20000; round = round + 1) {
-        if(setjmp(sj_outer) == 0) sj_dive(sj_outer, round % 7, round + 1);
-        at = sj_stack();
+    /* Again and again: the stack pointer is where it was after every jump, however deep it came from. The first
+       time round nothing jumps, and that is the place every later round is held to; sj_probe is called from this
+       one line, since two calls in one function need not find the stack pointer in the same place. */
+    for(round = 0; round <= 20000; round = round + 1) {
+        if(round > 0) {
+            if(setjmp(sj_outer) == 0) sj_dive(sj_outer, round % 7, round);
+        }
+        at = sj_probe();
         if(round == 0) first_at = at;
         else if(at != first_at) break;
     }
-    check(round == 20000, "the stack pointer after 20000 jumps");
+    check(round == 20001, "the stack pointer after 20000 jumps");
     return finish("setjmp");
 }
 
