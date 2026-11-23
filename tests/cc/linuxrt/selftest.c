@@ -6,10 +6,12 @@ File: selftest.c  Date: 11/22/26
 A libsurf program run as an i386 Linux program (tests/cc/linuxrt/syscalls.c and crt0.S), which
 make unittest builds with GCC and runs in a folder of its own with the arguments "one" and "two
 words": what main() is given, files through libsurf's stdio and through the calls themselves,
-errno, memory, the clock; and two things only an i386 program can show: that GCC's code for a
-64-bit division links against libcc.a alone (no libgcc is on its link line), and that setjmp()
-and longjmp() give back the registers (regs.S). It ends with "LINUXRT PASS", or says what failed
-and exits with status 1.
+errno, memory, the clock; SurfOS's limits, which the shim keeps (16 descriptors, 128 MB, 4 MB of
+stack); and two things only an i386 program can show: that GCC's code for a 64-bit division
+links against libcc.a alone (no libgcc is on its link line; all six functions are called), and
+that setjmp() and longjmp() give back the registers (regs.S). It ends with "LINUXRT PASS", or
+says what failed and exits with status 1. "selftest stack" uses 6 MB of stack and must not live
+to say so.
 */
 
 #include <stdio.h>
@@ -24,6 +26,8 @@ and exits with status 1.
 #include <surf.h>
 
 int setjmp_regs(void);
+unsigned long long __udivmoddi4(unsigned long long n, unsigned long long d, unsigned long long *rem);
+long long __divmoddi4(long long n, long long d, long long *rem);
 
 static int bad;
 
@@ -111,16 +115,66 @@ static void division(void) {
     volatile unsigned long long un = 10000000000000000000ull, ud = 1000000007ull;
     volatile long long sn = -9000000000000000000ll, sd = 123456789ll;
 
+    unsigned long long ur = 0;
+    long long sr = 0;
+
     check(un / ud == 9999999930ull && un % ud == 490ull, "unsigned 64-bit division");
     check(sn / sd == -72900000663ll && sn % sd == -48148893ll, "signed 64-bit division");
+    /* the two GCC calls only when it optimises, by name */
+    check(__udivmoddi4(un, ud, &ur) == 9999999930ull && ur == 490ull, "__udivmoddi4");
+    check(__divmoddi4(sn, sd, &sr) == -72900000663ll && sr == -48148893ll, "__divmoddi4");
+}
+
+/* about a kilobyte of stack a call */
+static int deep(int n) {
+    volatile char frame[1000];
+
+    frame[0] = (char)n;
+    frame[999] = 1;
+    return n ? deep(n - 1) + frame[999] : frame[0];
+}
+
+/* what SurfOS allows a program, and no more */
+static void limits(void) {
+    int fds[40], n = 0, i, p[2];
+    char *a, *b;
+
+    errno = 0;
+    while(n < 40 && (fds[n] = open("shimfd.txt", O_WRONLY | O_CREAT)) >= 0) n++;
+    check(n > 0 && n < 40 && fds[n - 1] == 15 && errno == EMFILE, "the 16th descriptor is the last, then EMFILE");
+    errno = 0;
+    check(pipe(p) == -1 && errno == EMFILE, "no pipe without two free descriptors");
+    errno = 0;
+    check(dup2(1, 16) == -1 && errno == EBADF, "dup2 past the table");
+    for(i = 0; i < n; i++) close(fds[i]);
+    check(pipe(p) == 0 && close(p[0]) == 0 && close(p[1]) == 0, "a pipe once there is room again");
+    remove("shimfd.txt");
+
+    a = malloc(100u << 20);
+    check(a != NULL, "100 MB");
+    if(a) {
+        a[0] = 1;
+        a[(100u << 20) - 1] = 2;
+    }
+    b = malloc(100u << 20);
+    check(b == NULL, "not 100 MB more: 128 MB is all there is");
+    free(a);
+    free(b);
+
+    check(deep(3000) == 3000, "3 MB of stack");
 }
 
 int main(int argc, char **argv, char **envp) {
+    if(argc == 2 && !strcmp(argv[1], "stack")) {
+        printf("stack: %d calls deep and alive, which SurfOS would not allow\n", deep(6000));
+        return 0;
+    }
     check(argc == 3 && !strcmp(argv[1], "one") && !strcmp(argv[2], "two words") && argv[3] == NULL, "main's arguments");
     check(envp == environ && getenv("LINUXRT_WORD") && !strcmp(getenv("LINUXRT_WORD"), "seen"), "the environment");
     files();
     memory();
     division();
+    limits();
     check(time(NULL) > 1700000000l, "the clock");
     check(!isatty(1), "standard output is not a terminal here");
     check(getpid() > 0, "getpid");

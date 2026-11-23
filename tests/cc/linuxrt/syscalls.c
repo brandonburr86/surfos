@@ -15,7 +15,14 @@ open, close, lseek, stat, fstat, unlink, rename, mkdir, rmdir, chdir, getcwd, du
 ftruncate, sbrk, time, the sleeps, isatty, _exit. Everything that is SurfOS's alone (programs,
 terminals, connections, windows, the kernel's commands) fails with ENOSYS.
 
-Where the two systems differ, this file makes Linux look like SurfOS:
+Where the two systems differ, this file makes Linux look like SurfOS, its limits too, so that a program which
+passes here is not one that SurfOS would stop:
+
+  - 16 descriptors (the kernel's NR_OPEN): open() and pipe() answer EMFILE for a 17th, as SurfOS does, and dup2()
+    EBADF for a number past them.
+  - Memory: sbrk() gives 128 MB and no more. The smoke test's machine has 256 MB, of which a program can have
+    about 145 with the -O0 initrd and some 12 less with the -O2 one (memhog there says 148,416 KB); 128 MB is
+    under both, so what fits here fits there. The stack's 4 MB are crt0.S's.
 
   - struct stat is SurfOS's 40 bytes, filled from Linux's stat64. Its fs is "fat" for a file or a
     directory, "pipefs" for a pipe, "sockfs" for a socket and "devfs" for a device, which is how
@@ -103,13 +110,29 @@ ssize_t read(int fd, void *buf, size_t n) { return (ssize_t)ret(sc(LX_read, fd, 
 /* a pipe nobody reads: Linux ends the program itself (SIGPIPE), with the status libsurf's write() gives it */
 ssize_t write(int fd, const void *buf, size_t n) { return (ssize_t)ret(sc(LX_write, fd, buf, n)); }
 void broken_pipe_exit(int on) { (void)on; }
-int pipe(int fds[2]) { return (int)ret(sc(LX_pipe, fds, 0, 0)); }
+
+/* SurfOS's table of descriptors has NR_OPEN places */
+#define NR_OPEN 16
+
+int pipe(int fds[2]) {
+    if(ret(sc(LX_pipe, fds, 0, 0)) < 0) return -1;
+    if(fds[0] >= NR_OPEN || fds[1] >= NR_OPEN) {
+        sc(LX_close, fds[0], 0, 0);
+        sc(LX_close, fds[1], 0, 0);
+        errno = EMFILE;
+        return -1;
+    }
+    return 0;
+}
 int close(int fd) { return (int)ret(sc(LX_close, fd, 0, 0)); }
 off_t lseek(int fd, off_t off, int whence) { return (off_t)ret(sc(LX_lseek, fd, off, whence)); }
 int unlink(const char *path) { return (int)ret(sc(LX_unlink, path, 0, 0)); }
 int rmdir(const char *path) { return (int)ret(sc(LX_rmdir, path, 0, 0)); }
 int chdir(const char *path) { return (int)ret(sc(LX_chdir, path, 0, 0)); }
-int dup2(int oldfd, int newfd) { return (int)ret(sc(LX_dup2, oldfd, newfd, 0)); }
+int dup2(int oldfd, int newfd) {
+    if(newfd < 0 || newfd >= NR_OPEN) { errno = EBADF; return -1; }
+    return (int)ret(sc(LX_dup2, oldfd, newfd, 0));
+}
 int fsync(int fd) { return (int)ret(sc(LX_fsync, fd, 0, 0)); }
 void sync(void) { sc(LX_sync, 0, 0, 0); }
 pid_t getpid(void) { return (pid_t)sc(LX_getpid, 0, 0, 0); }
@@ -118,7 +141,13 @@ int rename(const char *from, const char *to) { return (int)ret(sc(LX_rename, fro
 int yield(void) { return (int)sc(LX_sched_yield, 0, 0, 0); }
 
 int open(const char *path, int flags, ...) {
-    return (int)ret(sc(LX_open, path, flags, 0666));
+    long fd = ret(sc(LX_open, path, flags, 0666));
+    if(fd >= NR_OPEN) {
+        sc(LX_close, fd, 0, 0);
+        errno = EMFILE;
+        return -1;
+    }
+    return (int)fd;
 }
 
 int creat(const char *path, mode_t mode) {
@@ -177,8 +206,9 @@ char *getcwd(char *buf, size_t size) {
 
 /* The memory malloc() grows into. Linux's own break cannot be counted on for a program at 0x40000000 (the build's
    container gives it none at all), so the first call sets aside one stretch of addresses, which costs nothing
-   until it is written to, and the break moves inside it: as much as there is room for, from 1 GB down. */
-#define HEAP_MOST  (1024ul << 20)
+   until it is written to, and the break moves inside it: 128 MB, which is what a program can count on where
+   SurfOS is tested (the header says how that was found), or less if Linux has less. */
+#define HEAP_MOST  (128ul << 20)
 #define HEAP_LEAST (16ul << 20)
 
 void *sbrk(intptr_t incr) {
