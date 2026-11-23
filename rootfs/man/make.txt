@@ -81,8 +81,10 @@ MACROS
     $+  $^ with repeats         $(@D) $(@F)  a folder, a file's name
 
     CC is cc, and CFLAGS, CPPFLAGS, LDFLAGS and LDLIBS are used by
-    the built-in rules. MAKE is make itself by its whole path, for a
-    command that starts another; MAKEFLAGS takes the options and the
+    the built-in rules. MAKE is the words that start make again from
+    a command: make's name as it was found on PATH, or its whole path
+    with a \ before each character the shell would not take as part
+    of one word. MAKEFLAGS takes the options and the
     command line's macros to it, and what a makefile adds to it
     (MAKEFLAGS += -k; also -s -n -i -q -B -r) is in force once the
     makefiles are read. Also CURDIR, MAKELEVEL, MAKECMDGOALS and
@@ -105,7 +107,12 @@ RULES
                         matches when the prerequisite is there or can
                         be made. Of several the one whose % matches
                         least; with no commands it takes a built-in
-                        rule away.
+                        rule away. A missing prerequisite may be made
+                        by another pattern rule, up to 8 in a row,
+                        but not by one whose target is % alone. A
+                        search that has to be given up, there or
+                        after a million rules looked at, ends make
+                        with the target's name.
     a.o b.o: %.o: %.c   The same for these targets only.
     .c.o:               The old way to say %.o: %.c, for the suffixes
                         of .SUFFIXES (.o .c .s .S; .SUFFIXES: alone
@@ -117,7 +124,9 @@ RULES
     .IGNORE: [names]    As -i.
     .DELETE_ON_ERROR:   A target whose commands failed after writing
                         it is removed.
-    .PRECIOUS: names    But never these.
+    .PRECIOUS: names    But never these; and with a pattern (%.o),
+                        never what a rule with that target pattern
+                        made.
 
 COMMANDS
     Each line is expanded and then run by itself, through surfsh:
