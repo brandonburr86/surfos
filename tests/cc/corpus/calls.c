@@ -17,7 +17,7 @@ static unsigned char ret_uchar(int v) { return (unsigned char)v; }
 static short ret_short(int v) { return (short)v; }
 static unsigned short ret_ushort(int v) { return (unsigned short)v; }
 static _Bool ret_bool(int v) { return v; }
-static long long ret_ll(int hi, unsigned lo) { return ((long long)hi << 32) | lo; }
+static long long ret_ll(int hi, unsigned lo) { return (long long)hi * 4294967296ll + lo; }
 static unsigned long long ret_ull(void) { return 0xFEDCBA9876543210ull; }
 static float ret_float(int v) { return v / 4.0f; }
 static double ret_double(int v) { return v / 8.0; }

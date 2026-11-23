@@ -86,7 +86,7 @@ int main(void) {
     printf("%d %d %d %d %d\n", (*row)[0], row[1][2], *(*(grid + 3) + 1), (int)(row - grid), (int)sizeof(*row));
     printf("%d %d %d\n", sum2(grid, 4), sum2(grid + 2, 2), (int)((char *)(grid + 1) - (char *)grid));
     p = &grid[1][0];
-    printf("%d %d\n", p[2], *(p + 3));
+    printf("%d %d\n", p[2], *(p + 1));
 
     /* structures: the step is the structure's size */
     for(i = 0; i < 5; i++) { recs[i].tag = (char)('a' + i); recs[i].d = i * 1.5; recs[i].s = (short)(i * 100); }

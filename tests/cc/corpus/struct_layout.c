@@ -35,7 +35,17 @@ struct with_enum { char c; enum color e; _Bool b; float f; };
 #define OFF(type, member) printf("  %-20s at %2d\n", #member, (int)offsetof(type, member))
 
 /* alignment as a structure shows it: where a member of the type lands after one char */
-#define ALIGN(type) ((int)offsetof(struct { char c; type m; }, m))
+#define AFTER_CHAR(name, type) struct after_##name { char c; type m; }
+#define ALIGN(name) ((int)offsetof(struct after_##name, m))
+AFTER_CHAR(char, char);
+AFTER_CHAR(short, short);
+AFTER_CHAR(int, int);
+AFTER_CHAR(long, long);
+AFTER_CHAR(llong, long long);
+AFTER_CHAR(float, float);
+AFTER_CHAR(double, double);
+AFTER_CHAR(ldouble, long double);
+AFTER_CHAR(pointer, void *);
 
 int main(void) {
     struct c_d cd[2];
@@ -65,8 +75,8 @@ int main(void) {
     SHOW(struct with_enum); OFF(struct with_enum, e); OFF(struct with_enum, b); OFF(struct with_enum, f);
 
     printf("alignment: char %d short %d int %d long %d long long %d float %d double %d long double %d pointer %d\n",
-           ALIGN(char), ALIGN(short), ALIGN(int), ALIGN(long), ALIGN(long long), ALIGN(float), ALIGN(double),
-           ALIGN(long double), ALIGN(void *));
+           ALIGN(char), ALIGN(short), ALIGN(int), ALIGN(long), ALIGN(llong), ALIGN(float), ALIGN(double),
+           ALIGN(ldouble), ALIGN(pointer));
     printf("arrays: %d %d %d %d\n", (int)sizeof(cd), (int)((char *)&cd[1] - (char *)&cd[0]), (int)sizeof(int[3][5]),
            (int)sizeof(struct c_i[4]));
     printf("flexible: %d\n", (int)(&with_room.f.tail[3] - (char *)&with_room.f));
