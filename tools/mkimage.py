@@ -382,21 +382,56 @@ def make_devstick(out, kernel, initrd, size_mb=512):
 INCLUDE_LINE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*(["<])([^">\n]+)[">]')
 
 
+def in_comment_after(line, inside):
+    """is the end of this line inside a /* */ comment, given whether its start was? A // comment and a string or
+    character constant hide a /* that stands in them."""
+    i, n = 0, len(line)
+    while i < n:
+        if inside:
+            j = line.find(b'*/', i)
+            if j < 0:
+                return True
+            inside, i = False, j + 2
+        elif line[i:i + 1] in (b'"', b"'"):
+            quote = line[i:i + 1]
+            i += 1
+            while i < n and line[i:i + 1] != quote:
+                i += 2 if line[i:i + 1] == b'\\' else 1
+            i += 1
+        elif line[i:i + 2] == b'//':
+            return False
+        elif line[i:i + 2] == b'/*':
+            inside, i = True, i + 2
+        else:
+            i += 1
+    return inside
+
+
+def include_lines(text):
+    """(line, what an #include on it names or None) for each line of a header; a line that begins inside a
+    comment names nothing, whatever it looks like"""
+    inside = False
+    for line in text.splitlines(keepends=True):
+        yield line, None if inside else INCLUDE_LINE.match(line)
+        inside = in_comment_after(line, inside)
+
+
 def header_text(path, src, depth=0):
-    """a header's bytes, with every quoted include of a file outside src replaced by that file's own"""
+    """a header's bytes, with every quoted include of a file outside src replaced by that file's own. The text put
+    in ends its last line, whether the file did or not: what follows in the header starts a line of its own."""
     if depth > 8:
         sys.exit(f'{path}: includes nested too deep')
     with open(path, 'rb') as f:
-        lines = f.read().splitlines(keepends=True)
+        text = f.read()
     out = []
-    for line in lines:
-        m = INCLUDE_LINE.match(line)
+    for line, m in include_lines(text):
         if m and m.group(1) == b'"':
             target = os.path.normpath(os.path.join(os.path.dirname(path), m.group(2).decode()))
             if os.path.commonpath([src, target]) != src:
                 if not os.path.isfile(target):
                     sys.exit(f'{path}: "{m.group(2).decode()}" is not there')
-                out.append(header_text(target, src, depth + 1))
+                inner = header_text(target, src, depth + 1)
+                out.append(inner if inner.endswith(b'\n') or not inner else inner + b'\n')
                 continue
         out.append(line)
     return b''.join(out)
@@ -420,8 +455,7 @@ def make_headers(dest, src):
         for n in names:
             path = os.path.join(root, n)
             with open(path, 'rb') as f:
-                for line in f.read().splitlines():
-                    m = INCLUDE_LINE.match(line)
+                for line, m in include_lines(f.read()):
                     if not m:
                         continue
                     name = m.group(2).decode()

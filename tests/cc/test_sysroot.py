@@ -85,6 +85,34 @@ class Sysroot(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             self.assertIn('gone.h', r.stdout)
 
+    def test_the_text_put_in_ends_its_line(self):
+        """a file with no newline at its end, and a declaration after the line that named it"""
+        with tempfile.TemporaryDirectory(prefix='surfos-sysroot-') as tmp:
+            src, outside = Path(tmp) / 'src', Path(tmp) / 'kernel'
+            src.mkdir()
+            outside.mkdir()
+            (outside / 'k.h').write_bytes(b'#ifndef K_H\n#define K_H\nint before;\n#endif')
+            (src / 'a.h').write_text('#include "../kernel/k.h"\nint after;\n')
+            r = headers(Path(tmp) / 'dest', src)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertEqual((Path(tmp) / 'dest' / 'a.h').read_text(), '#ifndef K_H\n#define K_H\nint before;\n#endif\nint after;\n')
+
+    def test_an_include_in_a_comment_is_text(self):
+        with tempfile.TemporaryDirectory(prefix='surfos-sysroot-') as tmp:
+            src, outside = Path(tmp) / 'src', Path(tmp) / 'kernel'
+            src.mkdir()
+            outside.mkdir()
+            (outside / 'k.h').write_text('int k;\n')
+            text = ('/* how the kernel\'s file is named:\n#include "../kernel/k.h"\n#include "../kernel/not-there.h"\n*/\n'
+                    'char *s = "/* no comment";\n#include "../kernel/k.h"\n// a line comment /* opens nothing\n'
+                    '#include "../kernel/k.h"\n')
+            (src / 'a.h').write_text(text)
+            r = headers(Path(tmp) / 'dest', src)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertEqual((Path(tmp) / 'dest' / 'a.h').read_text(),
+                             '/* how the kernel\'s file is named:\n#include "../kernel/k.h"\n#include "../kernel/not-there.h"\n*/\n'
+                             'char *s = "/* no comment";\nint k;\n// a line comment /* opens nothing\nint k;\n')
+
 
 if __name__ == '__main__':
     unittest.main()
