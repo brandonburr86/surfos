@@ -1,0 +1,17 @@
+4 arguments, then a null pointer: 1
+  1: [first argument] 14
+  2: [42] 2
+  3: [ff] 2
+  4: [last-one] 8
+argv[0] is a name: 1
+as numbers: 42 255
+getenv: corpus 1
+envp and environ: 11 1
+after setenv: changed
+fgets: the first line
+getchar: U P P E R   C A S E
+pushed back: a
+the rest: 7 lines, 3 cut, 117 letters, sum 1000000
+at the end: 1 0 1
+read() after the end: 0
+[status 5]
