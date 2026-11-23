@@ -28,7 +28,8 @@ itself, the wait and the clock are tests/host/test_make.c's, on a clock of its o
 
 Not compared: standard error (the wording is each make's own; SurfOS's must say something whenever its status is not 0),
 and -p. After the corpus come a few checks of the program alone, which no other make can be asked: $(MAKE) when make was
-started by a relative path, and MAKEFLAGS as another make would have left it."""
+started by a relative path or from a folder with a blank in its name, and MAKEFLAGS as another make, or a hand, would
+have left it."""
 
 import os
 import re
@@ -57,7 +58,7 @@ OURS = os.path.abspath(args[0])
 ONLY = set(args[1:])
 
 checks = failures = skipped = 0
-OWN = 9                                         # own_checks()'s
+OWN = 15                                        # own_checks()'s
 BIN = OURS
 
 
@@ -317,6 +318,10 @@ def own_checks():
         with open(os.path.join(root, name), 'w', encoding='utf-8') as f:
             f.write(text)
 
+    def gone(name):
+        if os.path.exists(os.path.join(root, name)):
+            os.remove(os.path.join(root, name))
+
     def run(argv, cwd='.', **more):
         p = subprocess.run(argv, cwd=os.path.join(root, cwd), env=dict(env, **more), stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=TIMEOUT)
@@ -336,12 +341,28 @@ def own_checks():
         # MAKEFLAGS of another make: an option's argument is not this make's letters
         put('flags/Makefile', 'all:\n\t@echo built > out.txt\n')
         for flags in (' -Oline', ' -Iinclude', 'k -j8 -Otarget --jobserver-auth=3,4', ' -I inc -o old.o -W new.c'):
-            if os.path.exists(os.path.join(root, 'flags/out.txt')):
-                os.remove(os.path.join(root, 'flags/out.txt'))
+            gone('flags/out.txt')
             rc, out = run([OURS, '--no-wait'], 'flags', MAKEFLAGS=flags)
             own(f'MAKEFLAGS={flags!r} builds', rc == 0 and os.path.exists(os.path.join(root, 'flags/out.txt')), out)
-        rc, out = run([OURS], 'flags', MAKEFLAGS='t')
-        own('MAKEFLAGS=t is refused', rc == 2 and b'-t' in out, out)
+        for flags in ('t', '--touch', 'kt'):
+            rc, out = run([OURS], 'flags', MAKEFLAGS=flags)
+            own(f'MAKEFLAGS={flags} is refused', rc == 2 and b'-t' in out, out)
+        # (the second review) a bare first word that is not all this make's letters is nobody's dry run; -L has no argument
+        gone('flags/out.txt')
+        rc, out = run([OURS, '--no-wait'], 'flags', MAKEFLAGS='Oline')
+        own('MAKEFLAGS=Oline builds', rc == 0 and os.path.exists(os.path.join(root, 'flags/out.txt')), out)
+        gone('flags/out.txt')
+        rc, out = run([OURS, '--no-wait'], 'flags', MAKEFLAGS='-L -n')
+        own('MAKEFLAGS="-L -n" is a dry run', rc == 0 and not os.path.exists(os.path.join(root, 'flags/out.txt')), out)
+        # $(MAKE) when the folder make was started in has a blank and a quote in its name: one word for the shell
+        odd = "sp ace'q $x"
+        os.makedirs(os.path.join(root, odd, 'bin'))
+        os.symlink(OURS, os.path.join(root, odd, 'bin', 'make'))
+        put(odd + '/Makefile', 'all:\n\t@$(MAKE) -C sub\n\t@cd sub && $(MAKE) again\n')
+        put(odd + '/sub/Makefile', 'all: ; @echo in sub\nagain: ; @echo again in sub\n')
+        for argv in (['bin/make'], [os.path.join(root, odd, 'bin', 'make')]):
+            rc, out = run(argv + ['--no-wait', '--no-print-directory'], odd)
+            own(f'$(MAKE) from a folder with a blank in its name ({argv[0][:8]})', rc == 0 and out == b'in sub\nagain in sub\n', out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

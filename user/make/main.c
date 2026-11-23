@@ -273,21 +273,39 @@ done:
     return status;
 }
 
-/* $(MAKE): make as it was started. A name with a folder in it that does not begin at the root
-   is made whole with the folder make was started in, so that it still names make after -C or a
-   command's cd. A bare name was found on PATH and will be again. */
+/* $(MAKE): the words that start this make again from a command, wherever the command is run.
+   A bare name was found on PATH and will be again. A name with a folder in it that does not
+   begin at the root is made whole with the folder make was started in (it must still name make
+   after -C or a command's cd), and every character of a path that sh or surfsh would not take as
+   part of one word (a blank, a quote, $ and the rest) gets a \ before it, which both keep the
+   next character for. A path with a line end or another control character in it cannot be
+   written so on one command line: it stays as it was typed. */
 static const char *self_name(const char *argv0) {
-    static char whole[2048];
+    static char whole[2048], escaped[4200];
     char start[1024];
+    const char *s;
+    size_t n = 0;
 
-    if(!strchr(argv0, '/') || argv0[0] == '/' || !getcwd(start, sizeof(start))) return argv0;
-    while(argv0[0] == '.' && argv0[1] == '/') {
-        argv0 += 2;
-        while(argv0[0] == '/') argv0++;
+    if(!strchr(argv0, '/')) return argv0;
+    if(argv0[0] != '/' && getcwd(start, sizeof(start))) {
+        s = argv0;
+        while(s[0] == '.' && s[1] == '/') {
+            s += 2;
+            while(s[0] == '/') s++;
+        }
+        if(strlen(start) + strlen(s) + 2 <= sizeof(whole)) {
+            snprintf(whole, sizeof(whole), "%s%s%s", start, start[strlen(start) - 1] == '/' ? "" : "/", s);
+            argv0 = whole;
+        }
     }
-    if(strlen(start) + strlen(argv0) + 2 > sizeof(whole)) return argv0;
-    snprintf(whole, sizeof(whole), "%s%s%s", start, start[strlen(start) - 1] == '/' ? "" : "/", argv0);
-    return whole;
+    for(s = argv0; *s; s++) {
+        if((unsigned char)*s < ' ' || *s == 127 || n + 3 > sizeof(escaped)) return argv0;
+        if(!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || strchr("/._-+,:@%=", *s) ||
+             (unsigned char)*s >= 128)) escaped[n++] = '\\';
+        escaped[n++] = *s;
+    }
+    escaped[n] = 0;
+    return escaped;
 }
 
 int main(int argc, char **argv) {

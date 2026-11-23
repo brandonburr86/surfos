@@ -124,6 +124,7 @@ static const struct {
     { "keep-going", 'k' }, { "no-keep-going", 'S' }, { "stop", 'S' }, { "always-make", 'B' }, { "question", 'q' },
     { "print-data-base", 'p' }, { "ignore-errors", 'i' }, { "no-builtin-rules", 'r' },
     { "environment-overrides", 'e' }, { "print-directory", 'w' }, { "version", 'v' }, { "help", 'h' },
+    { "touch", 't' },
 };
 
 /* --name or --name=value */
@@ -198,16 +199,24 @@ static int flag_letter(struct mk_cmdline *c, int ch, struct tc_diag *d) {
     return ch && strchr("nskSBqpirewt", ch) ? letter(c, ch, d) : 0;
 }
 
-/* MAKEFLAGS. Its first word, when it has no - and no =, is letters. A word with one - is
-   letters too, up to the first that takes an argument in GNU make (-I -O -l -o -W -j -f -C -E
-   -L): what follows that letter in the word is its argument, or the next word is when nothing
-   follows, and both are passed over whole, since "-Oline" is no -n and "-Otarget" no -t. A word
-   with -- is one of this make's long names or nobody's. After -- alone, and for any word with
-   an = and no -, macros. */
+/* MAKEFLAGS: what this make wrote for the make a command starts (mk_flags_text()), what a
+   makefile added to that, or what another make left in the environment.
+
+   - A word with no - in front and an = in it is a macro, wherever it stands.
+   - The first word, when it has neither, is letters, but only when every one of them is a letter
+     this make writes there (or t, which is refused): "Oline" is nobody's dry run.
+   - A word with one - is letters, up to the first that takes an argument in GNU make (-I -O -l
+     -o -W -j -f -C -E): what follows that letter in the word is its argument, or the next word
+     is when nothing follows, and both are passed over whole, since "-Oline" is no -n and
+     "-Otarget" no -t.
+   - A word with -- is one of this make's long names, --touch (refused), or nobody's.
+   - -- alone is only where the macros begin, as this make writes it: a makefile's
+     "MAKEFLAGS += -k" lands after it when the command line had a macro, and is an option all the
+     same. */
 int mk_flags_parse(struct mk_cmdline *c, const char *s, struct tc_diag *d) {
     struct tc_buf w;
     const char *o;
-    int first = 1, macros = 0, skip = 0, r = 0;
+    int first = 1, skip = 0, r = 0;
 
     tc_buf_init(&w);
     while(*s && !r) {
@@ -221,22 +230,20 @@ int mk_flags_parse(struct mk_cmdline *c, const char *s, struct tc_diag *d) {
         if(tc_buf_terminate(&w)) {
             tc_say(d, TC_FATAL, NULL, 0, "*** out of memory.  Stop.");
             r = 2;
-        } else if(macros) r = is_macro(w.p) && list_add(&c->defs, w.p, w.len, d) ? 2 : 0;
-        else if(skip) skip = 0;                 /* the argument of the letter before it */
+        } else if(skip) skip = 0;               /* the argument of the letter before it */
         else if(w.p[0] != '-') {
             if(is_macro(w.p)) r = list_add(&c->defs, w.p, w.len, d) ? 2 : 0;
-            else for(o = first ? w.p : ""; *o && !r; o++) r = flag_letter(c, *o, d);
+            else if(first && strspn(w.p, "nskBqirewt") == w.len) for(o = w.p; *o && !r; o++) r = flag_letter(c, *o, d);
         } else if(w.p[1] != '-') {
             for(o = w.p + 1; *o && !r; o++) {
-                if(strchr("IOlWojfCEL", *o)) {
+                if(strchr("IOlWojfCE", *o)) {
                     if(*o == 'j') c->jobs_said = 1;
                     skip = !o[1] && *o != 'j' && *o != 'l' && *o != 'O';        /* those three may stand alone */
                     break;
                 }
                 r = flag_letter(c, *o, d);
             }
-        } else if(!w.p[2]) macros = 1;
-        else if(known_long(w.p + 2)) r = long_option(c, w.p + 2, d);
+        } else if(w.p[2] && known_long(w.p + 2)) r = long_option(c, w.p + 2, d);
         first = 0;
     }
     tc_buf_free(&w);
@@ -245,7 +252,9 @@ int mk_flags_parse(struct mk_cmdline *c, const char *s, struct tc_diag *d) {
 
 /* After the makefiles are read: MAKEFLAGS as they left it. "MAKEFLAGS += -k" in a makefile
    is this make's -k from then on, as in GNU's; what was decided before the makefiles were
-   read stays (-e, -C, -f). Options only come on this way: the command line's stay. */
+   read stays (-e, -C, -f). Options only come on this way: the command line's stay. The macro
+   is then written anew in this make's own form, so that the make a command starts gets the
+   options before the -- and the macros after it, whatever order the makefile left them in. */
 int mk_flags_reread(struct mk *m, struct mk_cmdline *c) {
     struct mk_macro *v = mk_macro_find(m, "MAKEFLAGS", 9);
     struct mk_cmdline now;
@@ -265,6 +274,9 @@ int mk_flags_reread(struct mk *m, struct mk_cmdline *c) {
         c->o = now.o;
         c->print_dir = now.print_dir;
         m->o = now.o;
+        b.len = 0;
+        if(mk_flags_text(&now, &b)) { mk_nomem(m); r = 2; }
+        else if(mk_macro_set(m, "MAKEFLAGS", 9, b.p, b.len, v->origin, 0) < 0) r = 2;
     }
     mk_cmdline_free(&now);
     tc_buf_free(&b);

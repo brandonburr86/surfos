@@ -149,6 +149,7 @@ static int h_load(void *ctx, const char *path, struct tc_buf *b) {
     (void)ctx;
     if(!strcmp(path, "nul.mk")) return tc_buf_put(b, "A = 1\n\0B = 2\n", 13) ? -ENOMEM : 0;
     if(!strcmp(path, "folder.mk")) return -EISDIR;
+    if(strlen(path) > 255) return -ENAMETOOLONG;
     if(!strcmp(path, "broken.mk")) return -EIO;
     if(!f) return -ENOENT;
     return tc_buf_put(b, f->text, strlen(f->text)) ? -ENOMEM : 0;
@@ -212,6 +213,7 @@ static int h_shell(void *ctx, const char *cmd, struct tc_buf *b) {
     (void)ctx;
     if(!strcmp(cmd, "nostart")) return -ENOENT;
     if(!strcmp(cmd, "nul")) tc_buf_put(b, "CC\0clw\n", 7);
+    else if(!strcmp(cmd, "nulend")) tc_buf_put(b, "x\n\0", 3);
     else if(!strncmp(cmd, "echo ", 5)) {
         tc_buf_puts(b, cmd + 5);
         tc_buf_putc(b, '\n');
@@ -1033,6 +1035,195 @@ static void test_review(void) {
     tc_buf_free(&b);
 }
 
+/* --- the second review -------------------------------------------------------------------- */
+
+/* pairs of pattern rules: %.o from %.s<i>, %.s<i> from %.t<i>, each with a command */
+static void pairs(struct tc_buf *b, int n) {
+    int i;
+
+    b->len = 0;
+    tc_buf_puts(b, "all: a.o\n");
+    for(i = 0; i < n; i++) tc_buf_printf(b, "%%.o: %%.s%d\n\tsay from s%d\n%%.s%d: %%.t%d\n\tsay gen s%d\n", i, i, i, i, i);
+    tc_buf_terminate(b);
+}
+
+/* What the review of the fix round found (the account's "The second fix round"). */
+static void test_review2(void) {
+    struct mk_cmdline c;
+    struct tc_diag d;
+    struct tc_buf b;
+    struct mk_opts o;
+    struct mk *m;
+    char name[400];
+    long steps = 0;
+    int i;
+
+    memset(&o, 0, sizeof(o));
+    memset(&d, 0, sizeof(d));
+    d.say = h_say;
+    o.no_wait = 1;
+    tc_buf_init(&b);
+
+    /* N1: twenty ways to a.o, each a chain of two rules, and only the last one's source is there. The built-in
+       rules stand beside them. The target is made, whether it is missing or stale, and nothing is said. */
+    world();
+    pairs(&b, 20);
+    fs_put("Makefile", b.p, 1);
+    fs_put("a.t19", "", 500);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say gen s19\nsay from s19\n");
+    ERR("");
+    fs_put("a.o", "", 100);                     /* there, and older than what its chain starts from */
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say gen s19\nsay from s19\n");
+    ERR("");
+    OUT("say gen s19\nsay from s19\n");
+    /* the work is names times rules: 45 rules, and the names of three searches (all, a.o, a.s19), 11,695 looks in
+       the whole run. The search that began again at every level took more than 100,000 for a.o alone (and gave up);
+       this one must stay far under that. */
+    reset_texts();
+    m = mk_new(&host, &d, &o);
+    CHECK(m && !mk_read(m, "Makefile", 0) && mk_build(m, NULL, 0) == 0);
+    if(m) steps = m->search_total;
+    mk_free(m);
+    CHECK(steps > 0 && steps < 30000);
+    /* six rules for any name, and a target that none of them makes: no rule, and nothing else to say */
+    world();
+    fs_put("Makefile", "all: prog\n%: %.x0\n\tsay 0\n%: %.x1\n\tsay 1\n%: %.x2\n\tsay 2\n%: %.x3\n\tsay 3\n%: %.x4\n\tsay 4\n"
+                       "%: %.x5\n\tsay 5\n", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    ERR("make: *** No rule to make target 'prog', needed by 'all'.  Stop.\n");
+    fs_put("prog.x5", "", 10);
+    fs_put("README", "", 10);
+    fs_put("Makefile", "all: prog README\n%: %.x0\n\tsay 0\n%: %.x1\n\tsay 1\n%: %.x2\n\tsay 2\n%: %.x3\n\tsay 3\n%: %.x4\n\tsay 4\n"
+                       "%: %.x5\n\tsay 5 $<\n", 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say 5 prog.x5\n");
+    ERR("");
+    /* a rule for any name makes no file in the middle of a chain, as in GNU's */
+    world();
+    fs_put("Makefile", "all: x.b\n%.b: %.a\n\tsay b\n%: %.in\n\tsay any\n", 1);
+    fs_put("x.a.in", "", 10);
+    CHECK(make(&o, NULL, NULL) == 2);
+    ERR("make: *** No rule to make target 'x.b', needed by 'all'.  Stop.\n");
+    /* a limit that is reached is a mistake with the target's name, whether the target is missing or only stale */
+    world();
+    b.len = 0;
+    tc_buf_puts(&b, ".PHONY: all\nall: a.o\n");
+    for(i = 0; i < 1100; i++) tc_buf_printf(&b, "%%.o: %%.s%d\n\tsay %d\n", i, i);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("");
+    ERR("make: *** the search for a rule that makes 'a.o' took more than 1000000 steps.  Stop.\n");
+    fs_put("a.o", "", 100);
+    CHECK(make(&o, NULL, NULL) == 2);
+    OUT("");
+    ERR("make: *** the search for a rule that makes 'a.o' took more than 1000000 steps.  Stop.\n");
+    /* eight rules one after another are a chain; a ninth is said, not passed off as no rule */
+    world();
+    b.len = 0;
+    for(i = 0; i < 9; i++) tc_buf_printf(&b, "%%.a%d: %%.a%d\n\tsay a%d\n", i, i + 1, i);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    fs_put("x.a9", "", 10);
+    CHECK(make(&o, "x.a1", NULL) == 0);
+    CMDS("say a8\nsay a7\nsay a6\nsay a5\nsay a4\nsay a3\nsay a2\nsay a1\n");
+    CHECK(make(&o, "x.a0", NULL) == 2);
+    ERR("make: *** a rule for 'x.a0' may need more than 8 implicit rules one after another.  Stop.\n");
+    fs_put("x.a0", "", 5);
+    CHECK(make(&o, "x.a0", NULL) == 2);
+    OUT("");
+
+    /* N2: .PRECIOUS with a pattern keeps what a rule with that target pattern made, a suffix rule's too */
+    world();
+    o.keep_going = 1;
+    fs_put("Makefile", ".DELETE_ON_ERROR:\n.PRECIOUS: %.o\nall: a.o b.x c.o\n%.o: %.c\n\ttouch $@\n\tfalse\n"
+                       "%.x: %.c\n\ttouch $@\n\tfalse\nc.o: c.c\n\ttouch $@\n\tfalse\n", 1);
+    fs_put("a.c", "", 10); fs_put("b.c", "", 10); fs_put("c.c", "", 10);
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("touch a.o\nfalse\ntouch b.x\nfalse\n(make removes b.x)\ntouch c.o\nfalse\n(make removes c.o)\n");
+    CHECK(fs_find("a.o") && !fs_find("b.x") && !fs_find("c.o"));
+    world();
+    fs_put("Makefile", ".c.o:\n\ttouch $@\n\tfalse\n.DELETE_ON_ERROR:\n.PRECIOUS: %.o\nall: a.o\n", 1);
+    fs_put("a.c", "", 10);
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("touch a.o\nfalse\n");
+    CHECK(fs_find("a.o") != NULL);
+    o.keep_going = 0;
+
+    /* N3: what a makefile adds to MAKEFLAGS when the command line had a macro lands after the --: it is an option
+       all the same, a word with - in front is never a macro, and the makes below get a value in order */
+    world();
+    fs_put("Makefile", "MAKEFLAGS += -k --no-print-directory --x=y\nall: a b\na:\n\tfalse\nb:\n\tsay b\n", 1);
+    mk_cmdline_init(&c);
+    c.o.no_wait = 1;
+    reset_texts();
+    m = mk_new(&host, &d, &c.o);
+    CHECK(m && !mk_define(m, "MAKEFLAGS", " --no-wait -- V=1", MK_O_DEFAULT, 1) && !mk_read(m, "Makefile", 0));
+    if(m) {
+        CHECK(mk_flags_reread(m, &c) == 0 && c.o.keep_going && c.print_dir == -1);
+        CHECK(!strcmp(mk_macro_find(m, "MAKEFLAGS", 9)->value, "k --no-wait --no-print-directory -- V=1"));
+        CHECK(mk_build(m, NULL, 0) == 2);
+        CMDS("false\nsay b\n");
+        same("the environment", __LINE__, envlog.p, "MAKEFLAGS=k --no-wait --no-print-directory -- V=1\n");
+        mk_free(m);
+    }
+    mk_cmdline_free(&c);
+
+    /* N5: -r from a makefile is -r from the command line: only the suffixes the makefiles name are left */
+    world();
+    fs_put("a.c", "", 10);
+    fs_put("Makefile", "MAKEFLAGS += -r\n.c.o:\n\tsay own\nall: a.o\n", 1);
+    mk_cmdline_init(&c);
+    reset_texts();
+    m = mk_new(&host, &d, &c.o);
+    CHECK(m && !mk_define(m, "MAKEFLAGS", "", MK_O_DEFAULT, 1) && !mk_read(m, "Makefile", 0) && !mk_flags_reread(m, &c));
+    if(m) {
+        CHECK(mk_build(m, NULL, 0) == 2);
+        ERR("make: *** No rule to make target 'a.o', needed by 'all'.  Stop.\n");
+        mk_free(m);
+    }
+    mk_cmdline_free(&c);
+    o.no_builtin = 1;
+    fs_put("Makefile", ".c.o:\n\tsay own\nall: a.o\n", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    ERR("make: *** No rule to make target 'a.o', needed by 'all'.  Stop.\n");
+    fs_put("Makefile", ".SUFFIXES: .c .o\n.c.o:\n\tsay own\nall: a.o\n", 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say own\n");
+    o.no_builtin = 0;
+
+    /* N6: MAKEFLAGS written by hand */
+    reset_texts();
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, "-L -n", &d) == 0 && c.o.dry_run);        /* -L takes no argument */
+    mk_cmdline_free(&c);
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, "Oline", &d) == 0 && !c.o.dry_run && !c.o.ignore_errors && !c.o.env_overrides);
+    CHECK(mk_flags_parse(&c, "kRd", &d) == 0 && !c.o.keep_going);       /* not all this make's letters: none taken */
+    CHECK(mk_flags_parse(&c, "ks", &d) == 0 && c.o.keep_going && c.o.silent);
+    CHECK(mk_flags_parse(&c, "--touch", &d) == 2 && mk_flags_parse(&c, "nt", &d) == 2);
+    CHECK(mk_flags_parse(&c, "n -- V=1 -s --frob=1 W=2", &d) == 0 && c.o.silent && c.defs.n == 2);
+    mk_cmdline_free(&c);
+    reset_texts();
+
+    /* the small ones: a 0 byte after the last line end; call of a built-in with too few arguments; $(origin @) in a
+       recipe when a makefile set @; -include of a name too long to be a file's */
+    world();
+    memset(name, 'n', 300);
+    name[300] = 0;
+    b.len = 0;
+    tc_buf_printf(&b, "X := $(shell nulend)\n@ = x\n-include %s\n$(info [$(X)] [$(call firstword)] [$(call subst,a)])\n"
+                      "all: ; say $(origin @) $@\n", name);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    OUT("[x] [] []\nsay automatic all\n");
+    ERR("");
+    tc_buf_free(&b);
+}
+
 /* --- the command line --------------------------------------------------------------------- */
 
 static int parse(struct mk_cmdline *c, const char *line) {
@@ -1076,6 +1267,9 @@ static void test_args(void) {
     CHECK(parse(&c, "-t") == 2);
     ERR("make: -t: nothing on SurfOS can set a file's time\n");
     mk_cmdline_free(&c);
+    CHECK(parse(&c, "--touch") == 2);          /* the long name of -t is refused as -t is */
+    ERR("make: -t: nothing on SurfOS can set a file's time\n");
+    mk_cmdline_free(&c);
     CHECK(parse(&c, "-x") == 2);
     ERR("make: -x is no option of make\n");
     mk_cmdline_free(&c);
@@ -1104,7 +1298,7 @@ static void test_args(void) {
     mk_cmdline_init(&c2);
     CHECK(mk_flags_parse(&c2, " -k -- X=1", &d) == 0 && c2.o.keep_going && c2.defs.n == 1);
     CHECK(mk_flags_parse(&c2, "", &d) == 0);
-    CHECK(mk_flags_parse(&c2, "wRd -j4 --jobserver-auth=3,4 --frob", &d) == 0 && c2.print_dir == 1);   /* another make's own words */
+    CHECK(mk_flags_parse(&c2, "w -Rd -j4 --jobserver-auth=3,4 --frob", &d) == 0 && c2.print_dir == 1);   /* another make's own words */
     CHECK(mk_flags_parse(&c2, "t", &d) == 2);
     mk_cmdline_free(&c2);
     b.len = 0;
@@ -1318,6 +1512,7 @@ int main(int argc, char **argv) {
     test_limits();
     test_memory();
     test_review();
+    test_review2();
     test_args();
     if(argc > 1) test_damaged(argv[1], argc > 2 ? 2000 : 100);
     fs_clear();

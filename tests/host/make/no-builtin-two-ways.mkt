@@ -1,0 +1,20 @@
+-r from a makefile and from the command line are one: a suffix rule of the makefile's own needs its suffixes named.
+@needs 4
+@file Makefile
+MAKEFLAGS += -r
+.c.o:
+	@echo own $< to $@
+all: a.o
+@touch a.c
+@run
+@file Makefile
+.c.o:
+	@echo own $< to $@
+all: a.o
+@run -r
+@file Makefile
+.SUFFIXES: .c .o
+.c.o:
+	@echo own $< to $@
+all: a.o
+@run -r

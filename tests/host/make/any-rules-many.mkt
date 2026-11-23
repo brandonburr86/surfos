@@ -1,0 +1,18 @@
+Six rules for any name: the one whose source is there is used, a file with none is left alone, a target none makes has no rule.
+@file Makefile
+all: prog README
+%: %.x0
+	@echo from x0 $<
+%: %.x1
+	@echo from x1 $<
+%: %.x2
+	@echo from x2 $<
+%: %.x3
+	@echo from x3 $<
+%: %.x4
+	@echo from x4 $<
+%: %.x5
+	@echo from x5 $<
+@touch prog.x5 README
+@run -r
+@run -r other

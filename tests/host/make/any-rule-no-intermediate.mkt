@@ -1,0 +1,9 @@
+A rule for any name makes no file in the middle of a chain.
+@file Makefile
+all: x.b
+%.b: %.a
+	@echo b from $<
+%: %.in
+	@echo any $@ from $<
+@touch x.a.in
+@run -r
