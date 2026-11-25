@@ -144,6 +144,10 @@ struct cpp_opts {
     int no_markers;                             /* -P */
     const char *date, *time;                    /* __DATE__ and __TIME__ as C wants them ("Nov 22 2026",
                                                    "12:00:00"); NULL: the standard's "??? ?? ????" forms */
+    int assembler;                              /* 11/25/26: the text is assembly (cc's .S files), not C: a line
+                                                   whose # is followed by no directive's name goes through as it
+                                                   is (assemblers take # for a comment), a quote need not close
+                                                   on its line, and __ASSEMBLER__ is defined as 1 */
 };
 
 /* path is read through o->files; "-" is not known here (a main reads standard input and serves it). */
@@ -162,7 +166,9 @@ int cc1_run(const struct cc1_opts *o, const char *text, size_t len, struct tc_bu
 /* --- as: the assembler (user/cc/as/) ------------------------------------------------------ */
 
 struct as_opts {
-    const char *name;                           /* for messages, and the object's STT_FILE symbol */
+    const char *name;                           /* for messages only; an object's STT_FILE symbols come from the
+                                                   text's own .file "name" lines, as GNU's as has it, so the same
+                                                   text gives the same bytes however it was named (11/25/26) */
 };
 
 int as_run(const struct as_opts *o, const char *text, size_t len, struct tc_buf *out, struct tc_diag *d);
