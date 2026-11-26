@@ -11,7 +11,9 @@ enum without a negative value is unsigned int.
 Bit-fields are laid out as the ABI says: from the lowest bit up, never across a boundary of the
 declared type's alignment unless the type is as large as what is left, a named one giving the
 structure its type's alignment, a width of 0 moving to the next boundary. One is read and written
-through the unit of its declared type that holds it.
+through the unit of its declared type that holds it. In a packed structure a bit-field starts at the
+very next bit, as GCC packs it (a width of 0 still moves to its type's boundary), and is reached
+through the one to five bytes that hold it.
 
 A type is never changed once made, but for the size of a struct, union or enum, which lives in
 its tag and arrives when the definition does. A size is worked out when asked for.
@@ -81,14 +83,29 @@ struct type *c1_unqual(struct cc *c, struct type *t) {
     struct type *q;
 
     if(!t->qual) return t;
-    if(t->kind <= TY_LDOUBLE) return c->basic[t->kind];
+    if(t->kind <= TY_LDOUBLE && !t->align) return c->basic[t->kind];
     q = new_type(c, t->kind);
     *q = *t;
     q->qual = 0;
     return q;
 }
 
+/* A typedef with __attribute__((aligned(n))) names the same type with another alignment: where an object of it
+   goes, and what it does to a structure it is a member of. Its size stays. */
+struct type *c1_aligned(struct cc *c, struct type *t, int align) {
+    struct type *q = new_type(c, t->kind);
+
+    *q = *t;
+    q->align = align;
+    return q;
+}
+
+/* How many types c1_size(), c1_align() and the compatibility check have looked at: for the tests, which hold
+   the work on a deeply derived type to a bound (as tc_alloc_live is there for them in tcbuf.c). */
+long c1_steps;
+
 int c1_size(struct type *t) {
+    c1_steps++;
     switch(t->kind) {
     case TY_BOOL: case TY_CHAR: case TY_SCHAR: case TY_UCHAR: return 1;
     case TY_SHORT: case TY_USHORT: return 2;
@@ -110,6 +127,8 @@ int c1_size(struct type *t) {
 }
 
 int c1_align(struct type *t) {
+    c1_steps++;
+    if(t->align) return t->align;
     switch(t->kind) {
     case TY_BOOL: case TY_CHAR: case TY_SCHAR: case TY_UCHAR: return 1;
     case TY_SHORT: case TY_USHORT: return 2;
@@ -167,6 +186,7 @@ static int enum_kind(struct type *t) {
 static int compat(struct type *a, struct type *b, int quals, int depth) {
     int i;
 
+    c1_steps++;
     if(a == b) return 1;
     if(quals && a->qual != b->qual) return 0;
     if(depth > MAX_NEST) return 1;              /* deeper than any declarator the parser reads */
@@ -183,7 +203,21 @@ static int compat(struct type *a, struct type *b, int quals, int depth) {
         return compat(a->base, b->base, 1, depth + 1);
     case TY_FUNC:
         if(!compat(a->base, b->base, 0, depth + 1)) return 0;
-        if(a->oldstyle || b->oldstyle) return 1;        /* nothing to hold the other to */
+        if(a->oldstyle || b->oldstyle) {
+            struct type *proto = a->oldstyle ? b : a, *old = a->oldstyle ? a : b;
+
+            /* two lists without types, or an old-style definition's: nothing to hold the other to */
+            if(proto->oldstyle || old->nparams) return 1;
+            /* f() against a prototype: every argument arrives promoted, so each parameter must be a type the
+               default promotions leave alone, and there can be no "..." (C99 6.7.5.3p15) */
+            if(proto->variadic) return 0;
+            for(i = 0; i < proto->nparams; i++) {
+                int k = proto->params[i].ty->kind;
+
+                if(k == TY_FLOAT || (k >= TY_BOOL && k <= TY_USHORT)) return 0;
+            }
+            return 1;
+        }
         if(a->nparams != b->nparams || a->variadic != b->variadic) return 0;
         for(i = 0; i < a->nparams; i++)
             if(!compat(a->params[i].ty, b->params[i].ty, 0, depth + 1)) return 0;
@@ -226,6 +260,7 @@ struct type *c1_promote(struct cc *c, struct type *t) {
 }
 
 struct type *c1_usual(struct cc *c, struct type *a, struct type *b) {
+    struct type *s;
     int ra, rb, ua, ub;
 
     if(a->kind == TY_LDOUBLE || b->kind == TY_LDOUBLE) return c->basic[TY_LDOUBLE];
@@ -239,8 +274,11 @@ struct type *c1_usual(struct cc *c, struct type *a, struct type *b) {
     if(ua == ub) return ra >= rb ? a : b;
     if(ua && ra >= rb) return a;
     if(ub && rb >= ra) return b;
-    /* the signed one has the higher rank: long long holds every unsigned int, and nothing else is wider */
-    return ua ? b : a;
+    /* The signed one has the higher rank. It is the type if it holds every value of the other, as long long holds
+       an unsigned int's; long is no wider than unsigned int, so there it is the signed one's unsigned twin. */
+    s = ua ? b : a;
+    if(c1_size(s) > c1_size(ua ? a : b)) return s;
+    return c->basic[s->kind == TY_LONG ? TY_ULONG : s->kind == TY_LLONG ? TY_ULLONG : TY_UINT];
 }
 
 /* The member id of a struct or union, also through its anonymous members; *off is where it is. */
@@ -276,30 +314,33 @@ void c1_layout(struct cc *c, struct tag *tag, int packed, int aligned) {
     int align = 1, is_union = tag->kind == TY_UNION;
 
     for(m = tag->members; m; m = m->next) {
-        int msize = c1_size(m->ty), malign = packed ? 1 : c1_align(m->ty);
+        /* packed, on the structure or on this member, takes a member's alignment down to 1; aligned(n) on the
+           member then raises it to n, and never lowers it: GCC's meaning of the two */
+        int tight = packed || m->packed;
+        int msize = c1_size(m->ty), malign = tight ? 1 : c1_align(m->ty);
 
+        if(m->align > malign) malign = m->align;
         if(is_union) bitpos = 0;
         if(m->bits >= 0) {
             i64 unit_bits = (i64)msize * 8, align_bits = (i64)malign * 8;
 
             if(m->bits == 0) {
+                /* to its type's next boundary, packed or not; at the end that is where the structure ends */
                 bitpos = round_up(bitpos, (i64)c1_align(m->ty) * 8);
+                if(bitpos / 8 > size) size = bitpos / 8;
                 continue;
             }
-            if(bitpos % align_bits + m->bits > unit_bits) bitpos = round_up(bitpos, align_bits);
-            if(!packed) {
+            if(!tight) {
+                if(bitpos % align_bits + m->bits > unit_bits) bitpos = round_up(bitpos, align_bits);
                 m->unit = msize;
                 m->offset = (int)(bitpos / align_bits * malign);
                 m->shift = (int)(bitpos % align_bits);
             }
             else {
-                int span;
-
+                /* packed: at the very next bit, whatever its type; its unit is chosen below, when the size is known */
+                m->unit = 0;
                 m->offset = (int)(bitpos / 8);
                 m->shift = (int)(bitpos % 8);
-                span = (m->shift + m->bits + 7) / 8;
-                m->unit = span <= 1 ? 1 : span <= 2 ? 2 : 4;
-                if(span > 4) c1_error(c, "a bit-field that spans five bytes of a packed structure is not supported");
             }
             if(m->id && malign > align) align = malign;
             bitpos += m->bits;
@@ -327,9 +368,10 @@ void c1_layout(struct cc *c, struct tag *tag, int packed, int aligned) {
         c1_error(c, "a structure too large");
         size = align;
     }
-    for(m = tag->members; m; m = m->next)       /* only a packed one can have a unit past its end */
-        if(m->bits > 0 && m->offset + m->unit > size)
-            c1_error(c, "a bit-field at the end of a packed structure that its unit would overrun is not supported");
+    /* A packed bit-field is read and written through the bytes that hold it: up to five, for 32 bits that do not
+       start on a byte. (Through four where three would do, the fourth could lie outside the structure.) */
+    for(m = tag->members; m; m = m->next)
+        if(m->bits > 0 && !m->unit) m->unit = (m->shift + m->bits + 7) / 8;
     tag->size = (int)size;
     tag->align = align;
     tag->complete = 1;

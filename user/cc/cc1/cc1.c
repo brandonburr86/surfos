@@ -24,11 +24,17 @@ void c1_out_of_memory(struct cc *c) {
     c->oom = c->stop = 1;
 }
 
+/* For tests: the most of the reserve that any run has asked for after its memory ran out. It must stay far
+   below RESERVE: past that the reserve is handed out a second time, and two objects share their bytes. */
+long c1_reserve_peak;
+
 /* After memory ran out: from the reserve, and round again if even that is used up. */
 static void *reserve_alloc(struct cc *c, size_t n) {
     char *p;
 
     if(n > SMALL_MAX) n = SMALL_MAX;
+    c->reserve_total += n;
+    if((long)c->reserve_total > c1_reserve_peak) c1_reserve_peak = (long)c->reserve_total;
     if(c->reserve_used + n > RESERVE) c->reserve_used = 0;
     p = c->reserve + c->reserve_used;
     c->reserve_used += n;

@@ -143,6 +143,7 @@ struct type {
     int nparams;
     int variadic, oldstyle;     /* oldstyle: f(), nothing known about its arguments */
     struct tag *tag;            /* struct, union, enum */
+    int align;                  /* from a typedef with __attribute__((aligned)): 0 for the type's own */
     int depth;                  /* how many types deep it is derived: bounded, since sizes and checks recurse */
 };
 
@@ -153,7 +154,8 @@ struct member {
     int offset;                 /* of the member, or of a bit-field's unit */
     int bits;                   /* a bit-field's width; -1 for an ordinary member */
     int shift;                  /* a bit-field's lowest bit within its unit */
-    int unit;                   /* the unit's bytes: 1, 2 or 4 */
+    int unit;                   /* the unit's bytes: 1, 2 or 4; in a packed structure 1 to 5 */
+    int packed, align;          /* __attribute__((packed)) and ((aligned(n))) on this one member; 0: none */
 };
 
 struct tag {
@@ -254,7 +256,8 @@ struct init {
     int off;
     struct type *ty;
     struct member *bf;          /* the bit-field it fills, or NULL */
-    struct node *e;             /* converted to ty; an N_STR for an array of char */
+    struct node *e;             /* converted to ty; an N_STR for an array of char; NULL: the piece is zeroes again
+                                   (a later initialiser replaces what was said of this subobject before) */
 };
 
 enum {
@@ -307,7 +310,7 @@ struct cc {
 
     struct arena perm, tree;
     char *reserve;
-    size_t reserve_used;
+    size_t reserve_used, reserve_total;
 
     /* lex.c */
     const char *p, *end;
@@ -378,6 +381,9 @@ struct type *c1_array(struct cc *c, struct type *base, int len);
 struct type *c1_func(struct cc *c, struct type *ret);
 struct type *c1_qual(struct cc *c, struct type *t, int qual);
 struct type *c1_unqual(struct cc *c, struct type *t);
+struct type *c1_aligned(struct cc *c, struct type *t, int align);        /* t with another alignment */
+extern long c1_steps;                           /* for tests: types looked at by c1_size(), c1_align(), c1_compat() */
+extern long c1_reserve_peak;                    /* for tests: the most of the reserve any run has used */
 int c1_size(struct type *t);                    /* -1: incomplete */
 int c1_align(struct type *t);
 int c1_is_int(struct type *t);
@@ -411,6 +417,8 @@ struct node *c1_node(struct cc *c, int op, struct type *ty, struct node *a, stru
 int c1_is_lvalue(struct node *n);
 int c1_is_null(struct node *n);
 i64 c1_wrap(struct type *t, i64 v);             /* v as a value of the integer type t */
+i64 c1_int_to_int(struct type *from, struct type *to, i64 v);   /* before to's wrapping: a pointer widens signed */
+int c1_fold_int(struct type *t, int op, i64 x, i64 y, i64 *r); /* 0: not folded (division by 0) */
 
 /* decl.c */
 void c1_translation_unit(struct cc *c);
