@@ -86,6 +86,35 @@ static void attributes(struct cc *c, struct declspec *ds) {
     }
 }
 
+/* packed and aligned are obeyed on a struct or union's definition and, aligned, on an object. Written anywhere
+   else they would change a layout that this compiler then gets wrong: refused. */
+static void no_layout(struct cc *c, struct declspec *ds, const char *where) {
+    if(ds->packed) c1_error(c, "the attribute 'packed' is not supported on %s", where);
+    if(ds->aligned) c1_error(c, "the attribute 'aligned' is not supported on %s", where);
+    ds->packed = ds->aligned = 0;
+}
+
+/* Arguments are on the stack at multiples of 4, and where GCC puts one whose type is aligned more strictly is
+   not in the ABI's text: such a parameter is refused rather than guessed. */
+static void over_aligned(struct cc *c, struct type *ty, const char *what) {
+    if(ty->kind != TY_ARRAY && ty->kind != TY_FUNC && ty->kind != TY_VOID && c1_align(ty) > 4)
+        c1_error(c, "%s of a type aligned more strictly than 4 bytes is not supported", what);
+}
+
+/* typedef T U __attribute__((aligned(n))): U is T with the alignment n, as GCC has it. Where GCC would lower
+   an alignment by it, or the type has no objects, it is refused. */
+static struct type *aligned_type(struct cc *c, struct type *t, int n) {
+    if(t->kind == TY_FUNC || t->kind == TY_VOID || c1_size(t) < 0) {
+        c1_error(c, "the attribute 'aligned' is not supported on a typedef of a type that has no objects yet");
+        return t;
+    }
+    if(n < c1_align(t)) {
+        c1_error(c, "a typedef that lowers a type's alignment (to %d from %d) is not supported", n, c1_align(t));
+        return t;
+    }
+    return n == c1_align(t) ? t : c1_aligned(c, t, n);
+}
+
 /* --- struct, union, enum ------------------------------------------------------------------ */
 
 static struct tag *new_tag(struct cc *c, struct ident *id, int kind) {
@@ -147,7 +176,6 @@ static void struct_members(struct cc *c, struct tag *tag) {
         }
         declspecs_or_int(c, &ds);
         if(ds.sc) c1_error(c, "a member has no storage class");
-        if(ds.packed || ds.aligned) c1_error(c, "an attribute on one member is not supported");
         if(c->tok.kind == ';') {                /* no declarator: an anonymous struct or union, or nothing */
             if(c1_is_agg(ds.ty) && !ds.ty->tag->id) {
                 m = c1_alloc(c, sizeof(*m));
@@ -165,7 +193,7 @@ static void struct_members(struct cc *c, struct tag *tag) {
             i64 width = -1;
 
             ma.packed = ma.aligned = 0;
-            if(c->tok.kind != ':') ty = declarator(c, ds.ty, &name, &ma);
+            if(c->tok.kind != ':') ty = check_type(c, declarator(c, ds.ty, &name, &ma));
             if(c1_accept(c, ':')) {
                 if(!c1_const_int(c, &width)) width = 1;
                 if(!c1_is_int(ty) || c1_is_64(ty)) {
@@ -207,7 +235,13 @@ static void struct_members(struct cc *c, struct tag *tag) {
                 m->bits = (int)width;
                 *tail = m;
                 tail = &m->next;
-                if(ma.aligned || ma.packed) c1_error(c, "an attribute on one member is not supported");
+                /* packed and aligned on one member, before its type or after its name: for the layout to obey */
+                m->packed = ds.packed || ma.packed;
+                m->align = ds.aligned > ma.aligned ? ds.aligned : ma.aligned;
+                if(m->align && width >= 0) {
+                    c1_error(c, "the attribute 'aligned' is not supported on a bit-field");
+                    m->align = 0;
+                }
             }
             if(!c1_accept(c, ',')) break;
         }
@@ -251,17 +285,21 @@ static struct type *struct_spec(struct cc *c, int kind) {
 
 static struct type *enum_spec(struct cc *c) {
     struct ident *id = NULL;
+    struct declspec at;
     struct tag *tag;
     struct sym *s;
     i64 next = 0, v;
     int negative = 0;
 
+    at.packed = at.aligned = 0;
     c1_next(c);
+    attributes(c, &at);
     if(c->tok.kind == T_IDENT) {
         id = c->tok.id;
         c1_next(c);
     }
     if(c->tok.kind != '{') {
+        no_layout(c, &at, "an enum");
         if(!id) {
             c1_error(c, "an enum needs a name or a definition");
             return c->basic[TY_INT];
@@ -280,18 +318,21 @@ static struct type *enum_spec(struct cc *c) {
         c1_next(c);
         v = next;
         if(c1_accept(c, '=')) c1_const_int(c, &v);
-        if(v < -((i64)1 << 31) || v > 0xffffffffu) {
-            c1_error(c, "the value of '%s' does not fit an int", name->name);
+        if(v < -((i64)1 << 31) || v > 0x7fffffff) {
+            /* C99 6.7.2.2: an int. GCC widens the enum instead, to a type this compiler has no enum of */
+            c1_error(c, "the value of the enumerator '%s' does not fit an int", name->name);
             v = 0;
         }
         if(v < 0) negative = 1;
         if(name->sym && name->sym->level == c->level) c1_error(c, "'%s' is declared twice", name->name);
-        s = c1_declare(c, name, SK_ENUM, c->basic[v > 0x7fffffff ? TY_UINT : TY_INT]);
+        s = c1_declare(c, name, SK_ENUM, c->basic[TY_INT]);
         s->val = v;
         next = v + 1;
         if(!c1_accept(c, ',')) break;
     }
     c1_expect(c, '}');
+    attributes(c, &at);
+    no_layout(c, &at, "an enum");               /* a packed enum is a char or a short to GCC */
     tag->is_unsigned = !negative;
     tag->size = tag->align = 4;
     tag->complete = 1;
@@ -470,6 +511,9 @@ static struct type *params(struct cc *c, struct type *ret) {
             declspecs_or_int(c, &ds);
             if(ds.sc && ds.sc != K_REGISTER) c1_error(c, "a parameter has no storage class but register");
             ty = check_type(c, declarator(c, ds.ty, &name, &ds));
+            no_layout(c, &ds, "a parameter");
+            if(ty->kind == TY_VOID && !ty->qual && !name && !n && c->tok.kind == ')') break;   /* (void), by a typedef's name */
+            over_aligned(c, ty, "a parameter");
             if(ty->kind == TY_ARRAY) ty = c1_ptr(c, ty->base);
             else if(ty->kind == TY_FUNC) ty = c1_ptr(c, ty);
             else if(ty->kind == TY_VOID) {
@@ -537,9 +581,9 @@ static struct type *suffixes(struct cc *c, struct type *base) {
 }
 
 static struct type *declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds) {
-    struct type *t, *hole, *outer;
+    struct type *t, *hole, *outer, *p;
     struct tok *ahead;
-    int quals;
+    int quals, n;
 
     attributes(c, ds);
     while(c->tok.kind == '*') {
@@ -572,6 +616,11 @@ static struct type *declarator(struct cc *c, struct type *base, struct ident **n
             c1_expect(c, ')');
             outer = suffixes(c, base);
             *hole = *outer;
+            /* what was built around the hole reckoned its depth from nothing: now it is known */
+            for(n = 0, p = t; p && p != hole && n <= 2 * MAX_NEST; p = p->base) n++;
+            if(p != hole) t->depth = MAX_NEST + 1;      /* more stars than any type may have: refused where it is checked */
+            else for(p = t; p != hole; p = p->base, n--)
+                if(p->depth < hole->depth + n) p->depth = hole->depth + n;
             return t;
         }
     }
@@ -584,21 +633,41 @@ static struct type *declarator(struct cc *c, struct type *base, struct ident **n
     return t;
 }
 
-/* What no type may be, looked for once the whole of it is known. Returns int when it was refused. */
+/* What no type may be, looked for once the whole of it is known. Returns int when it was refused. The chain of
+   derivations is walked once, from the innermost outwards with the size carried along, so that the work is in
+   proportion to the type's depth, which is itself held to MAX_NEST here. */
 static struct type *check_type(struct cc *c, struct type *t) {
-    struct type *p, *b;
+    struct type *chain[MAX_NEST + 1], *p;
     const char *bad = NULL;
+    i64 size;
+    int n = 0, below, align;
 
     if(t->depth > MAX_NEST) bad = "a type too complicated";
     for(p = t; !bad && (p->kind == TY_ARRAY || p->kind == TY_FUNC || p->kind == TY_PTR); p = p->base) {
-        b = p->base;
-        if(p->kind == TY_ARRAY) {
-            if(b->kind == TY_FUNC) bad = "an array of functions";
-            else if(c1_size(b) < 0) bad = "an array of elements whose size is not known";
-            else if(p->len > 0 && (i64)p->len * c1_size(b) > MAX_OBJECT) bad = "an array too large";
+        if(n > MAX_NEST) bad = "a type too complicated";
+        else chain[n++] = p;
+    }
+    if(!bad) {
+        size = c1_size(p);                      /* no derived type: found at once */
+        align = c1_align(p);
+        below = p->kind;
+        while(n-- > 0 && !bad) {
+            p = chain[n];
+            if(p->kind == TY_PTR) size = align = 4;
+            else if(p->kind == TY_FUNC) {
+                if(below == TY_FUNC || below == TY_ARRAY) bad = "a function cannot return a function or an array";
+                size = -1;
+            }
+            else {
+                if(below == TY_FUNC) bad = "an array of functions";
+                else if(size < 0) bad = "an array of elements whose size is not known";
+                else if(p->len > 0 && p->len * size > MAX_OBJECT) bad = "an array too large";
+                else if(size > 0 && align > size) bad = "an array of elements aligned more strictly than their size";
+                size = p->len < 0 ? -1 : p->len * size;
+            }
+            if(p->align) align = p->align;
+            below = p->kind;
         }
-        else if(p->kind == TY_FUNC && (b->kind == TY_FUNC || b->kind == TY_ARRAY))
-            bad = "a function cannot return a function or an array";
     }
     if(!bad) return t;
     c1_error(c, "%s", bad);
@@ -614,6 +683,7 @@ struct type *c1_type_name_parse(struct cc *c) {
     if(ds.sc) c1_error(c, "a storage class in a type name");
     t = declarator(c, ds.ty, &name, &ds);
     if(name) c1_error(c, "a name ('%s') in a type name", name->name);
+    no_layout(c, &ds, "a type name");
     return check_type(c, t);
 }
 
@@ -683,21 +753,42 @@ struct cursor {
     struct member *m;           /* a struct's or union's next member; NULL when done */
 };
 
-struct ilist {
-    struct init *first, **tail;
+/* Which member a union was given: one given after another replaces it. */
+struct given {
+    struct given *next;
+    int off;
+    struct tag *tag;
+    struct member *m;
 };
 
-static void add_init(struct cc *c, struct ilist *out, int off, struct type *ty, struct member *bf, struct node *e) {
-    struct init *i;
+struct ilist {
+    struct init *first, **tail;
+    i64 high;                   /* no piece so far reaches this offset or beyond */
+    struct given *unions;       /* the newest first */
+};
 
-    if(e->op == N_ERR) return;
-    i = c1_talloc(c, sizeof(*i));
+static void add_piece(struct cc *c, struct ilist *out, int off, struct type *ty, struct member *bf, struct node *e) {
+    struct init *i = c1_talloc(c, sizeof(*i));
+    i64 end = (i64)off + (bf ? bf->unit : c1_size(ty) > 0 ? c1_size(ty) : 0);
+
     i->off = off;
     i->ty = ty;
     i->bf = bf;
     i->e = e;
     *out->tail = i;
     out->tail = &i->next;
+    if(e && end > out->high) out->high = end;
+}
+
+static void add_init(struct cc *c, struct ilist *out, int off, struct type *ty, struct member *bf, struct node *e) {
+    if(e->op != N_ERR) add_piece(c, out, off, ty, bf, e);
+}
+
+/* An initialiser for the whole of a subobject replaces whatever was said of its parts before (C99 6.7.8p19):
+   when anything written so far may lie in it, a piece without an expression first makes it all zeroes again.
+   Initialisers come in the order of the object almost always, and then there is nothing to replace. */
+static void replaces(struct cc *c, struct ilist *out, int off, struct type *ty) {
+    if(off < out->high) add_piece(c, out, off, ty, NULL, NULL);
 }
 
 static int is_char_array(struct type *t) {
@@ -716,8 +807,9 @@ static void cursor_set(struct cursor *cu, struct type *ty, int off) {
     cu->m = c1_is_agg(ty) && ty->tag->complete ? skip_unnamed(ty->tag->members) : NULL;
 }
 
-static int cursor_done(struct cursor *cu, int top) {
-    if(cu->ty->kind == TY_ARRAY) return cu->ty->len >= 0 ? cu->idx >= cu->ty->len : !top;
+/* grows: the array of unknown size that the initialiser itself gives its length. */
+static int cursor_done(struct cursor *cu, int grows) {
+    if(cu->ty->kind == TY_ARRAY) return cu->ty->len >= 0 ? cu->idx >= cu->ty->len : !grows;
     return !cu->m;
 }
 
@@ -743,12 +835,47 @@ static void cursor_elem(struct cursor *cu, struct type **ty, int *off, struct me
     }
 }
 
+/* A member of the union the cursor is in is about to be given. If another member of that union was given
+   before, it goes: the union is zeroes again first. */
+static void union_member(struct cc *c, struct ilist *out, struct cursor *cu) {
+    struct given *g;
+
+    if(cu->ty->kind != TY_UNION || !cu->m) return;
+    if(cu->off < out->high) {
+        for(g = out->unions; g; g = g->next)
+            if(g->off == cu->off && g->tag == cu->ty->tag) break;
+        if(g && g->m == cu->m) return;          /* more of the same member */
+        add_piece(c, out, cu->off, cu->ty, NULL, NULL);
+    }
+    g = c1_talloc(c, sizeof(*g));
+    g->off = cu->off;
+    g->tag = cu->ty->tag;
+    g->m = cu->m;
+    g->next = out->unions;
+    out->unions = g;
+}
+
 static void string_init(struct cc *c, struct ilist *out, struct type **ty, int off, struct node *e) {
     struct type *t = *ty;
 
     if(t->len < 0) *ty = t = c1_array(c, t->base, e->s->len);
     else if(e->s->len - 1 > t->len) c1_error(c, "a string longer than the array it initialises");
+    if(e->s->len < t->len) replaces(c, out, off, t);    /* what the string does not reach is zeroes */
     add_init(c, out, off, t, NULL, e);
+}
+
+/* To the closing brace of the list being read, counting the braces between; the brace is left. */
+static void skip_list(struct cc *c) {
+    int depth = 0;
+
+    for(; c->tok.kind != T_EOF; c1_next(c)) {
+        if(c->tok.kind == '{') depth++;
+        else if(c->tok.kind == '}' && depth-- == 0) break;
+    }
+}
+
+static int is_flexible(struct type *t) {
+    return t->kind == TY_ARRAY && t->len < 0;
 }
 
 static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out, int *count);
@@ -759,7 +886,15 @@ static void braced_elem(struct cc *c, struct type *ty, int off, struct member *b
 
     c1_next(c);
     if(!c1_deeper(c)) return;
-    if(c1_is_agg(ty) || ty->kind == TY_ARRAY) init_list(c, ty, off, out, NULL);
+    if(is_flexible(ty)) {
+        /* GCC lets a static object grow by it; nothing here does, and in a function nothing can */
+        c1_error(c, "an initialiser for a flexible array member is not supported");
+        skip_list(c);
+    }
+    else if(c1_is_agg(ty) || ty->kind == TY_ARRAY) {
+        replaces(c, out, off, ty);
+        init_list(c, ty, off, out, NULL);
+    }
     else if(c->tok.kind == '}') c1_error(c, "an empty initialiser for a scalar");
     else {
         if(c->tok.kind == '{') {
@@ -775,16 +910,21 @@ static void braced_elem(struct cc *c, struct type *ty, int off, struct member *b
 }
 
 /* The list inside braces for the aggregate or array ty; the closing brace is left. *count, for an array of
-   unknown size, gets its number of elements. */
+   unknown size, gets its number of elements: one more than the highest index anything in the list reached,
+   whether it was written in braces of its own, without them, or through a designator. */
 static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out, int *count) {
     struct cursor st[INIT_DEPTH];
     struct type *ety;
     struct member *bf, *m;
     struct node *e;
-    int sp = 0, eoff, max = 0, sub, first = 0;
+    int sp = 0, eoff, max = 0, sub, first = 0, grows = count && ty->kind == TY_ARRAY && ty->len < 0, limit = 0, i;
     i64 v;
 
     cursor_set(&st[0], ty, off);
+    if(grows) {
+        sub = c1_size(ty->base);
+        limit = MAX_OBJECT / (sub > 0 ? sub : 1);       /* the elements an object can have */
+    }
     while(c->tok.kind != '}' && c->tok.kind != T_EOF) {
         if(c->tok.kind == '[' || c->tok.kind == '.') {
             sp = 0;
@@ -797,8 +937,11 @@ static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out,
                         c1_error(c, "an index for something that is not an array");
                         goto skip;
                     }
-                    sub = c1_size(st[sp].ty->base);
-                    if(v < 0 || (st[sp].ty->len >= 0 ? v >= st[sp].ty->len : v >= MAX_OBJECT / (sub > 0 ? sub : 1))) {
+                    if(is_flexible(st[sp].ty) && !(sp == 0 && grows)) {
+                        c1_error(c, "an initialiser for a flexible array member is not supported");
+                        goto skip;
+                    }
+                    if(v < 0 || v >= (st[sp].ty->len >= 0 ? st[sp].ty->len : limit)) {
                         c1_error(c, "an index outside the array");
                         goto skip;
                     }
@@ -837,9 +980,10 @@ static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out,
                 sp++;
             }
             c1_expect(c, '=');
+            for(i = 0; i <= sp; i++) union_member(c, out, &st[i]);
         }
         else {
-            while(cursor_done(&st[sp], sp == 0)) {
+            while(cursor_done(&st[sp], sp == 0 && grows)) {
                 if(!sp) {
                     c1_error(c, "more initialisers than the object has parts");
                     goto skip;
@@ -847,8 +991,13 @@ static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out,
                 sp--;
                 cursor_advance(&st[sp]);
             }
+            if(sp == 0 && grows && st[0].idx >= limit) {
+                c1_error(c, "an array too large");
+                goto skip;
+            }
+            union_member(c, out, &st[sp]);
         }
-        if(cursor_done(&st[sp], sp == 0)) {
+        if(cursor_done(&st[sp], sp == 0 && grows)) {
             c1_error(c, "more initialisers than the object has parts");
             goto skip;
         }
@@ -866,7 +1015,7 @@ static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out,
             }
             for(;;) {
                 if(is_char_array(ety) && e->op == N_STR) {
-                    if(ety->len < 0) c1_error(c, "a string for an array of unknown size inside another object");
+                    if(ety->len < 0) c1_error(c, "an initialiser for a flexible array member is not supported");
                     else string_init(c, out, &ety, eoff, e);
                     break;
                 }
@@ -880,6 +1029,10 @@ static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out,
                     break;
                 }
                 /* no braces: the expression is for the first part of this aggregate */
+                if(is_flexible(ety)) {
+                    c1_error(c, "an initialiser for a flexible array member is not supported");
+                    break;
+                }
                 if(sp + 1 >= INIT_DEPTH) {
                     c1_error(c, "an initialiser nested too deeply");
                     break;
@@ -890,10 +1043,12 @@ static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out,
                     c1_error(c, "an initialiser for something with no parts");
                     break;
                 }
+                union_member(c, out, &st[sp]);
                 cursor_elem(&st[sp], &ety, &eoff, &bf);
             }
         }
-        if(sp == 0 && ty->kind == TY_ARRAY && st[0].idx + 1 > max) max = st[0].idx + 1;
+        /* st[0] is still at the element of the outermost array that all of this was in */
+        if(grows && st[0].idx >= max) max = st[0].idx + 1;
         first = 1;
         cursor_advance(&st[sp]);
         if(!c1_accept(c, ',')) break;
@@ -901,11 +1056,7 @@ static void init_list(struct cc *c, struct type *ty, int off, struct ilist *out,
     if(count) *count = max;
     return;
 skip:
-    /* to this list's closing brace, counting the braces between */
-    for(sub = 0; c->tok.kind != T_EOF; c1_next(c)) {
-        if(c->tok.kind == '{') sub++;
-        else if(c->tok.kind == '}' && sub-- == 0) break;
-    }
+    skip_list(c);
     if(count) *count = max;
 }
 
@@ -918,6 +1069,8 @@ struct init *c1_initializer(struct cc *c, struct type **ty) {
 
     out.first = NULL;
     out.tail = &out.first;
+    out.high = 0;
+    out.unions = NULL;
     if(c->tok.kind == '{') {
         if(c1_is_agg(t) || t->kind == TY_ARRAY) {
             c1_next(c);
@@ -1199,21 +1352,25 @@ static struct stmt *declaration(struct cc *c) {
                 c->stop = 1;
                 return first;
             }
+            no_layout(c, &da, "a function");
             function_definition(c, &ds, name, ty);
             return NULL;
         }
         n++;
         if(ds.sc == K_TYPEDEF) {
             if(c->tok.kind == '=') c1_error(c, "a typedef is initialised");
-            if(da.aligned > ds.aligned) c1_error(c, "an alignment on a typedef is not supported");
+            if(da.packed) c1_error(c, "the attribute 'packed' is not supported on a typedef: it belongs on the struct's definition");
+            if(da.aligned) ty = aligned_type(c, ty, da.aligned);
             declare_typedef(c, name, ty);
         }
         else if(ty->kind == TY_FUNC) {
             if(ty->oldstyle && ty->nparams) c1_error(c, "parameter names without types in a declaration that is no definition");
             if(c->tok.kind == '=') c1_error(c, "a function is initialised like an object");
+            no_layout(c, &da, "a function");
             declare_function(c, &ds, name, ty);
         }
         else if(ty->kind == TY_VOID) c1_error(c, "'%s' is declared void", name->name);
+        else if(da.packed) c1_error(c, "the attribute 'packed' is not supported on an object: it belongs on the struct's definition");
         else if(!c->level) declare_global(c, &da, name, ty);
         else {
             st = declare_local(c, &da, name, ty);
@@ -1251,6 +1408,8 @@ static void old_style_types(struct cc *c, struct type *ft) {
             struct ident *name = NULL;
             struct type *ty = check_type(c, declarator(c, ds.ty, &name, &ds));
 
+            no_layout(c, &ds, "a parameter");
+            over_aligned(c, ty, "a parameter");
             if(ty->kind == TY_ARRAY) ty = c1_ptr(c, ty->base);
             else if(ty->kind == TY_FUNC) ty = c1_ptr(c, ty);
             for(i = 0; i < ft->nparams; i++)
@@ -1271,7 +1430,8 @@ static void function_definition(struct cc *c, struct declspec *ds, struct ident 
     struct sym *fn, *s;
     struct stmt *body;
     struct label *l;
-    int i, off, errors = c->diag->errors;
+    int i, errors = c->diag->errors;
+    i64 off;
 
     if(ty->oldstyle && ty->nparams) old_style_types(c, ty);
     fn = declare_function(c, ds, name, ty);
@@ -1311,14 +1471,18 @@ static void function_definition(struct cc *c, struct declspec *ds, struct ident 
         else {
             if(same_scope(c, ty->params[i].id)) c1_error(c, "two parameters are called '%s'", ty->params[i].id->name);
             s = c1_declare(c, ty->params[i].id, SK_VAR, pt);
-            s->offset = off;
+            s->offset = (int)off;
             s->is_param = 1;
             if(ty->oldstyle && pt->kind == TY_FLOAT) s->kr_float = 1;
         }
         if(ty->oldstyle && pt->kind == TY_FLOAT) size = 8;
-        off += (size + 3) & ~3;
+        off += ((i64)size + 3) / 4 * 4;
+        if(off > MAX_OBJECT / 2) {
+            c1_error(c, "the parameters of '%s' are too large together", name->name);
+            off = 8;
+        }
     }
-    c->va_offset = off;
+    c->va_offset = (int)off;
     body = c1_block(c);
     for(l = c->labels; l; l = l->next) {
         if(!l->defined) c1_error_at(c, l->line, "the label '%s' is used and never defined", l->id->name);
