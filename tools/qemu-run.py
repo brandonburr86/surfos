@@ -1999,11 +1999,12 @@ SMOKE = [
       ('exit', [])]),
     # 11/22/26 (the C toolchain, track rt), stage 1: libsurf's setjmp() and longjmp() (libtest setjmp: only a running
     # program can show them), and what a program built on SurfOS is compiled and linked against is in the initrd:
-    # the headers, libsurf.a, crt0.o and libcc.a, the first program to build and its makefile
+    # the headers, libsurf.a, crt0.o, libcc.a and libm.a (11/25/26: empty, for -lm), the first program to build and
+    # its makefile
     ('surfsh', [shown('SURF ≋> ')],
      [('echo tc-rt', ['tc-rt\r\n', shown('SURF ≋> ')]),
       ('libtest setjmp', ['LIBTEST setjmp PASS', shown('SURF ≋> ')]),
-      ('ls /initrd/lib', ['crt0.o', 'libcc.a', 'libsurf.a', shown('SURF ≋> ')]),
+      ('ls /initrd/lib', ['crt0.o', 'libcc.a', 'libm.a', 'libsurf.a', shown('SURF ≋> ')]),
       ('grep "^#define _S" /initrd/include/setjmp.h /initrd/include/sys/stat.h',
        ['#define _SETJMP_H', '#define _SYS_STAT_H', shown('SURF ≋> ')]),
       ('grep Hello /initrd/share/cc/hello.c; grep "^hello" /initrd/share/cc/Makefile',

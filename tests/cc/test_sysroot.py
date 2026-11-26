@@ -113,6 +113,17 @@ class Sysroot(unittest.TestCase):
                              '/* how the kernel\'s file is named:\n#include "../kernel/k.h"\n#include "../kernel/not-there.h"\n*/\n'
                              'char *s = "/* no comment";\nint k;\n// a line comment /* opens nothing\nint k;\n')
 
+    def test_libm_is_an_archive_with_nothing_in_it(self):
+        """/initrd/lib/libm.a: math is in libsurf.a, and -lm must still find a library (rootfs/share/cc/README).
+        The Makefile names the built file where the sysroot is built (SYSROOT_LIBM); elsewhere there is none."""
+        libm = os.environ.get('SYSROOT_LIBM')
+        if not libm:
+            self.skipTest('no SYSROOT_LIBM: the sysroot\'s libraries are built in Docker (devenv/build.sh unittest)')
+        self.assertEqual(Path(libm).read_bytes(), b'!<arch>\n')
+        r = subprocess.run(['ar', 't', libm], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, '', ''))
+        self.assertIn('GNU ar', subprocess.run(['ar', '--version'], stdout=subprocess.PIPE, text=True).stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

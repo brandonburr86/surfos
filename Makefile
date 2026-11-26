@@ -219,14 +219,22 @@ $(BUILD)/user/lib/user/libsurf/setjmp.o: user/libsurf/setjmp.S
 # (tools/mkimage.py headers: a header that only passes on to the kernel's own file gets its text), and /initrd/lib:
 # libsurf.a, crt0.o and libcc.a without GCC's debug information, which SurfOS's toolchain neither reads nor writes
 # and which is more than half their bytes. A copy is stripped; the build's own files keep theirs. The first program
-# to build there and its makefile are rootfs/share/cc/.
+# to build there and its makefile are rootfs/share/cc/. 11/25/26: and libm.a, an archive with nothing in it: the
+# mathematical functions are in libsurf.a, and every makefile written for another system says -lm, which cc must
+# find a library for (rootfs/share/cc/README).
 OBJCOPY       = objcopy
+USER_LIBM     = $(BUILD)/user/lib/libm.a
 SYSROOT_LIBS  = $(USER_LIB) $(USER_CRT0) $(USER_LIBCC)
-SYSROOT_FILES = $(SYSROOT_LIBS) $(shell find user/include -type f 2>/dev/null)
+SYSROOT_FILES = $(SYSROOT_LIBS) $(USER_LIBM) $(shell find user/include -type f 2>/dev/null)
 define initrd_sysroot
 mkdir -p $(1)/lib && $(PYTHON) tools/mkimage.py headers $(1)/include user/include > /dev/null && \
-for f in $(SYSROOT_LIBS); do $(OBJCOPY) --strip-debug $$f $(1)/lib/$$(basename $$f) || exit 1; done
+for f in $(SYSROOT_LIBS); do $(OBJCOPY) --strip-debug $$f $(1)/lib/$$(basename $$f) || exit 1; done && \
+cp $(USER_LIBM) $(1)/lib/
 endef
+$(USER_LIBM):
+	@mkdir -p $(dir $@)
+	@echo "AR   $@"
+	$(Q)rm -f $@ && $(AR) rcs $@
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -1583,7 +1591,11 @@ unittest-tc-rt: $(BUILD)/host/test_libcc
 unittest-tc-rt: unittest-tc-rt-sysroot
 .PHONY: unittest-tc-rt-sysroot
 unittest-tc-rt-sysroot:
-	HOSTCC="$(HOSTCC)" $(PYTHON) tests/cc/test_sysroot.py
+	HOSTCC="$(HOSTCC)" SYSROOT_LIBM="$(TC_RT_LIBM)" $(PYTHON) tests/cc/test_sysroot.py
+# 11/25/26: the test looks at the sysroot's libm.a where the build's ar is GNU's (the Mac's makes no archive without
+# a member, and the sysroot is never built there)
+TC_RT_LIBM    = $(if $(filter Linux,$(shell uname -s)),$(USER_LIBM))
+unittest-tc-rt-sysroot: $(TC_RT_LIBM)
 
 # 11/22/26 (the C toolchain, track rt): the corpus of tests/cc/ through its harness, tests/cc/run.py (tests/cc/README
 # says what a test is and how its expected output is made). It runs where i386 Linux programs do (the build's
@@ -1597,7 +1609,7 @@ unittest-tc-rt-sysroot:
 # initrd has them (a boot; not part of unittest or test-all).
 TC_I386      := $(if $(HOST32),$(shell uname -sm | grep -Eq '^Linux (x86_64|i[3-6]86)$$' && echo yes))
 TC_LINUXRT    = $(BUILD)/host/tc/linuxrt
-TC_LINUXRT_LIBS = $(TC_LINUXRT)/crt0.o $(TC_LINUXRT)/libsurf.a $(TC_LINUXRT)/libcc.a
+TC_LINUXRT_LIBS = $(TC_LINUXRT)/crt0.o $(TC_LINUXRT)/libsurf.a $(TC_LINUXRT)/libcc.a $(TC_LINUXRT)/libm.a
 $(TC_LINUXRT)/%.o: tests/cc/linuxrt/%.S
 	@mkdir -p $(dir $@)
 	@echo "UAS  $<"
@@ -1614,6 +1626,9 @@ $(TC_LINUXRT)/libsurf.a: $(USER_LIB) $(TC_LINUXRT)/syscalls.o
 		|| { echo "tests/cc/linuxrt/syscalls.c does not define what user/libsurf/syscalls.c does: $$missing"; exit 1; }
 	$(Q)cp $(USER_LIB) $@.new && $(AR) d $@.new syscalls.o && $(AR) rs $@.new $(TC_LINUXRT)/syscalls.o && mv $@.new $@
 $(TC_LINUXRT)/libcc.a: $(USER_LIBCC)
+	@mkdir -p $(dir $@)
+	$(Q)cp $< $@
+$(TC_LINUXRT)/libm.a: $(USER_LIBM)
 	@mkdir -p $(dir $@)
 	$(Q)cp $< $@
 $(TC_LINUXRT)/selftest: $(TC_LINUXRT)/selftest.o $(TC_LINUXRT)/regs.o $(TC_LINUXRT_LIBS) user/user.ld
