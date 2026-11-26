@@ -22,7 +22,9 @@ DESCRIPTION
     eval, file, realpath, abspath, let and intcmp, .ONESHELL and
     .SECONDEXPANSION. VPATH means nothing, there are no members of
     archives (lib(x.o)), a makefile is not remade and read again,
-    and files in the middle of a chain of rules are not deleted.
+    and files in the middle of a chain of rules are files like any
+    other: none is deleted, and one that is missing is made (GNU
+    make leaves it while what is made from it is up to date).
 
 OPTIONS
     -f file  Read this makefile; - is standard input. Several add up.
@@ -87,10 +89,13 @@ MACROS
     of one word. MAKEFLAGS takes the options and the
     command line's macros to it, and what a makefile adds to it
     (MAKEFLAGS += -k; also -s -n -i -q -B -r) is in force once the
-    makefiles are read. Also CURDIR, MAKELEVEL, MAKECMDGOALS and
-    MAKEFILE_LIST. SHELL is /initrd/bin/surfsh, the shell every
-    command runs through: the environment's SHELL is not taken, and
-    setting it in a makefile changes the macro and nothing else.
+    makefiles are read. One that GNU make wrote is read as GNU make
+    reads it: a first word of its option letters, of which those
+    make has none for are passed over (Rrn is -r -n). Also CURDIR,
+    MAKELEVEL, MAKECMDGOALS and MAKEFILE_LIST. SHELL is
+    /initrd/bin/surfsh, the shell every command runs through: the
+    environment's SHELL is not taken, and setting it in a makefile
+    changes the macro and nothing else.
 
 RULES
     targets: prerequisites
@@ -108,11 +113,9 @@ RULES
                         be made. Of several the one whose % matches
                         least; with no commands it takes a built-in
                         rule away. A missing prerequisite may be made
-                        by another pattern rule, up to 8 in a row,
-                        but not by one whose target is % alone. A
-                        search that has to be given up, there or
-                        after a million rules looked at, ends make
-                        with the target's name.
+                        by another pattern rule, and its own by
+                        another, no rule twice in one chain; but not
+                        by one whose target is % alone.
     a.o b.o: %.o: %.c   The same for these targets only.
     .c.o:               The old way to say %.o: %.c, for the suffixes
                         of .SUFFIXES (.o .c .s .S; .SUFFIXES: alone
@@ -127,6 +130,16 @@ RULES
     .PRECIOUS: names    But never these; and with a pattern (%.o),
                         never what a rule with that target pattern
                         made.
+
+    The search for a pattern rule goes as GNU make's does, also in
+    two things its manual does not tell. When a rule fails on one
+    prerequisite, what was found for the prerequisites of those
+    before it stays found: such a name ought to exist from then on,
+    and has its rule. And a name that could not be made once, as some
+    rule's missing prerequisite, is not tried again in the same run.
+    So the order of the targets can decide which rule a file gets, as
+    it can there. A search more than 2000 rules deep, or of more than
+    5 million steps for one target, ends make with the target's name.
 
 COMMANDS
     Each line is expanded and then run by itself, through surfsh:
@@ -162,7 +175,8 @@ FUNCTIONS
 
     $(shell) and != give what the command writes, its line ends as
     blanks and the last ones gone; a 0 byte in it is dropped. call
-    takes 31 arguments.
+    takes 31 arguments; a function called through it with too few
+    of its own is the mistake it is when written out.
 
 TIMES
     A file's time is in whole seconds, FAT keeps it in steps of two,
@@ -183,8 +197,14 @@ TIMES
     ahead of it is said, once: set the clock, or everything that
     needs the file is made every time.
 
-    On FAT x.s and x.S are one file, and the rule for .s comes
-    first: it is assembled, not put through cc.
+    FAT finds a file whatever the case of its name, so x.s finds
+    x.S. A suffix rule and a pattern rule therefore go by the name
+    as the folder has it: x.S is put through cc by the rule for .S
+    and x.s is assembled by the rule for .s, and the commands get
+    the name as the folder spells it (X.c for x.c). A file that
+    differs from a rule's suffix only by case is not that rule's:
+    x.C is not compiled by the rule for .c, and there is no rule for
+    .C unless the makefile has one.
 
 STATUS
     0    Everything is up to date.

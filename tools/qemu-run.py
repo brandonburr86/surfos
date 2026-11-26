@@ -2026,6 +2026,11 @@ SMOKE = [
        ['two a.o b.o from sh /initrd/bin/surfsh\r\n', 'joined words\r\n', PROMPT]),
       ("printf 'all:\\n\\nx:: y\\n' > /hda1/MK/E.MK; make -f /hda1/MK/E.MK; echo status $?",
        ["/hda1/MK/E.MK:3: error: rules with :: are not in SurfOS's make", 'status 2\r\n', PROMPT]),
+      # 11/26/26 (the third review): FAT finds x.S when asked for x.s, and the rule for .s comes before the one for .S.
+      # A suffix rule goes by the name as the folder has it: x.S, which holds a #define, is for cc, and y.s for as
+      ("mkdir /hda1/MK/CS; printf '#define ONE 1\\n' > /hda1/MK/CS/x.S; echo nop > /hda1/MK/CS/y.s; "
+       "make -C /hda1/MK/CS -n x.o y.o | grep -v directory",
+       [re.compile(rb'\ncc +-c -o x\.o x\.S\r\n'), re.compile(rb'as +-o y\.o y\.s\r\n'), PROMPT]),
       ('rm -r /hda1/MK; test -e /hda1/MK || echo mk-gone', ['\r\nmk-gone\r\n', PROMPT]),
       ('exit', [])]),
     # 10/25/26 (the filters, user/bin): sort and its -u -n -r, tr's ranges, -d and -s, uniq -c, seq and tail -n, grep's
