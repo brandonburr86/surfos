@@ -23,7 +23,8 @@ checked it: the value at the place is the addend (the System V ABI's "rel" reloc
 R_386_32 becomes symbol + addend and R_386_PC32 symbol + addend - place, in 32 bits that wrap.
 
 The symbol table has the objects' local symbols under the name of each object's source file, as
-the objects have them, then the shared ones in the order they were first met. Nothing depends
+the objects have them, then the shared ones in the order the inputs first named them (asking
+for the entry gives it no place). Nothing depends
 on an address in memory or on the host: the same inputs give the same file everywhere.
 */
 
@@ -52,6 +53,7 @@ static void first_kept(const struct ld_osec *o, u32 *obj, u32 *sec) {
 
     *obj = *sec = U32_MAX;
     for(is = o->head; is; is = is->next) {
+        ld_steps++;
         if(!is->keep) continue;
         *obj = is->obj->seq;
         *sec = is->ndx;
@@ -61,23 +63,29 @@ static void first_kept(const struct ld_osec *o, u32 *obj, u32 *sec) {
 
 /* The output sections in the order of their addresses: each of user.ld's, then the others of its kind in the
    order in which a kept section of theirs first comes, which is the order GNU's ld makes them in (with
-   --gc-sections a section that only dropped input named does not count: found by trying it). */
+   --gc-sections a section that only dropped input named does not count: found by trying it). Where each first
+   has something kept is looked up once a section, so the inputs --gc-sections dropped are walked once and not
+   for every comparison; the sort itself is among at most 1024 sections. ld_steps counts both. */
 static int order_sections(struct ld *l) {
-    u32 obj, sec, o2, s2;
+    u32 *obj, *sec;
     int kind, i, j, n = 0, first;
 
     l->order = ld_array(l, (size_t)l->nosec, sizeof(*l->order));
-    if(!l->order) return 2;
+    obj = ld_array(l, (size_t)l->nosec, sizeof(*obj));
+    sec = ld_array(l, (size_t)l->nosec, sizeof(*sec));
+    if(!l->order || !obj || !sec) return 2;
+    for(i = OS_SCRIPT; i < l->nosec; i++) first_kept(&l->osec[i], &obj[i], &sec[i]);
     for(kind = CL_CODE; kind <= CL_BSS; kind++) {
         l->order[n++] = kind;                           /* OS_TEXT .. OS_BSS have their kinds' numbers */
         first = n;
-        for(i = OS_SCRIPT; i < l->nosec; i++) {         /* at most 1024 of them: an insertion sort */
+        for(i = OS_SCRIPT; i < l->nosec; i++) {         /* an insertion sort: they mostly come in order */
             if(l->osec[i].kind != kind) continue;
-            first_kept(&l->osec[i], &obj, &sec);
             for(j = n; j > first; j--) {
-                first_kept(&l->osec[l->order[j - 1]], &o2, &s2);
-                if(o2 < obj || (o2 == obj && s2 <= sec)) break;
-                l->order[j] = l->order[j - 1];
+                int before = l->order[j - 1];
+
+                ld_steps++;
+                if(obj[before] < obj[i] || (obj[before] == obj[i] && sec[before] <= sec[i])) break;
+                l->order[j] = before;
             }
             l->order[j] = i;
             n++;
@@ -239,7 +247,10 @@ int ld_layout(struct ld *l) {
 /* --- the file ----------------------------------------------------------------------------- */
 
 struct seg {
-    u32 addr, offset, filesz, memsz, flags;
+    u32 addr, filesz, memsz, flags;
+    u32 align;                                  /* a page, or its most aligned section's alignment when that is more */
+    u32 offset;                                 /* p_offset */
+    u32 place;                                  /* where its first byte is in the file, or would be if it had any */
 };
 
 static u32 rights(const struct ld_osec *o) {
@@ -561,27 +572,41 @@ int ld_write(struct ld *l) {
             sg = &segs[nseg++];
             sg->addr = o->addr;
             sg->flags = pf;
+            sg->align = LD_PAGE;
         }
         sg->flags |= pf;
+        if(o->align > sg->align) sg->align = o->align;
         sg->memsz = o->addr + o->size - sg->addr;
         if(!o->nobits) sg->filesz = sg->memsz;
         segof[k] = nseg - 1;
     }
-    /* each one's bytes at a place in the file that is its address modulo a page */
+    /* Each one's bytes at the first place in the file, after what the file has so far, that is its address modulo
+       its alignment: a page, or more when a section in it is aligned to more, which is what GNU's ld writes as
+       p_align and how it places the bytes (data aligned to 8192 at 0x40001000 is at 0x3000 in the file, not
+       0x2000). A header with nothing in the file (zeroes alone) has such a place too; its own offset is the
+       address within its page, inside the first page and never past the file's end, as GNU's ld writes it (0 for
+       a .bss at a page's start).
+       A section's header says where its bytes are. For zeroes at a header's end, which have none, it says where
+       the file's bytes of that header end, however the zeroes are aligned and however many such sections there
+       are: that is GNU's sh_offset for them (.bss at 0x40000010 after 15 bytes of code and data: 0x100f; a
+       .bss alone in its header after one page of code: 0x2000). */
     pos = EH_SIZE + (u32)nseg * PH_SIZE;
     for(k = 0; k < nseg; k++) {
-        if(!segs[k].filesz) {                           /* nothing of it is in the file: a place inside the first
-                                                           page, never past the file's end */
+        segs[k].place = pos + ((segs[k].addr - pos) & (segs[k].align - 1));
+        if(!segs[k].filesz) {
             segs[k].offset = segs[k].addr & (LD_PAGE - 1);
             continue;
         }
-        segs[k].offset = pos + ((segs[k].addr - pos) & (LD_PAGE - 1));
-        pos = segs[k].offset + segs[k].filesz;
+        segs[k].offset = segs[k].place;
+        pos = segs[k].place + segs[k].filesz;
     }
     for(k = 0; k < l->nosec; k++) {
         struct ld_osec *o = &l->osec[l->order[k]];
 
-        if(o->shndx) o->offset = segs[segof[k]].offset + (o->addr - segs[segof[k]].addr);
+        if(!o->shndx) continue;
+        sg = &segs[segof[k]];
+        o->in_file = o->addr - sg->addr < sg->filesz;
+        o->offset = sg->place + (o->in_file ? o->addr - sg->addr : sg->filesz);
     }
 
     /* the headers' room, then the sections' bytes */
@@ -594,15 +619,13 @@ int ld_write(struct ld *l) {
         tc_buf_put32(out, segs[k].filesz);
         tc_buf_put32(out, segs[k].memsz);
         tc_buf_put32(out, segs[k].flags);
-        tc_buf_put32(out, LD_PAGE);
+        tc_buf_put32(out, segs[k].align);
     }
     pos = EH_SIZE + (u32)nseg * PH_SIZE;
     for(k = 0; k < l->nosec; k++) {
         const struct ld_osec *o = &l->osec[l->order[k]];
 
-        if(!o->shndx) continue;
-        sg = &segs[segof[k]];
-        if(o->addr - sg->addr >= sg->filesz) continue;                  /* zeroes at a header's end: not in the file */
+        if(!o->shndx || !o->in_file) continue;                          /* zeroes at a header's end: not in the file */
         pad_to(out, &pos, o->offset, 0);
         write_list(l, o, o->head, &pos);
         write_list(l, o, o->head2, &pos);
