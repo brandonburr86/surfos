@@ -325,7 +325,7 @@ static void one_link(const char *gnu, const char *const *inputs, int gc, int str
 static void test_links(void) {
     one_link("multi-gc.gnu", multi, 1, 0, NULL, 0, 0xb3151691ul);
     one_link("multi-all.gnu", multi, 0, 0, NULL, 0, 0x8e5d82a3ul);
-    one_link("multi-entry.gnu", multi, 1, 0, "other_entry", 0, 0xb2a92940ul);
+    one_link("multi-entry.gnu", multi, 1, 0, "other_entry", 0, 0xb8fb3f45ul);
     one_link("multi-strip.gnu", multi, 1, 1, NULL, 0, 0x1ecc6515ul);
     one_link("orphans-gc.gnu", orphans, 1, 0, NULL, 0, 0x742eacc9ul);
     one_link("orphans-all.gnu", orphans, 0, 0, NULL, 0, 0xc3b865c1ul);
@@ -342,7 +342,7 @@ static void test_links(void) {
     one_link("pad-a.gnu", pad_a, 0, 0, NULL, 0, 0x7f1e241bul);
     one_link("pad-b.gnu", pad_b, 0, 0, NULL, 0, 0xf2b612b8ul);
     one_link("pull.gnu", pull_prog, 0, 0, NULL, 0, 0x464004d9ul);
-    one_link("entry.gnu", entry_prog, 0, 0, NULL, 0, 0xb4b8cd6eul);
+    one_link("entry.gnu", entry_prog, 0, 0, NULL, 0, 0xf74b0170ul);
     one_link("entry-first.gnu", entry_first, 0, 0, NULL, 0, 0x3edefa14ul);
     one_link("biased.gnu", biased_prog, 0, 0, NULL, 0, 0xc7c8f849ul);
 }
@@ -626,7 +626,8 @@ static void test_relocations(void) {
 }
 
 /* one object that defines or asks for "x" in the way given, and has a function that uses it */
-enum { X_STRONG, X_WEAK, X_COMMON8, X_COMMON16, X_UNDEF, X_WEAKREF, X_ABS };
+enum { X_STRONG, X_WEAK, X_COMMON8, X_COMMON16, X_UNDEF, X_WEAKREF, X_ABS,
+       X_FUNC, X_CODE_LABEL, X_CODE_OBJECT, X_DATA_FUNC, X_DATA_LABEL };  /* a definition in code or data, of a type or none */
 
 static void build_x(struct tc_buf *o, int how, int with_start) {
     static const unsigned char code[8] = { 0xb8, 0, 0, 0, 0, 0xc3, 0x90, 0x90 };
@@ -662,6 +663,11 @@ static void build_x(struct tc_buf *o, int how, int with_start) {
     case X_COMMON8: syms[1].shndx = SHN_COMMON; syms[1].value = 4; syms[1].size = 8; break;
     case X_COMMON16: syms[1].shndx = SHN_COMMON; syms[1].value = 8; syms[1].size = 16; break;
     case X_ABS: syms[1].shndx = SHN_ABS; syms[1].value = 0x1234; break;
+    case X_FUNC: syms[1].shndx = 1; syms[1].value = 5; syms[1].size = 1; syms[1].type = STT_FUNC; break;
+    case X_CODE_LABEL: syms[1].shndx = 1; syms[1].value = 5; syms[1].type = STT_NOTYPE; break;
+    case X_CODE_OBJECT: syms[1].shndx = 1; syms[1].value = 4; syms[1].size = 4; break;
+    case X_DATA_FUNC: syms[1].shndx = 2; syms[1].value = 4; syms[1].type = STT_FUNC; break;
+    case X_DATA_LABEL: syms[1].shndx = 2; syms[1].value = 4; syms[1].type = STT_NOTYPE; break;
     default: syms[1].shndx = SHN_UNDEF; syms[1].type = STT_NOTYPE; break;
     }
     rels[0].sec = 1;
@@ -1321,9 +1327,15 @@ static int link_x_lib(int first, int first_start, int member, int lib_first, u32
     return r;
 }
 
-/* A common symbol takes the member of a library that defines it outright, as GNU's ld does: the toolchain's own
-   compiler writes .comm for "int limit;", and the library's "int limit = 100;" is the value the program must
-   see. A member that has it only as a common symbol, or weakly, is not taken for it. */
+/* A common symbol takes the member of a library that defines it as data, as GNU's ld does (measured in the
+   build's image, 11/26/26; the kept programs com-fn, com-kinds and lib-* are GNU's own links of the same cases):
+   the toolchain's own compiler writes .comm for "int limit;", and the library's "int limit = 100;" is the value
+   the program must see. A member that has it only as a common symbol, or weakly, is not taken for it, and
+   neither is one that defines the name as a function: "int index;" in a program is not the C library's index(),
+   and taking that member would put the program's variable on the library's code. What counts is the symbol's
+   type and nothing else: a label without a type is data wherever it is, a function is none even in .data. And
+   the library must be read after the common symbol appeared: one that came before it on the command line is
+   not gone back to for it (it is for an undefined symbol). */
 static void test_common_library(void) {
     struct said s;
     const char *sec;
@@ -1331,12 +1343,29 @@ static void test_common_library(void) {
     int taken;
 
     CHECK(link_x_lib(X_COMMON8, 1, X_STRONG, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".data") && size == 4);
-    CHECK(link_x_lib(X_COMMON8, 1, X_STRONG, 1, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".data"));
     CHECK(link_x_lib(X_COMMON8, 1, X_WEAK, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss") && size == 8);
     CHECK(link_x_lib(X_COMMON8, 1, X_COMMON16, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss") && size == 8);
-    /* undefined: any member that has it is taken, one that has it as a common symbol too */
+    /* never a function's member, in code or in data; the common symbol stays what it was */
+    CHECK(link_x_lib(X_COMMON8, 1, X_FUNC, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss") && size == 8);
+    CHECK(link_x_lib(X_COMMON8, 1, X_DATA_FUNC, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss") && size == 8);
+    CHECK(s.n == 0);
+    /* a label without a type and an object are data, in code too, and an absolute value is; the definition
+       keeps the common symbol's size when it has none of its own */
+    CHECK(link_x_lib(X_COMMON8, 1, X_CODE_LABEL, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".text") && size == 8);
+    CHECK(link_x_lib(X_COMMON8, 1, X_CODE_OBJECT, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".text") && size == 4);
+    CHECK(link_x_lib(X_COMMON8, 1, X_DATA_LABEL, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".data") && size == 8);
+    CHECK(link_x_lib(X_COMMON8, 1, X_ABS, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, "ABS"));
+    /* the library first, the common symbol after it: nothing asked when the library was read, and it is not
+       read again for a common symbol, whatever its member defines */
+    CHECK(link_x_lib(X_COMMON8, 1, X_STRONG, 1, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss") && size == 8);
+    CHECK(link_x_lib(X_COMMON8, 1, X_DATA_LABEL, 1, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss"));
+    CHECK(link_x_lib(X_COMMON8, 1, X_FUNC, 1, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss"));
+    /* undefined: any member that has it is taken, one that has it as a common symbol or as a function too,
+       and from a library that came first as well (the libraries are searched again for what is undefined) */
     CHECK(link_x_lib(X_UNDEF, 1, X_COMMON16, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".bss") && size == 16);
     CHECK(link_x_lib(X_UNDEF, 1, X_WEAK, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".data"));
+    CHECK(link_x_lib(X_UNDEF, 1, X_FUNC, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".text"));
+    CHECK(link_x_lib(X_UNDEF, 1, X_STRONG, 1, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".data"));
     /* a weak reference, or a definition of the program's own, takes nothing */
     CHECK(link_x_lib(X_WEAKREF, 1, X_STRONG, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, "(none)"));
     CHECK(link_x_lib(X_WEAK, 1, X_STRONG, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".data"));
@@ -1348,70 +1377,120 @@ static void test_common_library(void) {
     CLEAN();
 }
 
-/* A member that is an ELF file and no i386 object (one for another machine, a cut one) is passed over with a
-   warning that names it, and the link goes on: here nothing needs it. When something does, that is an undefined
-   reference, after the warning. */
+/* A library's member that is an ELF file of another kind (an object for another machine, a program) is passed
+   over with a warning that names it, and the link goes on. One whose header says it is an i386 object and that
+   cannot be read as one is damaged: that is an error with the member's name, whether anything needs it or not,
+   since what only it defined would otherwise be missing without a word, or a zero where a program's common
+   symbol was to be the library's value. A member that is no ELF file at all is nothing to a linker, and an
+   archive with no members at all (the C library's libm.a is one) is a library that gives nothing. */
 static void test_foreign_member(void) {
     static const char *const members[][2] = { { "l_a.o", "l_a.obj" }, { "x64.o", "e_x64.obj" }, { "l_c.o", "l_c.obj" },
-                                              { "cut.o", "l_unused.obj" } };
-    struct ar_file f[4];
+                                              { "prog.o", "edge-e.gnu" }, { "cut.o", "l_unused.obj" } };
+    struct ar_file f[6];
     struct ld_input in[8];
     struct ld_opts o;
     struct tc_buf lib, out, want;
     struct tc_diag d;
     struct said s;
+    void *copy;
     int i, n;
 
     tc_buf_init(&lib);
     tc_buf_init(&out);
     tc_buf_init(&want);
-    for(i = 0; i < 4; i++) f[i] = file_of(members[i][0], members[i][1]);
-    f[3].len = 300;                                     /* its section headers are past this */
+    for(i = 0; i < 5; i++) f[i] = file_of(members[i][0], members[i][1]);
+    f[5].name = "notes.txt";
+    f[5].data = "a text file in a library\n";
+    f[5].len = 25;
+    f[4].len = 300;                                     /* its section headers are past this */
     diag_init(&d, &s);
-    CHECK(ar_update(AR_OP_REPLACE, "odd.a", NULL, 0, f, 4, 0, &lib, NULL, &d) == 0 && s.n == 2 && d.warnings == 2 && d.errors == 0);
+    CHECK(ar_update(AR_OP_REPLACE, "odd.a", NULL, 0, f, 6, 0, &lib, NULL, &d) == 0 && s.n == 3 && d.warnings == 3 && d.errors == 0);
     CHECK(strstr(s.text, "x64.o: warning: left out of the index: not a 32-bit little-endian ELF file"));
+    CHECK(strstr(s.text, "prog.o: warning: left out of the index: not an object"));
     CHECK(strstr(s.text, "cut.o: warning: left out of the index: the section headers lie outside the file"));
     memset(&o, 0, sizeof(o));
     o.gc_sections = 1;
     for(n = 0; n < 5; n++) in[n] = input_of(multi[n]);
     in[5].name = "odd.a";
-    in[5].data = exact_copy(lib.p, lib.len);
-    in[5].len = lib.len;
     in[6] = input_of("liba2.lib");
+
+    /* the damaged member: an error that names it, and no program, though nothing needs what it had */
+    copy = exact_copy(lib.p, lib.len);
+    in[5].data = copy;
+    in[5].len = lib.len;
+    diag_init(&d, &s);
+    CHECK(ld_run(&o, in, 7, &out, &d) == 1 && d.errors == 1 && out.len == 0);
+    CHECK(strstr(s.text, "odd.a(cut.o): error: the section headers lie outside the file"));
+    CHECK(strstr(s.text, "odd.a(x64.o): warning: passed over: not a 32-bit little-endian ELF file"));
+    free(copy);
+
+    /* without it: the foreign object and the program are passed over, each with a warning, and the program is
+       the one the same line links without them */
+    lib.len = 0;
+    diag_init(&d, &s);
+    CHECK(ar_update(AR_OP_REPLACE, "odd.a", NULL, 0, f, 4, 0, &lib, NULL, &d) == 0 && d.warnings == 2);
+    f[4] = f[5];
+    lib.len = 0;
+    CHECK(ar_update(AR_OP_REPLACE, "odd.a", NULL, 0, f, 5, 0, &lib, NULL, &d) == 0);
+    copy = exact_copy(lib.p, lib.len);
+    in[5].data = copy;
+    in[5].len = lib.len;
     diag_init(&d, &s);
     CHECK(ld_run(&o, in, 7, &out, &d) == 0 && s.n == 2 && d.warnings == 2 && d.errors == 0);
     CHECK(strstr(s.text, "odd.a(x64.o): warning: passed over: not a 32-bit little-endian ELF file"));
-    CHECK(strstr(s.text, "odd.a(cut.o): warning: passed over: the section headers lie outside the file"));
+    CHECK(strstr(s.text, "odd.a(prog.o): warning: passed over: not an object"));
     CHECK(link_names(&o, multi, &want, &s) == 0 && same(&out, &want));
-    /* what only the cut member had is missing, and said so */
-    out.len = 0;
-    in[1] = input_of("l_unused.obj");                   /* (in place of m_main: nothing else of it matters) */
-    in[0] = input_of("start.obj");
-    {
-        static const unsigned char call[8] = { 0xe8, 0xfc, 0xff, 0xff, 0xff, 0xc3, 0x90, 0x90 };
-        static const struct bsec sec[] = { { ".text", SHT_PROGBITS, AX, 1, call, 8 } };
-        static const struct bsym syms[] = { { "main", 0, 6, STB_GLOBAL, STT_FUNC, 1 }, { "asm_tail", 5, 0, STB_GLOBAL, STT_FUNC, 1 },
-                                            { "lib_unused", 0, 0, STB_GLOBAL, STT_NOTYPE, 0 } };
-        static const struct brel rel[] = { { 1, 1, 3, R_386_PC32 } };
-        struct tc_buf obj;
-        void *copy;
+    free(copy);
 
-        tc_buf_init(&obj);
-        build(&obj, sec, 1, syms, 3, rel, 1, NULL);
-        copy = exact_copy(obj.p, obj.len);
-        in[1].name = "needs.o";
-        in[1].data = copy;
-        in[1].len = obj.len;
-        in[2].name = "odd.a";
-        in[2].data = in[5].data;
-        in[2].len = lib.len;
+    /* a program's common symbol that only a damaged member defines: the link fails, it does not give a zero */
+    {
+        struct tc_buf first, member;
+        struct ar_file one;
+        struct ld_input two[2];
+
+        tc_buf_init(&first);
+        tc_buf_init(&member);
+        build_x(&first, X_COMMON8, 1);
+        build_x(&member, X_STRONG, 0);
+        one.name = "member.o";
+        one.data = member.p;
+        one.len = member.len - 40;                      /* its last section header is cut off */
+        lib.len = 0;
+        out.len = 0;
         diag_init(&d, &s);
-        CHECK(ld_run(&o, in, 3, &out, &d) == 1 && d.warnings == 2 && d.errors == 1 && out.len == 0);
-        CHECK(strstr(s.text, "needs.o: error: in function 'main': undefined reference to 'lib_unused'"));
-        free(copy);
-        tc_buf_free(&obj);
+        CHECK(ar_update(AR_OP_REPLACE, "lib.a", NULL, 0, &one, 1, 0, &lib, NULL, &d) == 0 && d.warnings == 1);
+        two[0].name = "first.o";
+        two[0].data = exact_copy(first.p, first.len);
+        two[0].len = first.len;
+        two[1].name = "lib.a";
+        two[1].data = exact_copy(lib.p, lib.len);
+        two[1].len = lib.len;
+        memset(&o, 0, sizeof(o));
+        diag_init(&d, &s);
+        CHECK(ld_run(&o, two, 2, &out, &d) == 1 && d.errors == 1 && out.len == 0 && strstr(s.text, "lib.a(member.o): error: "));
+        free((void *)two[0].data);
+        free((void *)two[1].data);
+
+        /* an archive with nothing in it, and one with only a text file: libraries that give nothing */
+        two[1].name = "libm.a";
+        two[1].data = exact_copy("!<arch>\n", 8);
+        two[1].len = 8;
+        two[0].data = exact_copy(first.p, first.len);
+        diag_init(&d, &s);
+        CHECK(ld_run(&o, two, 2, &out, &d) == 0 && s.n == 0 && out.len > 0);
+        free((void *)two[1].data);
+        lib.len = 0;
+        out.len = 0;
+        CHECK(ar_update(AR_OP_REPLACE, "txt.a", NULL, 0, &f[5], 1, 0, &lib, NULL, &d) == 0 && s.n == 0);
+        two[1].name = "txt.a";
+        two[1].data = exact_copy(lib.p, lib.len);
+        two[1].len = lib.len;
+        CHECK(ld_run(&o, two, 2, &out, &d) == 0 && s.n == 0 && out.len > 0);
+        free((void *)two[0].data);
+        free((void *)two[1].data);
+        tc_buf_free(&first);
+        tc_buf_free(&member);
     }
-    free((void *)in[5].data);
     tc_buf_free(&lib);
     tc_buf_free(&out);
     tc_buf_free(&want);

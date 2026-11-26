@@ -151,8 +151,20 @@ static struct ld_sym *find_sym(struct ld *l, const char *name, u32 h) {
 
 #define TREE_DEPTH 96                           /* twice the logarithm of more symbols than 4 GB of objects hold */
 
-/* the symbol of that name, made when it is new (*fresh says so); NULL when memory ran out */
-static struct ld_sym *intern(struct ld *l, const char *name, int *fresh) {
+/* g takes its place in the order the symbols were first named, which is the order the program's table has */
+static void list_sym(struct ld *l, struct ld_sym *g) {
+    if(g->listed) return;
+    g->listed = 1;
+    if(l->last_sym) l->last_sym->later = g;
+    else l->first_sym = g;
+    l->last_sym = g;
+    l->nsyms++;
+}
+
+/* The symbol of that name, made when it is new (*fresh says so); NULL when memory ran out. With list it takes
+   its place in the order, if it has none yet: an input names it. Without, it is only wanted (the entry, before
+   anything is read), and its place stays the one the inputs give it. */
+static struct ld_sym *intern(struct ld *l, const char *name, int list, int *fresh) {
     u32 h = hash_name(name);
     struct ld_sym **path[TREE_DEPTH], **link = &l->root, *g, *t, *c;
     int depth = 0, cmp;
@@ -160,7 +172,10 @@ static struct ld_sym *intern(struct ld *l, const char *name, int *fresh) {
     *fresh = 0;
     while(*link) {
         cmp = order(h, name, *link);
-        if(!cmp) return *link;
+        if(!cmp) {
+            if(list) list_sym(l, *link);
+            return *link;
+        }
         if(depth == TREE_DEPTH) { l->failed = 1; return NULL; }        /* cannot be: the tree is balanced */
         path[depth++] = link;
         link = cmp < 0 ? &(*link)->left : &(*link)->right;
@@ -190,10 +205,7 @@ static struct ld_sym *intern(struct ld *l, const char *name, int *fresh) {
         }
         *link = t;
     }
-    if(l->last_sym) l->last_sym->later = g;
-    else l->first_sym = g;
-    l->last_sym = g;
-    l->nsyms++;
+    if(list) list_sym(l, g);
     *fresh = 1;
     return g;
 }
@@ -239,22 +251,28 @@ static int index_order(u32 h, const char *name, const struct ld_index *e) {
     return strcmp(name, e->name);
 }
 
-/* 1 when the entry's member is to be loaded for g as g is now: g is undefined and asked for in earnest, or g is
-   only a common symbol so far and the member defines it outright (not as another common, and not weakly), which
-   is when GNU's ld takes a member for a common symbol */
-static int entry_wanted(const struct ld_sym *g, const struct ld_index *e) {
+/* 1 when the entry's member is to be loaded for g as g is now. g is undefined and asked for in earnest: always.
+   Or g is only a common symbol so far, the member defines it as data (ldint.h: struct ld_index), and the library
+   is being read at its place on the command line, where the common symbol came before it or from one of its own
+   members: that is when GNU's ld, which reads each library once, takes a member for a common symbol (measured:
+   "start.o libdef.a tent.o" leaves tent.o's common symbol alone, "start.o tent.o libdef.a" takes def.o). The
+   libraries searched again at the end are searched for undefined symbols only. */
+static int entry_wanted(const struct ld *l, const struct ld_sym *g, const struct ld_index *e) {
     if(g->state == SY_UNDEF) return !g->weak;
-    return g->state == SY_COMMON && e->defines;
+    return g->state == SY_COMMON && e->defines && !l->again;
 }
 
-/* g has just become something a library may have to answer (entry_wanted()): every archive's entries of its name
-   that would be loaded for it wait for a visit. The entries of a name lie together in by_name, which is sorted:
-   the first is found by halving, so a library whose names collide costs no more than another. */
+/* g has just become something a library may have to answer (entry_wanted()): the entries of its name that
+   would be loaded for it wait for a visit, in every archive when it is undefined, and when it is a common symbol
+   only in the archive that is being read now, if one is (a library read earlier is not gone back to for it, and
+   one read later finds it when it is read). The entries of a name lie together in by_name, which is sorted: the
+   first is found by halving, so a library whose names collide costs no more than another. */
 static void wanted(struct ld *l, const struct ld_sym *g) {
     struct ld_arch *a;
     u32 lo, hi, mid;
 
     for(a = l->archs; a; a = a->next) {
+        if(g->state == SY_COMMON && a != l->reading) continue;
         lo = 0;
         hi = a->nidx;
         while(lo < hi) {
@@ -263,7 +281,7 @@ static void wanted(struct ld *l, const struct ld_sym *g) {
             else hi = mid;
         }
         for(; lo < a->nidx && !index_order(g->hash, g->name, &a->idx[a->by_name[lo]]); lo++)
-            if(entry_wanted(g, &a->idx[a->by_name[lo]])) queue_entry(a, a->by_name[lo]);
+            if(entry_wanted(l, g, &a->idx[a->by_name[lo]])) queue_entry(a, a->by_name[lo]);
     }
 }
 
@@ -453,7 +471,7 @@ static int meet_symbol(struct ld *l, struct ld_obj *o, u32 i) {
                  s.type == STT_TLS ? "thread-local" : "an indirect function");
         return 1;
     }
-    g = intern(l, s.name, &fresh);
+    g = intern(l, s.name, 1, &fresh);
     if(!g) return 2;
     o->sym[i] = g;
     weak = s.bind == STB_WEAK;
@@ -485,7 +503,7 @@ static int meet_symbol(struct ld *l, struct ld_obj *o, u32 i) {
             g->obj = o;
             g->size = s.size;
             g->align = align;
-            wanted(l, g);                               /* a library that defines it outright is taken for it */
+            wanted(l, g);                               /* the library being read may define it as data */
         }
         else if(g->state == SY_COMMON) {
             if(s.size > g->size) {
@@ -580,8 +598,11 @@ static const char *member_name(struct ld *l, const char *arch, const char *name,
     return p;
 }
 
-/* The archive's objects and the symbols they define. A member that is no ELF file is passed over, as a text
-   file in a library is nothing to a linker; one that is a damaged object is an error, said with its name. */
+/* The archive's objects and the symbols they define. A member that is no ELF file is passed over without a
+   word, as a text file in a library is nothing to a linker. One that is an ELF file of another kind (for another
+   machine, 64-bit, a program) is passed over with a warning that names it. One whose header says it is a 32-bit
+   relocatable object for the i386 and that cannot be read as one is damaged, and that is an error: a symbol
+   only it defined would otherwise be missing, or a zero, without the link failing. */
 static int add_archive(struct ld *l, const char *name, const unsigned char *data, size_t len, struct ld_arch **made) {
     struct ar_reader r;
     struct ar_member m;
@@ -589,7 +610,7 @@ static int add_archive(struct ld *l, const char *name, const unsigned char *data
     struct elf_sym s;
     struct ld_arch *a;
     u32 nmem = 0, nidx = 0, i, k = 0, x = 0;
-    int got, pass;
+    int got, pass, damaged = 0;
 
     *made = NULL;
     a = ld_alloc(l, sizeof(*a));
@@ -600,15 +621,17 @@ static int add_archive(struct ld *l, const char *name, const unsigned char *data
         while((got = ar_next(&r, &m, pass ? NULL : l->d)) > 0) {
             if(m.kind != AR_FILE || !elf_is_elf(m.data, m.size)) continue;
             if(elf_open(&v, "", m.data, m.size, NULL) || v.type != ET_REL) {
-                /* An ELF file that is no i386 object (one for another machine, a damaged one, a program): it
-                   gives no symbols and is passed over, said once as a warning with its name. A library may hold
-                   such a member beside the ones a program needs, and GNU's ld links with it; a symbol only it
-                   could have given is then an undefined reference like any other. */
                 if(!pass) {
                     const char *full = member_name(l, name, m.name, m.name_len);
                     char why[160];
 
                     if(!full) return 2;
+                    if(elf_says_i386_object(m.data, m.size)) {
+                        elf_open(&v, full, m.data, m.size, l->d);       /* says what is wrong with it */
+                        damaged = 1;
+                        if(tc_too_many(l->d)) return 1;
+                        continue;
+                    }
                     if(!elf_why_not(m.data, m.size, why, sizeof(why))) snprintf(why, sizeof(why), "not an object");
                     elf_say(l->d, TC_WARNING, full, "passed over: %s", why);
                 }
@@ -630,7 +653,8 @@ static int add_archive(struct ld *l, const char *name, const unsigned char *data
                     a->idx[x].name = s.name;
                     a->idx[x].hash = hash_name(s.name);
                     a->idx[x].member = k;
-                    a->idx[x].defines = (unsigned char)(s.bind == STB_GLOBAL && s.shndx != SHN_COMMON);
+                    a->idx[x].defines = (unsigned char)(s.bind == STB_GLOBAL && s.shndx != SHN_COMMON &&
+                                                        s.type != STT_FUNC);
                     x++;
                 }
                 else nidx++;
@@ -638,7 +662,7 @@ static int add_archive(struct ld *l, const char *name, const unsigned char *data
             if(pass) k++;
             else nmem++;
         }
-        if(got < 0) return 1;
+        if(got < 0 || damaged) return 1;
         if(!pass) {
             a->mem = ld_array(l, nmem ? nmem : 1, sizeof(*a->mem));
             a->idx = ld_array(l, nidx ? nidx : 1, sizeof(*a->idx));
@@ -654,7 +678,7 @@ static int add_archive(struct ld *l, const char *name, const unsigned char *data
     for(i = 0; i < a->nidx; i++) {
         struct ld_sym *g = find_sym(l, a->idx[i].name, a->idx[i].hash);
 
-        if(g && entry_wanted(g, &a->idx[i])) queue_entry(a, i);
+        if(g && entry_wanted(l, g, &a->idx[i])) queue_entry(a, i);
     }
     if(l->last_arch) l->last_arch->next = a;
     else l->archs = a;
@@ -689,7 +713,7 @@ static int search_archive(struct ld *l, struct ld_arch *a, u32 *took) {
         m = &a->mem[a->idx[k].member];
         if(m->loaded) continue;
         g = find_sym(l, a->idx[k].name, a->idx[k].hash);
-        if(!g || !entry_wanted(g, &a->idx[k])) continue;
+        if(!g || !entry_wanted(l, g, &a->idx[k])) continue;
         m->loaded = 1;
         full = member_name(l, a->name, m->name, m->name_len);
         if(!full) { status = 2; break; }
@@ -932,15 +956,18 @@ int ld_run(const struct ld_opts *o, const struct ld_input *in, int n, struct tc_
     }
 
     /* The entry is asked for before anything is read, as if an object referred to it: a library that has the
-       start file gives it (crt0.o in a library is how some systems ship it, and GNU's ld takes it so). */
-    if(!l.failed) intern(&l, l.entry, &i);
+       start file gives it (crt0.o in a library is how some systems ship it, and GNU's ld takes it so). Asking
+       gives it no place in the symbol table's order: that stays where the inputs first name it. */
+    if(!l.failed) intern(&l, l.entry, 0, &i);
 
     for(i = 0; i < n && !l.failed && !tc_too_many(d); i++) {
         const unsigned char *data = (const unsigned char *)in[i].data;
 
         if(ar_is_archive(data, in[i].len) || (in[i].len >= 8 && !memcmp(data, "!<thin>\n", 8))) {
             r = add_archive(&l, in[i].name, data, in[i].len, &a);
+            l.reading = a;
             if(a && r != 2) r = search_archive(&l, a, &took);
+            l.reading = NULL;
         }
         else if(elf_is_elf(data, in[i].len)) r = load_object(&l, in[i].name, data, in[i].len);
         else {
@@ -949,7 +976,8 @@ int ld_run(const struct ld_opts *o, const struct ld_input *in, int n, struct tc_
         }
         if(r == 2) break;
     }
-    /* the libraries again, for as long as any of them still gives a member */
+    /* the libraries again, for as long as any of them still gives a member for an undefined symbol */
+    l.again = 1;
     do {
         took = 0;
         for(a = l.archs; a && !l.failed && !tc_too_many(d); a = a->next)

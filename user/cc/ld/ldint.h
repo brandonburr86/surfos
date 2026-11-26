@@ -63,7 +63,7 @@ enum { SY_UNDEF, SY_DEF, SY_ABS, SY_COMMON, SY_SCRIPT };
 struct ld_sym {                                 /* a symbol the objects share */
     const char *name;
     struct ld_sym *left, *right;                /* in the tree of all of them, by hash and then name (link.c) */
-    struct ld_sym *later;                       /* the next in the order they were first seen */
+    struct ld_sym *later;                       /* the next in the order the inputs first named them */
     u32 hash;
     unsigned char level;                        /* the tree's balance: a leaf is 1 */
     int state;
@@ -71,6 +71,7 @@ struct ld_sym {                                 /* a symbol the objects share */
                                                    definition */
     unsigned char type;                         /* STT_ */
     unsigned char used;                         /* a kept section refers to it */
+    unsigned char listed;                       /* an input has named it: it is in the order below */
     struct ld_obj *obj;                         /* who defines it, or who asked first; NULL for a script symbol */
     struct ld_obj *said;                        /* the object whose missing reference was said last */
     unsigned sec;                               /* SY_DEF: its section in obj */
@@ -100,7 +101,10 @@ struct ld_index {                               /* one symbol an archive's membe
     const char *name;
     u32 hash;
     u32 member;
-    unsigned char defines;                      /* outright: not as a common symbol, and not weakly */
+    unsigned char defines;                      /* as data: globally, not as a common symbol and not as a
+                                                   function. Measured with GNU's ld, which takes a member for a
+                                                   common symbol on just these: of any section, absolute too,
+                                                   with or without a type, but never STT_FUNC and never weak */
     unsigned char queued;                       /* it has been put on the archive's list of entries to visit */
 };
 
@@ -133,6 +137,7 @@ struct ld_osec {                                /* a section of the program */
     u32 flags;                                  /* SHF_, of what was kept */
     int nobits;                                 /* nothing kept in it has bytes in a file */
     int gone;                                   /* the layout's trial found it empty: it is left out (output.c) */
+    int in_file;                                /* its bytes are in the file: not zeroes at a program header's end */
     u32 align, addr, size, offset;
     unsigned shndx;                             /* its number in the program's headers; 0 when it is left out */
     unsigned near;                              /* then: the number of the section its symbols are said to be in */
@@ -153,6 +158,8 @@ struct ld {
     struct ld_obj *objs, *last_obj;
     u32 nobjs;
     struct ld_arch *archs, *last_arch;
+    struct ld_arch *reading;                    /* the library being read at its place on the command line */
+    int again;                                  /* every input has been read: the libraries are searched again */
     struct ld_sym *root;                        /* the tree of the symbols */
     u32 nsyms;
     struct ld_sym *first_sym, *last_sym;
