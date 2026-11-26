@@ -1598,28 +1598,34 @@ unittest-tc-ld: $(BUILD)/host/test_ld $(BUILD)/host/tc/ld $(BUILD)/host/tc/ar $(
 # an initrd SurfOS's own linker made. TC_LD=check: and each program is held against GNU's link of the same objects,
 # byte for byte (tcld.py --check). Any other value is refused, 0 too. Without TC_LD nothing here changes the build.
 # With it the programs depend on the linker and on tcld.py as on their objects, so a changed linker links them again.
-# Who linked them last is written in a file beside them, and the programs depend on that file too: when the linker
-# changes hands, in either direction, the file's text changes and they are linked again. That happens when make
-# builds, never while it reads this file: make -n deletes and writes nothing. A tree in which TC_LD was never used
-# has no such file, and its default build has no rule for one.
+# How they were linked last is written in a file beside them (tc-ld, tc-ld-check or gnu-ld), and the programs depend
+# on that file too. When this build links them another way, in any direction (GNU's to SurfOS's, back, and from 1 to
+# check, which must run the comparison and not find the programs done), the file has a rule that writes the new
+# word, so they are all linked again; when it is the same way, the file has no rule and is only a file that is
+# older than they are. So make -n says what make would do. The file is read while make reads this (cat), and
+# written only by its rule: make -n deletes and writes nothing. A tree in which TC_LD was never used has no such
+# file, and its default build has no rule for one.
 TCLD_STAMP = $(BUILD)/user/bin/.linked-by-tc-ld
 ifneq ($(filter-out 1 check,$(TC_LD)),)
 $(error TC_LD=$(TC_LD): only TC_LD=1 (the user programs linked by SurfOS's own ld) and TC_LD=check (and each held against GNU's link))
 endif
 ifneq ($(TC_LD),)
-TCLD_BY = SurfOS's ld
+TCLD_BY = tc-ld$(if $(filter check,$(TC_LD)),-check)
 $(USER_BINS): LD = $(PYTHON) tests/host/ld/tcld.py $(if $(filter check,$(TC_LD)),--check) $(BUILD)/host/tc/ld --
 $(USER_BINS): $(BUILD)/host/tc/ld tests/host/ld/tcld.py tests/host/ld/elfcmp.py $(TCLD_STAMP)
 else
-TCLD_BY = GNU's ld
+TCLD_BY = gnu-ld
 ifneq ($(wildcard $(TCLD_STAMP)),)
 $(USER_BINS): $(TCLD_STAMP)
 endif
 endif
+TCLD_WAS := $(shell cat $(TCLD_STAMP) 2>/dev/null)
 ifneq ($(TC_LD)$(wildcard $(TCLD_STAMP)),)
+ifneq ($(TCLD_WAS),$(TCLD_BY))
 $(TCLD_STAMP): FORCE
 	@mkdir -p $(dir $@)
-	@echo "$(TCLD_BY)" | cmp -s - $@ || echo "$(TCLD_BY)" > $@
+	@echo "$(TCLD_BY)" > $@
+endif
 endif
 # (the end of TC_LD's block: tests/host/ld/oracle.py runs these lines in a makefile of its own)
 

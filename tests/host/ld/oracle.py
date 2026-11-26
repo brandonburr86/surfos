@@ -17,7 +17,8 @@ programs as a person would, on files, from the repository's top:
     - an option is never taken for another (-export-dynamic is no entry), names from a file reach the terminal
       without their control characters, a library's member that is no i386 object is passed over with a warning;
     - the Makefile's TC_LD lines, run by make in a small makefile: the programs are linked again when the linker
-      changes or changes hands, make -n deletes nothing, TC_LD=0 is refused.
+      changes or the way of linking does (GNU's, SurfOS's, SurfOS's with the check: each to each), make -n changes
+      nothing and says what make would do, TC_LD=0 is refused.
 
   where GNU's binutils for the i386 are installed (the build's Docker image; not the Mac), against the tools
   themselves, both ways:
@@ -293,7 +294,9 @@ $(BUILD)/host/tc/ld: {d}/link.c
 
 def tcld_switch(tmp):
     """The Makefile's TC_LD lines, run by make itself in a small makefile whose "linking" writes who linked: the
-    lines are taken out of the real Makefile, so it is those that are tested."""
+    lines are taken out of the real Makefile, so it is those that are tested. make runs in a folder of its own
+    with empty files for tcld.py and elfcmp.py, so that nothing here rests on when the real ones were last
+    changed."""
     if not shutil.which('make'):
         print('oracle.py: no make here: the TC_LD switch is not checked')
         return
@@ -301,14 +304,15 @@ def tcld_switch(tmp):
     block = text[text.index('TCLD_STAMP = '):text.index("# (the end of TC_LD's block")]
     d = os.path.join(tmp, 'mk')
     b = os.path.join(d, 'b')
-    os.makedirs(d)
-    for name in ('src.o', 'link.c'):
+    os.makedirs(os.path.join(d, 'tests', 'host', 'ld'))
+    for name in ('src.o', 'link.c', 'tests/host/ld/tcld.py', 'tests/host/ld/elfcmp.py'):
         open(os.path.join(d, name), 'w').close()
     toy = os.path.join(d, 'toy.mk')
     with open(toy, 'w') as f:
         f.write(TOY.format(b=b, d=d) + block)
     p1, stamp, tc = os.path.join(b, 'user/bin/p1'), os.path.join(b, 'user/bin/.linked-by-tc-ld'), os.path.join(b, 'host/tc/ld')
     said = lambda: open(p1).read()
+    word = lambda: open(stamp).read()
 
     def make(*more):
         """make, some time after whatever was made before: every file is first made 100 seconds older, so that
@@ -318,16 +322,21 @@ def tcld_switch(tmp):
                 path = os.path.join(folder, name)
                 when = os.stat(path).st_mtime - 100
                 os.utime(path, (when, when))
-        return run(['make', '-f', toy] + list(more))
+        return run(['make', '-f', toy] + list(more), cwd=d)
 
     def linked():
         return os.stat(p1).st_mtime
 
+    def state():
+        return (said(), word(), linked(), sorted(os.listdir(os.path.dirname(p1))))
+
     r, _, err = make()
     check(r == 0 and said() == f'gnu-ld {d}/src.o\n' and not os.path.exists(stamp), f'TC_LD: the default build: {r} {err} {said()!r}')
+    r, out, err = make('-n')
+    check(r == 0 and b'user/bin/p' not in out and not os.path.exists(stamp), f'make -n in a tree that never used TC_LD: {out!r}')
     r, _, err = make('TC_LD=1')
     check(r == 0 and 'tcld.py' in said() and '--check' not in said() and said().endswith(f'host/tc/ld -- {d}/src.o\n') and
-          os.path.exists(stamp), f'TC_LD=1: {r} {err} {said()!r}')
+          word() == 'tc-ld\n', f'TC_LD=1: {r} {err} {said()!r}')
     r, _, err = make('TC_LD=1')
     was = linked()
     r, _, err = make('TC_LD=1')                         # nothing changed: nothing is linked
@@ -337,19 +346,35 @@ def tcld_switch(tmp):
     was = linked()
     r, _, err = make('TC_LD=1')
     check(r == 0 and linked() > was, f'TC_LD=1: a changed linker did not link the programs again: {r} {err}')
-    # a default make -n afterwards deletes nothing and writes nothing
-    before = (said(), open(stamp).read(), sorted(os.listdir(os.path.dirname(p1))))
-    r, _, err = make('-n')
-    check(r == 0 and before == (said(), open(stamp).read(), sorted(os.listdir(os.path.dirname(p1)))) and 'tcld.py' in said(),
-          f'make -n changed something: {err}')
-    # the default build takes the programs back, once
+    # make -n says what make would do, and changes nothing: nothing to link the same way again,
+    before = state()
+    r, out, err = make('-n', 'TC_LD=1')
+    check(r == 0 and b'user/bin/p' not in out and before[:2] == state()[:2] and before[3] == state()[3],
+          f'make -n TC_LD=1 when nothing is to do: {out!r} {err}')
+    # every program when the way changes, in each direction; and the real make then does just that
+    for value, mark in (('check', True), ('1', False), ('check', True)):
+        before = state()
+        r, out, err = make('-n', 'TC_LD=' + value)
+        check(r == 0 and b'user/bin/p1' in out and b'user/bin/p2' in out and before[:2] == state()[:2] and
+              before[3] == state()[3], f'make -n TC_LD={value}: {out!r} {err}')
+        r, _, err = make('TC_LD=' + value)              # from 1 to check the comparison must run; and back
+        check(r == 0 and ('--check' in said()) == mark and 'tcld.py' in said() and
+              word() == ('tc-ld-check\n' if mark else 'tc-ld\n'), f'TC_LD={value} after the other: {r} {err} {said()!r}')
+        was = linked()
+        r, _, err = make('TC_LD=' + value)
+        check(r == 0 and linked() == was - 100, f'TC_LD={value} links again every time: {r} {err}')
+    # the default build takes the programs back, once; make -n before it says so, and after it says nothing
+    before = state()
+    r, out, err = make('-n')
+    check(r == 0 and b'user/bin/p1' in out and before[:2] == state()[:2] and before[3] == state()[3] and 'tcld.py' in said(),
+          f'make -n after TC_LD changed something, or did not say the programs are linked again: {out!r} {err}')
     r, _, err = make()
-    check(r == 0 and said() == f'gnu-ld {d}/src.o\n' and open(stamp).read() == "GNU's ld\n", f'the default build after TC_LD: {r} {err} {said()!r}')
+    check(r == 0 and said() == f'gnu-ld {d}/src.o\n' and word() == 'gnu-ld\n', f'the default build after TC_LD: {r} {err} {said()!r}')
     was = linked()
     r, _, err = make()
     check(r == 0 and linked() == was - 100, 'the default build links again every time')
-    r, _, err = make('TC_LD=check')
-    check(r == 0 and '--check' in said(), f'TC_LD=check: {r} {err} {said()!r}')
+    r, out, err = make('-n')
+    check(r == 0 and b'user/bin/p' not in out, f'make -n says the programs are linked again when they would not be: {out!r}')
     for value in ('0', 'yes', '2'):
         was = said()
         r, _, err = make('TC_LD=' + value)
