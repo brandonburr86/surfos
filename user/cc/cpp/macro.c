@@ -568,7 +568,7 @@ static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *
     struct tok *head = NULL, *tail = NULL, *t, **link;
     struct hs *from = NULL, *to = NULL;
     struct call k;
-    int i, n = m->nparams + m->variadic, have = 0;
+    int i, n = m->nparams + m->variadic, have = 0, space = 0;
 
     k.name = name;
     k.args = args;
@@ -587,9 +587,14 @@ static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *
             t = piece(c, &k, &m->body[++i], 1);
             if(!t) return NULL;
             if(paste(c, tail, t, name)) t = t->next;
-        } else t = piece(c, &k, b, i + 1 < m->nbody && m->body[i + 1].op == M_PASTE);
+        } else {
+            t = piece(c, &k, b, i + 1 < m->nbody && m->body[i + 1].op == M_PASTE);
+            if(!t && b->space) space = 1;               /* an argument that came to nothing: the white space */
+        }                                               /* before it is still between its neighbours (6.10.3.2) */
         if(!going(c)) return NULL;
         if(!t) continue;
+        if(space) t->space = 1;
+        space = 0;
         if(tail) tail->next = t;
         else head = t;
         for(tail = t; tail->next; tail = tail->next) { }

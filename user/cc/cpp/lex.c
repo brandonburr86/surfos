@@ -45,13 +45,14 @@ static int is_ident_char(int ch) {
 
 /* Takes the line splices out of text and makes \r\n a newline, in place; the text then ends with a
    newline and has a 0 after it. *splice gets the offsets (in the new text) where a splice was, for
-   the caller to free, with SPLICE_BLANK where blanks stood between the backslash and the newline: the
-   lexer says those when it comes by, since in a comment they are nothing. A backslash that ends the
-   file has no line to join and is said here, under name. 0, or -1 when memory ran out. */
-int cpp_clean(struct cpp *c, const struct fname *name, struct tc_buf *text, unsigned long **splice, size_t *nsplice) {
+   the caller to free, with SPLICE_BLANK where blanks stood between the backslash and the newline, and
+   SPLICE_LAST on a backslash that ends the file and so has no line to join: the lexer says both when it
+   comes by, since in a comment they are nothing. In the text of a -D the last backslash is the value's
+   and stays. 0, or -1 when memory ran out. */
+int cpp_clean(struct cpp *c, struct tc_buf *text, unsigned long **splice, size_t *nsplice) {
     unsigned long *sp = NULL, *grown;
-    size_t r = 0, w = 0, n, k, ns = 0, cap = 0;
-    int line = 1, blank, last = 0;
+    size_t r = 0, w = 0, n, k, ns = 0, cap = 0, last = 0;
+    int blank;
     char *p;
 
     *splice = NULL;
@@ -64,7 +65,7 @@ int cpp_clean(struct cpp *c, const struct fname *name, struct tc_buf *text, unsi
             for(k = r + 1; k < n && (p[k] == ' ' || p[k] == '\t' || p[k] == '\f' || p[k] == '\v'); k++) { }
             blank = k > r + 1;
             if(k < n && p[k] == '\r' && k + 1 < n && p[k + 1] == '\n') k++;
-            if(k == n || p[k] == '\n') {                /* a splice, or the backslash that ends the file */
+            if(k < n ? p[k] == '\n' : !c->option) {      /* a splice, or the backslash that ends the file */
                 if(ns == cap) {
                     cap = cap ? cap * 2 : 64;
                     grown = tc_realloc(sp, cap * sizeof(*sp));
@@ -76,8 +77,7 @@ int cpp_clean(struct cpp *c, const struct fname *name, struct tc_buf *text, unsi
                 }
                 sp[ns++] = (unsigned long)w | (blank && k < n ? SPLICE_BLANK : 0);
                 r = k < n ? k + 1 : n;
-                last = line;
-                line++;
+                last = ns;
                 continue;
             }
         }
@@ -85,11 +85,10 @@ int cpp_clean(struct cpp *c, const struct fname *name, struct tc_buf *text, unsi
             r++;
             continue;
         }
-        if(p[r] == '\n') line++;
         last = 0;
         p[w++] = p[r++];
     }
-    if(last) cpp_say_at(c, TC_WARNING, name, last, "the file ends in a \\ with no line after it to join");
+    if(last) sp[last - 1] = (sp[last - 1] & SPLICE_AT) | SPLICE_LAST;  /* nothing came after it: that is said, alone */
     if(w == 0 || p[w - 1] != '\n') p[w++] = '\n';
     p[w] = 0;
     text->len = w;
@@ -113,15 +112,19 @@ static void next_line(struct lexer *lx) {
     if(lx->line < CPP_LINE_MAX) lx->line++;
 }
 
-/* The splices up to at each stood for a line of the file. One that had blanks after its backslash is said
-   once (the lexer may come by twice, when it looked ahead), unless quiet: it lies in a comment. */
+/* The splices up to at each stood for a line of the file. One that had blanks after its backslash, and one
+   that ended the file, is said once (the lexer may come by twice, when it looked ahead), unless quiet: it
+   lies in a comment, where it joins nothing that matters. */
 static void count_splices(struct cpp *c, struct lexer *lx, const char *at, int quiet) {
     unsigned long off = (unsigned long)(at - lx->base);
 
     while(lx->si < lx->nsplice && (lx->splice[lx->si] & SPLICE_AT) <= off) {
-        if((lx->splice[lx->si] & SPLICE_BLANK) && !quiet) {
+        if((lx->splice[lx->si] & ~SPLICE_AT) && !quiet) {
+            if(lx->splice[lx->si] & SPLICE_LAST)
+                cpp_say(c, TC_WARNING, lx->line, "the file ends in a \\ with no line after it to join: the \\ is dropped");
+            else
+                cpp_say(c, TC_WARNING, lx->line, "white space between a \\ and the end of its line: the lines are joined all the same");
             lx->splice[lx->si] &= SPLICE_AT;
-            cpp_say(c, TC_WARNING, lx->line, "white space between a \\ and the end of its line: the lines are joined all the same");
         }
         next_line(lx);
         lx->si++;

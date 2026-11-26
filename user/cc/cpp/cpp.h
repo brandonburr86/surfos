@@ -153,7 +153,8 @@ struct lexer {
 #define LEX_QUIET       (LEX_NOQUOTE | LEX_NOCOMMENT)
 
 #define SPLICE_BLANK    0x80000000ul    /* in a splice's offset: blanks stood between the \ and its newline */
-#define SPLICE_AT       0x7ffffffful
+#define SPLICE_LAST     0x40000000ul    /* and: the \ ended the file, with no line after it */
+#define SPLICE_AT       0x3ffffffful    /* the offset itself: a file is 16 MB at most */
 
 /* --- macros ------------------------------------------------------------------------------- */
 
@@ -239,6 +240,7 @@ struct cpp {
     size_t hs_size, hs_count;           /* hs_count: the nodes in it at its age */
     unsigned long hs_age;
     int hold;                           /* someone keeps tokens across a read: do not empty the arena */
+    int option;                         /* the text being made ready is one -D or -U, not a file */
     struct tc_buf scratch;              /* a spelling being put together */
 
     struct sym **syms;                  /* nbuckets chains */
@@ -269,7 +271,7 @@ struct cpp {
 extern unsigned long cpp_steps;
 
 /* lex.c */
-int cpp_clean(struct cpp *c, const struct fname *name, struct tc_buf *text, unsigned long **splice, size_t *nsplice);
+int cpp_clean(struct cpp *c, struct tc_buf *text, unsigned long **splice, size_t *nsplice);
 void cpp_lex_init(struct lexer *lx, const char *p, size_t n, unsigned long *splice, size_t nsplice);
 void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags);
 int cpp_need_space(int pkind, int ppunct, int plast, const struct tok *t);

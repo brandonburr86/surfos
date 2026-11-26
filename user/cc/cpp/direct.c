@@ -65,7 +65,7 @@ int cpp_push_text(struct cpp *c, const char *shown, const char *path, struct tc_
     tc_buf_init(text);
     s->path = tc_strdup(path);
     s->name = cpp_fname(c, shown, strlen(shown));       /* a file read twice is two texts, line 1 twice */
-    if(!s->path || !s->name || cpp_clean(c, s->name, &s->text, &s->splice, &nsplice)) {
+    if(!s->path || !s->name || cpp_clean(c, &s->text, &s->splice, &nsplice)) {
         c->nomem = 1;
         tc_free(s->path);
         tc_buf_free(&s->text);

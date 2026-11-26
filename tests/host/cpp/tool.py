@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """The program cpp as a program (11/22/26, the C toolchain, track cpp): what its main adds to cpp_run().
 
-    python3 tests/host/cpp/tool.py build/O0/host/tc/cpp
+    python3 tests/host/cpp/tool.py build/O0/host/tc/cpp [build/O0/host/cpp_write0]
 
 Options in both their forms, standard input, -o (the file replaced only when all went well, and nothing left
 beside it), the folder SURFCC_INCLUDE names, __DATE__ and __TIME__ in C's shape, and the three statuses. The
-preprocessing itself is test_cpp's and oracle.py's.
+preprocessing itself is test_cpp's and oracle.py's. The second program, when it is given, is the same cpp built
+so that a write to a file writes nothing (tests/host/cpp/write0.h).
 """
 import os
 import re
@@ -25,16 +26,18 @@ def check(what, ok, shown=''):
 
 
 def main(argv):
-    if len(argv) != 2:
+    if len(argv) not in (2, 3):
         print(__doc__)
         return 2
     cpp = os.path.abspath(argv[1])
+    write0 = os.path.abspath(argv[2]) if len(argv) == 3 else None
     with tempfile.TemporaryDirectory() as d:
-        def run(args, text=None, env=None):
+        def run(args, text=None, env=None, prog=None):
             e = dict(os.environ)
             e.pop('SURFCC_INCLUDE', None)
+            e.pop('CLI_FAIL', None)
             e.update(env or {})
-            p = subprocess.run([cpp] + args, cwd=d, input=text, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            p = subprocess.run([prog or cpp] + args, cwd=d, input=text, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             return p.returncode, p.stdout.decode('latin-1'), p.stderr.decode('latin-1')
 
         def put(name, text):
@@ -81,6 +84,19 @@ def main(argv):
         check('errors: the text is still written, status 1', r == (1, 'int a;\n', 'bad.c:2: error: #error no\n'), r)
         r = run(['-P', '-o', 'nowhere/out.i', 'a.h'])
         check('an output that cannot be made', r[0] == 2 and r[1] == '' and r[2].startswith('cpp: nowhere/out.i: '), r)
+
+        # a write that fails, and one that writes nothing: said, status 2, the old file kept, nothing left beside it
+        r = run(['-P', '-Iinc', '-DN=1', '-o', 'out.i', 'a.c'], env={'CLI_FAIL': 'write:1'})
+        check('-o: a write that fails', r[0] == 2 and r[1] == '' and r[2] == 'cpp: out.i: No space left on device\n'
+              and open(os.path.join(d, 'out.i')).read() == 'int v = 1 + 2 + 0;\n'
+              and sorted(n for n in os.listdir(d) if 'out' in n) == ['out.i'], (r, os.listdir(d)))
+        if write0:
+            r = run(['-P', '-Iinc', '-DN=1', '-o', 'out.i', 'a.c'], prog=write0)
+            check('-o: a write that writes nothing', r[0] == 2 and r[1] == '' and r[2] == 'cpp: out.i: nothing more could be written\n'
+                  and open(os.path.join(d, 'out.i')).read() == 'int v = 1 + 2 + 0;\n'
+                  and sorted(n for n in os.listdir(d) if 'out' in n) == ['out.i'], (r, os.listdir(d)))
+            r = run(['-P', '-Iinc', 'a.c'], prog=write0)
+            check('standard output is written as ever by that program', r == (0, 'int v = 1 + 2 + 0;\n', ''), r)
 
         r = run(['nothere.c'])
         check('a file that is not there is trouble: status 2', r[0] == 2 and r[1] == '' and r[2].startswith('cpp: error: cannot read nothere.c: '), r)

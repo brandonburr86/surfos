@@ -1569,9 +1569,14 @@ $(BUILD)/host/test_cpp: tests/host/test_cpp.c $(TCCPP_HOST_DEP)
 	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -pedantic-errors -Wextra -Iuser/cc tests/host/test_cpp.c $(TCCPP_HOST_SRC) -o $@
 unittest: unittest-tc-cpp
 .PHONY: unittest-tc-cpp
-unittest-tc-cpp: $(BUILD)/host/test_cpp $(BUILD)/host/tc/cpp
+$(BUILD)/host/cpp_write0: user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_DEP) user/bin/saveutil.h tests/host/cli/cli_host.h tests/host/cpp/write0.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTCC $@"
+	$(Q)$(HOSTCC) $(filter-out -m32,$(HOSTFLAGS)) -include tests/host/cli/cli_host.h -include tests/host/cpp/write0.h \
+	    -Itests/host/cli user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_SRC) -o $@
+unittest-tc-cpp: $(BUILD)/host/test_cpp $(BUILD)/host/tc/cpp $(BUILD)/host/cpp_write0
 	$(BUILD)/host/test_cpp
-	$(PYTHON) tests/host/cpp/tool.py $(BUILD)/host/tc/cpp
+	$(PYTHON) tests/host/cpp/tool.py $(BUILD)/host/tc/cpp $(BUILD)/host/cpp_write0
 	$(PYTHON) tests/host/cpp/oracle.py $(BUILD)/host/tc/cpp
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \

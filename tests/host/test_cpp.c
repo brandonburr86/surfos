@@ -168,6 +168,19 @@ static void ran(int line, int want_status, const char *want, const char *want_lo
 }
 
 #define RAN(st, want, files, msgs)      ran(__LINE__, st, want, files, msgs)
+/* As expect(), and the messages are exactly those: none more. */
+static void exactly(int line, const char *in, const char *want, int want_status, const char *want_said) {
+    const char *got = pp(in);
+
+    checks++;
+    if(strcmp(got, want) || status != want_status || strcmp(said, want_said)) {
+        failures++;
+        printf("FAIL test_cpp.c:%d\n--- source\n%s--- wanted (status %d)\n%s--- got (status %d)\n%s--- said\n%s--- wanted said\n%s",
+               line, in, want_status, want, status, got, said, want_said);
+    }
+}
+
+#define ONLY(in, want, st, msgs)        exactly(__LINE__, in, want, st, msgs)
 #define OK(in, want)                    expect(__LINE__, in, want, 0, NULL)
 #define SAYS(in, want, st, msg)         expect(__LINE__, in, want, st, msg)
 
@@ -200,7 +213,16 @@ static void test_macros(void) {
     OK("#define LPAREN (\n#define F(x) [x]\nF LPAREN 1)\n", "F ( 1)\n");        /* a ( from a macro comes too late */
     OK("#define F(x) [x]\n#define CALL(f, a) f(a)\nCALL(F, 1)\n", "[1]\n");
     OK("#define F(x, y) x + y\n#define ARGS 1, 2\n#define APPLY(f, a) f(a)\nF((ARGS), 3)\n", "(1, 2) + 3\n");
-    OK("#define EMPTY\nEMPTY # define X 1\nX\n", "# define X 1\nX\n");         /* not a directive: # is not first */
+    /* a # that is no directive is never written first on a line, where the compiler would take it for one */
+    OK("#define EMPTY\nEMPTY # define X 1\nX\n", " # define X 1\nX\n");
+    OK("a \\\n#define X 1\nX\n", "a\n #define X 1\nX\n");                       /* after a splice: the rest of line 1 */
+    ONLY("a \\ \n#define X 1\nb \\\n  %:define Y\nX Y\n", "a\n #define X 1\nb\n %:define Y\nX Y\n", 0,
+         "t.c:1: warning: white space between a \\ and the end of its line: the lines are joined all the same\n");
+    OK("#define H #\n#define HH %:\n#define E\nH H\nHH x\nE ## E %:%: y\nx /* c\n */ # z\n",
+       " # #\n %: x\n ## %:%: y\nx\n # z\n");
+    opt_markers = 1;
+    OK("#define H #\nint a;\nH 3 \"t.c\"\nH pragma x\n", "# 1 \"t.c\"\n\nint a;\n # 3 \"t.c\"\n # pragma x\n");
+    opt_markers = 0;
 
     /* directives between a call's arguments are obeyed where they stand */
     OK("#define F(x) [x]\nF(a\n#ifdef NOPE\nb\n#else\nc\n#endif\nd)\n", "[a c d]\n");
@@ -232,8 +254,20 @@ static void test_macros(void) {
        "\"1+2\" \"(a,)\" \"L\\\"w\\\"\" \"x ## y\" \"-1\" \"- 1\"\n");
     SAYS("#define S(x) #x\nS(\\) S(a \\\\) S(a\\\\\\) S(\\n)\n", "\"\" \"a \\\\\" \"a\\\\\" \"\\n\"\n", 0,
          "t.c:2: warning: # makes a string that ends in \\: the \\ is dropped\nt.c:2: warning: # makes a string that ends in \\: the \\ is dropped\n");
-    OK("#define H # x\nH\n", "# x\n");                                          /* no parameters: # is a token */
+    OK("#define H # x\nH\n", " # x\n");                                          /* no parameters: # is a token */
     OK("#define S(a, b) #a #b\nS(,) S(x,) S(,y)\n", "\"\" \"\" \"x\" \"\" \"\" \"y\"\n");
+    /* white space stays where what stood in it came to nothing: an empty argument, a macro that is empty (clang's text) */
+    OK("#define p\n#define S(x) #x\n#define T(x) S(x)\n#define S3(a,p,b) T(a p+b)\n"
+       "#define S4(a,p,b) T(a p b|p a|a p|p|a  p  p  b|a/**/p/**/b)\n"
+       "T(a p+b) S3(a,,b) S4(a,,b) T(p a) T(a p) T( p ) T(a p p b)\n",
+       "\"a +b\" \"a +b\" \"a b| a|a ||a b|a b\" \"a\" \"a\" \"\" \"a b\"\n");
+    OK("#define S(x) #x\n#define T(x) S(x)\n#define E\n"
+       "#define U(x) S(x E)|S(E x)|S(x E x)|T(x E)|T(E x)|T(x E x)|T(x E E x)|T(x E+x)\nU(z)\n",
+       "\"z E\"|\"E z\"|\"z E z\"|\"z\"|\"z\"|\"z z\"|\"z z\"|\"z +z\"\n");
+    OK("#define S(x) #x\n#define T(x) S(x)\n#define V(x,y) T(x y)|T(x y x)|T(x+y+x)|T(x +y+ x)|T(y x)|T(x y)\nV(a,) V(,) V(,b)\n",
+       "\"a\"|\"a a\"|\"a++a\"|\"a ++ a\"|\"a\"|\"a\" \"\"|\"\"|\"++\"|\"++\"|\"\"|\"\" \"b\"|\"b\"|\"+b+\"|\"+b+\"|\"b\"|\"b\"\n");
+    OK("#define F(a,p,b) [a p b] [a p] [p b] [p] <a p,p b>\nF(1,,2) F(,,) F(,3,)\n",
+       "[1 2] [1 ] [ 2] [] <1 , 2> [ ] [ ] [ ] [] < , > [ 3 ] [ 3] [3 ] [3] < 3,3 >\n");
 
     /* ## */
     OK("#define C(a,b) a##b\nC(x,y) C(1,2) C(x,) C(,y) C(,) C(<,<) C(<<,=) C(-,>) C(.,5) C(1,e) C(1e,+3)\n",
@@ -334,6 +368,12 @@ static void test_text(void) {
     OK("x \\\n\\\n\\\ny\n__LINE__\n", "x\ny\n5\n");
     OK("\"a  b\" 'c' L\"w\" L'x' \"\\\"\" '\\'' \"/* no */\" '\"' \"//\"\n", "\"a  b\" 'c' L\"w\" L'x' \"\\\"\" '\\'' \"/* no */\" '\"' \"//\"\n");
     OK("1e+5 0x1p-3 .5 1.e-2 12abc 1..2 0xe+1 1_000 .5.e+.\n", "1e+5 0x1p-3 .5 1.e-2 12abc 1..2 0xe+1 1_000 .5.e+.\n");
+    /* hexadecimal floating constants, as libsurf's float.h writes its limits: p+ and p- belong to the number */
+    OK("0x1.fffffep+127f 0x1p-126f 0x1.fffffffffffffp+1023 0X1.8P+1L 0x.8p-1 0x1p+2+3 0x1P-2-x 0x1e+2\n",
+       "0x1.fffffep+127f 0x1p-126f 0x1.fffffffffffffp+1023 0X1.8P+1L 0x.8p-1 0x1p+2+3 0x1P-2-x 0x1e+2\n");
+    OK("#define FLT_MAX 0x1.fffffep+127f\n#define FLT_MIN 0x1p-126f\n#define P 0x1p\n#define S(x) #x\n#define T(x) S(x)\n"
+       "-FLT_MAX FLT_MAX-1 (FLT_MIN) T(FLT_MAX) FLT_MAX+FLT_MIN P+1 P-FLT_MIN\n",
+       "-0x1.fffffep+127f 0x1.fffffep+127f-1 (0x1p-126f) \"0x1.fffffep+127f\" 0x1.fffffep+127f+0x1p-126f 0x1p +1 0x1p -0x1p-126f\n");
     OK("a+++++b a---b a<<=b a>>=b a...b a..b a->*b\n", "a+++++b a---b a<<=b a>>=b a...b a. .b a->*b\n");
     OK("%:define D <: :> <% %>\nD\n%:define DC(a,b) a%:%:b\nDC(x,y)\n%: define S(x) %:x\nS(q)\n", "<: :> <% %>\nxy\n\"q\"\n");
     OK("?\?= ?\?( ?\?/ ?\?) ?\?< ?\?! ?\?> ?\?-\n",
@@ -577,10 +617,15 @@ static void test_directives(void) {
          "t.c:2: warning: " BLANKS "t.c:4: warning: " BLANKS "t.c:7: warning: " BLANKS);    /* each once, though the ( is looked for first */
     SAYS("a \\ b \\\\ \nc\n", "a \\ b \\\nc\n", 0, "t.c:1: warning: " BLANKS);                 /* only the last \ of a line */
     /* and a \ that ends the file has no line to join: it goes, and that is said */
-    SAYS("x\\", "x\n", 0, "t.c:1: warning: the file ends in a \\ with no line after it to join\n");
-    SAYS("x\\\n", "x\n", 0, "t.c:1: warning: the file ends in a \\ with no line after it to join\n");
-    SAYS("a\nint x; \\ \t", "a\nint x;\n", 0, "t.c:2: warning: the file ends in a \\ with no line after it to join\n");
-    SAYS("a\\\nb\\\n\\\n", "ab\n", 0, "t.c:3: warning: the file ends in a \\ with no line after it to join\n");
+#define ENDS "the file ends in a \\ with no line after it to join: the \\ is dropped\n"
+    ONLY("x\\", "x\n", 0, "t.c:1: warning: " ENDS);
+    ONLY("x\\\n", "x\n", 0, "t.c:1: warning: " ENDS);
+    ONLY("a\nint x; \\ \t", "a\nint x;\n", 0, "t.c:2: warning: " ENDS);
+    ONLY("a\\\nb\\\n\\\n", "ab\n", 0, "t.c:3: warning: " ENDS);
+    ONLY("a\nb \\ \n", "a\nb\n", 0, "t.c:2: warning: " ENDS);                              /* one thing to say of it, not two */
+    ONLY("a /* open \\", "a\n", 1, "t.c:1: error: unterminated comment\n");                 /* and nothing in a comment */
+    ONLY("a /* open \\ \n", "a\n", 1, "t.c:1: error: unterminated comment\n");
+    ONLY("a /* closed \\\n*/ b // c \\", "a\nb\n", 0, "t.c:2: warning: " ENDS);
 
     /* a quote that is never closed takes the rest of its line with it: no comment opens there */
     OK("#if 0\ndon't use this /* old way\n#else\nint new_code; /* new */\n#endif\nint after;\n", "int new_code;\nint after;\n");
@@ -636,14 +681,28 @@ static void test_options(void) {
          "<command-line>:10: error: -U X\n#define INJECTED 3: what is undefined must be a name\n"
          "<command-line>:11: error: -U F(a): what is undefined must be a name\n");
     reset_opts();
-    opt_def[0] = "E=a\\";                /* a value ends on its line, whatever it ends in */
-    opt_def[1] = "G=2";
-    opt_def[2] = "H=3 /* open";
-    opt_def[3] = "I=4 \\  ";
-    opt_def[4] = "J=5 // k";
-    opt_def[5] = "K=6";
-    n_def = 6;
-    OK("E|G|H|I|J|K\n", "a\\|2|3|4 \\|5|6\n");
+    /* a value is the value, whatever it ends in: nothing is put after it that could join its last character,
+       and nothing of it reaches the next option (each is read as a text of its own) */
+    opt_def[0] = "D=/";
+    opt_def[1] = "P=/usr/lib/";
+    opt_def[2] = "ST=3*";
+    opt_def[3] = "Q=1?";
+    opt_def[4] = "E=a\\";
+    opt_def[5] = "I=4 \\  ";
+    opt_def[6] = "J=5 // k";
+    opt_def[7] = "K=6";
+    n_def = 8;
+    ONLY("#define S(x) #x\n#define T(x) S(x)\nT(P)|8 D 2|ST|Q|E|I|J|K|T(E)\n", "\"/usr/lib/\"|8 / 2|3*|1?|a\\|4 \\|5|6|\"a\"\n", 0,
+         "t.c:3: warning: # makes a string that ends in \\: the \\ is dropped\n");
+    reset_opts();
+    opt_def[0] = "X=\"abc";              /* and what is wrong with a value is said of the value as it was given */
+    opt_def[1] = "H=3 /* open";
+    opt_def[2] = "C='";
+    opt_def[3] = "K=6";
+    n_def = 4;
+    ONLY("X|H|C|K\n", "\"abc|3|'|6\n", 1,
+         "<command-line>:1: error: missing terminating \" character\n<command-line>:2: error: unterminated comment\n"
+         "<command-line>:3: error: missing terminating ' character\n");
     reset_opts();
 }
 
@@ -1088,6 +1147,41 @@ static void test_sets(int rounds) {
     printf("test_cpp: %d runs of 300 operations on hide sets, each against its model\n", round);
 }
 
+/* Steps through hide sets cost the line's budget, CPP_WALK of them 1, whether or not anything is made: two
+   sets of 2000 names with no name in common (their numbers interleaved, so that both trees are gone down to
+   the bottom to find that out) are cut to what they share over and over, which makes no node. The budget
+   goes down by the steps, and the walking ends with the budget's message. Take the charge out of hs_cost()
+   and both checks fail. */
+static void test_charge(void) {
+    struct hs *a = NULL, *b = NULL;
+    struct tc_diag d;
+    struct cpp c;
+    long before;
+    int i;
+
+    memset(&c, 0, sizeof(c));
+    memset(&d, 0, sizeof(d));
+    d.say = keep;
+    said[0] = 0;
+    c.d = &d;
+    CHECK(cpp_setup(&c) == 0);
+    for(i = 0; i < 2000; i++) {
+        a = cpp_hs_add(&c, a, 2ul * (unsigned long)i);
+        b = cpp_hs_add(&c, b, 2ul * (unsigned long)i + 1);
+    }
+    before = c.spent;
+    cpp_steps = 0;
+    for(i = 0; i < 100; i++) CHECK(cpp_hs_intersect(&c, a, b) == NULL);
+    CHECK(cpp_steps > 100ul * 2000 && !c.stop && said[0] == 0);
+    CHECK(c.spent - before >= (long)(cpp_steps / CPP_WALK) && c.spent - before <= (long)(cpp_steps / CPP_WALK) + 1);
+    for(i = 0; i < 1000000 && !c.stop; i++) cpp_hs_intersect(&c, a, b);
+    CHECK(c.stop && strstr(said, "error: macro expansion too large"));
+    CHECK(cpp_steps <= (unsigned long)CPP_BUDGET * CPP_WALK + 16000);
+    printf("test_cpp: walks that make nothing stop at the budget after %lu steps\n", cpp_steps);
+    cpp_teardown(&c);
+    CHECK(tc_alloc_live == (out.p ? 1 : 0));
+}
+
 /* --- work that grows no faster than what is counted ----------------------------------------- */
 
 /* The steps through hide sets and along the chains of names are counted (cpp_steps), the same number on every
@@ -1515,6 +1609,7 @@ int main(int argc, char **argv) {
     test_markers();
     test_limits();
     test_sets(rounds / 20);
+    test_charge();
     test_steps();
     test_adjacent();
     test_memory();

@@ -342,13 +342,18 @@ static void out_sync(struct cpp *c, struct fname *file, int line) {
     c->obol = 1;
 }
 
+/* t is written. A line of the text that begins with # is a marker or a #pragma of this file's own, and
+   whoever reads the text takes it so: a token # (or %:, which is the same token) that comes to stand first
+   on a line, after a splice or out of a macro, gets a space before it. */
 static void emit(struct cpp *c, const struct tok *t) {
     struct tc_buf *o = c->out;
     int i;
 
     out_sync(c, t->file, t->line);
     if(c->obol) {
-        if(t->bol) for(i = 0; i < t->indent; i++) tc_buf_putc(o, ' ');
+        i = t->bol ? t->indent : 0;
+        if(i == 0 && (t->s[0] == '#' || (t->s[0] == '%' && t->n > 1 && t->s[1] == ':'))) i = 1;
+        while(i-- > 0) tc_buf_putc(o, ' ');
     } else if(t->space || cpp_need_space(c->pkind, c->ppunct, c->plast, t)) tc_buf_putc(o, ' ');
     tc_buf_put(o, t->s, t->n);
     c->obol = 0;
@@ -474,10 +479,12 @@ int cpp_setup(struct cpp *c) {
     return 0;
 }
 
-/* Lines of #define and #undef, read as a file of that name would be. text is taken over. */
-static void run_lines(struct cpp *c, const char *name, struct tc_buf *text) {
+/* Lines of #define and #undef, read as a file of that name would be, the first of them as that line of
+   it. text is taken over. */
+static void run_lines(struct cpp *c, const char *name, int line, struct tc_buf *text) {
     if(cpp_push_text(c, name, name, text, NULL)) return;
-    while(cpp_read_token(c, READ_ON)) { }                     /* there is nothing but directives in it */
+    c->src->lx.line = line;
+    while(cpp_read_token(c, READ_ON)) { }               /* there is nothing but directives in it */
 }
 
 /* 1 when s[0..n) is what -D and -U name: an identifier, and where params are allowed its parameters in
@@ -495,9 +502,9 @@ static int option_name(const char *s, size_t n, int params) {
     return 1;
 }
 
-/* The predefined names, then -D and -U as the lines they stand for: line n of <command-line> is the n-th
-   of them. A value is closed off with an empty comment, so that one ending in a backslash or inside a
-   comment of its own ends on its line. */
+/* The predefined names, then -D and -U as the lines they stand for. Each option is a text of its own, line
+   n of <command-line> for the n-th of them, so that whatever a value ends in (a backslash, a comment it
+   opens, half a //) ends with it and never reaches the next one. Nothing is put after a value. */
 static void options(struct cpp *c) {
     const struct cpp_opts *o = c->o;
     struct tc_buf b;
@@ -506,16 +513,19 @@ static void options(struct cpp *c) {
 
     tc_buf_init(&b);
     tc_buf_puts(&b, predefined);
-    run_lines(c, "<built-in>", &b);
+    run_lines(c, "<built-in>", 1, &b);
 
-    tc_buf_init(&b);
-    for(i = 0; i < o->n_defines; i++) {
-        s = o->defines[i];
-        eq = strchr(s, '=');
-        if(!option_name(s, eq ? (size_t)(eq - s) : strlen(s), 1)) {
-            tc_say(c->d, TC_ERROR, "<command-line>", i + 1, "-D %.40s: what is defined must be a name", s);
-            if(tc_too_many(c->d)) c->stop = 1;
-        } else {
+    c->option = 1;
+    for(i = 0; i < o->n_defines + o->n_undefs && !c->nomem && !c->stop; i++) {
+        tc_buf_init(&b);
+        if(i < o->n_defines) {
+            s = o->defines[i];
+            eq = strchr(s, '=');
+            if(!option_name(s, eq ? (size_t)(eq - s) : strlen(s), 1)) {
+                tc_say(c->d, TC_ERROR, "<command-line>", i + 1, "-D %.40s: what is defined must be a name", s);
+                if(tc_too_many(c->d)) c->stop = 1;
+                continue;
+            }
             tc_buf_puts(&b, "#define ");
             if(!eq) {
                 tc_buf_puts(&b, s);
@@ -524,24 +534,20 @@ static void options(struct cpp *c) {
                 tc_buf_put(&b, s, (size_t)(eq - s));
                 tc_buf_putc(&b, ' ');
                 for(s = eq + 1; *s; s++) tc_buf_putc(&b, *s == '\n' || *s == '\r' ? ' ' : *s);
-                tc_buf_puts(&b, "/**/");
             }
-        }
-        tc_buf_putc(&b, '\n');
-    }
-    for(i = 0; i < o->n_undefs; i++) {
-        s = o->undefs[i];
-        if(!option_name(s, strlen(s), 0)) {
-            tc_say(c->d, TC_ERROR, "<command-line>", o->n_defines + i + 1, "-U %.40s: what is undefined must be a name", s);
-            if(tc_too_many(c->d)) c->stop = 1;
         } else {
+            s = o->undefs[i - o->n_defines];
+            if(!option_name(s, strlen(s), 0)) {
+                tc_say(c->d, TC_ERROR, "<command-line>", i + 1, "-U %.40s: what is undefined must be a name", s);
+                if(tc_too_many(c->d)) c->stop = 1;
+                continue;
+            }
             tc_buf_puts(&b, "#undef ");
             tc_buf_puts(&b, s);
         }
-        tc_buf_putc(&b, '\n');
+        run_lines(c, "<command-line>", i + 1, &b);
     }
-    if(b.len || b.failed) run_lines(c, "<command-line>", &b);
-    else tc_buf_free(&b);
+    c->option = 0;
 }
 
 /* Everything of the run goes, but the text it wrote. */
