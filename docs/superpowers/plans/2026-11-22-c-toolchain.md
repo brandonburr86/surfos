@@ -412,7 +412,14 @@ What the reviews and the first runs of the stages together settled. Where a line
 - **Floating point is C99's FLT_EVAL_METHOD 2, done properly:** operations and spills in 80 bits (`fstpt`, `fldt`), a
   value rounded to its type exactly at an assignment, a cast, an argument and a return; constants are evaluated in 80
   bits too (`0.1f == 0.1` is true). The oracle is `gcc -m32 -std=c99 -fexcess-precision=standard`, not `gnu99`.
-- **cc1** obeys `packed` and `aligned` on a structure, a typedef and a single member, as GCC lays them out.
+  An integer compared with a floating operand goes exactly (to 80 bits) when that operand is an arithmetic result, a
+  constant, or a `?:` or comma ending in one, and is rounded to the operand's type when it is an object, a call, a
+  written cast or an assignment, as GCC has it; in arithmetic the integer is always rounded to the operand's type.
+- **cc1** obeys `packed` and `aligned` on a structure, a typedef and a single member, as GCC lays them out; an attribute
+  is obeyed exactly as GCC obeys it or refused with its line, never taken and ignored. An old-style definition after a
+  prototype takes its parameters as the prototype passes them, as GCC does; one that the prototype does not fit (a
+  type after promotion, the count) is an error in either order. Where GCC 12 itself leaves
+  C99 (`!x` of a floating value typed as floating, `{ .i = s, .i.b = k }` zeroing the rest), cc1 stays with C99.
 - **as** writes an `STT_FILE` symbol only from the text's own `.file "name"` lines (`as_opts.name` is for messages), so
   the same text gives the same object however it was named. A name set again by `.set` keeps its first place in the
   symbol table, and what used it before keeps the value it had, as in GNU's.
