@@ -1,7 +1,8 @@
 cpp - the C preprocessor
 
 SYNOPSIS
-    cpp [-P] [-I dir] [-D name[=value]] [-U name] [-o out] [file]
+    cpp [-P] [-I dir] [-D name[=value]] [-U name]
+        [-x assembler-with-cpp] [-o out] [file]
 
 DESCRIPTION
     cpp reads a C source, or standard input when there is no file or
@@ -44,10 +45,18 @@ DESCRIPTION
 
     A \ at a line's end joins the next line to it. So does a \ with
     blanks after it, as other compilers have it, with a warning. A
-    quote that is not closed on its line is an error where the text
-    is read; in a group #if leaves out it is nothing, and takes the
-    rest of its line with it, so an apostrophe in a line of prose
-    does no harm.
+    \ that ends the file has no line to join: it is dropped, with a
+    warning. A quote that is not closed on its line is an error
+    where the text is read; in a group #if leaves out it is nothing,
+    and takes the rest of its line with it, so an apostrophe in a
+    line of prose does no harm. A # that is no directive never
+    stands first on a line of the output: it gets a space before it.
+
+    Which names are replaced again when a text is scanned a second
+    time is as in GCC and clang: a macro's name met inside its own
+    replacement stays for good, a name that a later scan makes is
+    replaced. So the loops of macro libraries (DEFER, OBSTRUCT, EVAL)
+    turn as they do there.
 
     What it does not do: trigraphs (??= is three characters), the
     GNU forms #include_next, #ident, #assert, named variable
@@ -58,12 +67,20 @@ DESCRIPTION
     call ends in the file it began in: its ( and ) are not looked
     for past the file's end.
 
-    Where it differs from GCC and clang: a macro's name is never
-    replaced in anything that came out of that macro's replacement,
-    also when a later scan makes the name anew. They replace it
-    there, and macro libraries build loops on that (DEFER, OBSTRUCT,
-    EVAL): such a loop stops here after one turn, and the name of
-    the macro is left in the text, without a message.
+    With -x assembler-with-cpp the text is assembly (cc's .S files).
+    A line that begins with # and is no directive is the assembler's
+    comment and goes through whole, with nothing in it looked at; a
+    quote need not close on its line; __ASSEMBLER__ is 1. All else is
+    as for C: directives, macros, #include, #if, /* */ and // (cut
+    out here too: people write // in .S files because C compilers cut
+    it out, and nothing in i386 assembly needs it). Mind three things.
+    A comment whose first word is a directive's name is the directive
+    ("# if this fails" is an #if), as in GCC. A comment whose first
+    word is a number is written with ## for #, since "# 5 x" would be
+    read as a line marker by the assembler. And only a # that begins
+    its line is a comment to cpp: after one further along the line
+    the text is still read, so a macro's name there is replaced and a
+    /* opens a comment.
 
     The limits: a file of 16 MB, 64 files open inside one another,
     256 #if inside one another, 200 macro calls inside one another's
@@ -77,7 +94,10 @@ OPTIONS
     -D name=value
                 Define name as value; -D 'f(x)=x+1' takes arguments.
     -U name     Undefine name. Every -U comes after every -D. What
-                -D and -U name must be a name, or it is refused.
+                -D and -U name must be a name, or it is refused. A
+                value is taken as it is given, whatever it ends in.
+    -x assembler-with-cpp
+                The text is assembly (above). -x c: it is C.
     -P          No # 12 "file.c" lines, and no empty lines.
     -o out      Write to the file out. It is replaced only when
                 there was no error: until then the text is in
