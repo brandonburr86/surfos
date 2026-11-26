@@ -5,11 +5,17 @@
 #
 # 1. Each program under tests/host/cc1/run is preprocessed by GCC (gcc -E -P, until the toolchain's own cpp
 #    lands), compiled by cc1, assembled and linked by GCC, and run; its output and exit status must be those
-#    of the same source built wholly by gcc -m32 -std=gnu99. With test.c arguments, only those, and no more.
+#    of the same source built wholly by gcc -m32 -std=c99. With test.c arguments, only those, and no more.
 # 2. The mixing test: tests/host/cc1/mix/callee.c and caller.c in all four pairings of the two compilers,
 #    each of which must print what GCC's alone prints.
 # 3. cc1 compiled by itself, and the two compilers' output compared for every source in the tree.
 # 4. libsurf's, bc's and awk's own host tests, linked with objects cc1 made of their sources.
+# 5. Programs gen.py writes by seed (initialisers, bit-field layouts, a very large function), against GCC's.
+# 6. The sources again through gcc -E with its line markers: the same assembly, and messages with the file
+#    and line the markers give.
+#
+# GCC is run as -std=c99, whose floating evaluation (-fexcess-precision=standard, FLT_EVAL_METHOD 2 on the x87)
+# is the one cc1 has: the default of -std=gnu99 is a variant with no definition.
 #
 # The tree's path must be one a shell does not split (the Docker volume's is /surfos).
 set -u
@@ -24,7 +30,7 @@ cd "$(dirname "$0")/../../.." || exit 2         # the top of the tree: every pat
 HERE=tests/host/cc1
 ROOT=.
 GCC="${HOSTCC:-gcc} -m32"
-CFLAGS="-std=gnu99 -O0 -w -fno-pie -fno-builtin -fno-stack-protector"
+CFLAGS="-std=c99 -fexcess-precision=standard -O0 -w -fno-pie -fno-builtin -fno-stack-protector"
 LDFLAGS="-no-pie"
 mkdir -p "$WORK"
 pass=0
@@ -32,7 +38,7 @@ fail=0
 
 # compile_cc1 src out.s: 0 when cc1 took it
 compile_cc1() {
-    $GCC -E -P -std=gnu99 "$1" -o "$2.i" || return 1
+    $GCC -E -P -std=c99 "$1" -o "$2.i" || return 1
     "$CC1" -o "$2" "$2.i"
 }
 
@@ -184,6 +190,57 @@ if [ $ntests -eq 0 ]; then
         real test_awk tests/host/test_awk.c "$R"/awk_*.o "$R/tx_regex.o" "$R/ls_ctype.o" "$R/ls_string.o"
     else
         fail=$((fail + 1))
+    fi
+fi
+if [ $ntests -eq 0 ]; then
+    # Generated programs (gen.py, by seed): initialisers of every shape (braces left out, designators nested,
+    # repeated and out of order, sizes the initialiser gives) as static and as automatic objects; structures of
+    # random bit-fields and members, with packed and aligned on the structure, on single members and on
+    # typedefs (sizes, offsets, alignments, bytes); one function of 20,000 statements. Each must print what
+    # GCC's prints.
+    PY=${PYTHON:-python3}
+    if "$PY" -c 'import random' 2> /dev/null; then
+        # generated mode seed count
+        generated() {
+            f=$WORK/gen_$1_$2
+            if "$PY" "$HERE/gen.py" "$1" "$2" "$3" > "$f.c" && $GCC $CFLAGS "$f.c" -o "$f.gcc" $LDFLAGS 2> "$f.gcc.err" \
+               && "$CC1" -o "$f.s" "$f.c" 2> "$f.cc1.err" && $GCC -x assembler "$f.s" -x none -o "$f.cc1" $LDFLAGS 2> "$f.as.err"; then
+                "$f.gcc" > "$f.gcc.out" 2>&1
+                "$f.cc1" > "$f.cc1.out" 2>&1
+                if cmp -s "$f.gcc.out" "$f.cc1.out"; then pass=$((pass + 1)); return; fi
+                echo "FAIL generated: gen.py $1 $2 $3 prints something else:"; diff "$f.gcc.out" "$f.cc1.out" | head -4 | cut -c1-300
+            else
+                echo "FAIL generated: gen.py $1 $2 $3 is not built"; head -3 "$f.gcc.err" "$f.cc1.err" "$f.as.err" 2> /dev/null
+            fi
+            fail=$((fail + 1))
+        }
+        for seed in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            generated init $seed 40
+            generated layout $seed 40
+        done
+        generated big 7 20000
+    else
+        echo "cc1 oracle: the generated programs are skipped: no $PY here"
+    fi
+
+    # Markers: the same sources through gcc -E without -P. What cc1 writes must not change by a byte, and its
+    # messages must name the file and line the markers give (mark/main.c includes a header with a mistake).
+    same=1
+    for t in "$HERE"/run/*.c "$HERE"/mix/*.c; do
+        n=$(basename "$t" .c)
+        $GCC -E -std=c99 "$t" -o "$WORK/mark_$n.i" && "$CC1" -o "$WORK/mark_$n.s" "$WORK/mark_$n.i" 2> /dev/null \
+            && $GCC -E -P -std=c99 "$t" -o "$WORK/mark_$n.p.i" && "$CC1" -o "$WORK/mark_$n.p.s" "$WORK/mark_$n.p.i" 2> /dev/null \
+            && cmp -s "$WORK/mark_$n.s" "$WORK/mark_$n.p.s" || { echo "FAIL markers: $t is compiled differently with them"; same=0; }
+    done
+    if [ $same -eq 1 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); fi
+    $GCC -E -std=c99 "$HERE/mark/main.c" -o "$WORK/mark_main.i"
+    "$CC1" -o "$WORK/mark_main.s" "$WORK/mark_main.i" 2> "$WORK/mark_main.err"; st=$?
+    if [ $st -eq 1 ] && grep -q "mark/inc.h:4: error: 'undeclared_in_header' is not declared" "$WORK/mark_main.err" \
+       && grep -q "mark/main.c:8: warning: initialisation makes a pointer from an integer" "$WORK/mark_main.err" \
+       && grep -q "mark/main.c:10: error: an expression is needed" "$WORK/mark_main.err"; then
+        pass=$((pass + 1))
+    else
+        echo "FAIL markers: status $st, and the messages are:"; cat "$WORK/mark_main.err"; fail=$((fail + 1))
     fi
 fi
 echo "cc1 oracle: $pass passed, $fail failed (preprocessed by gcc -E -P)"
