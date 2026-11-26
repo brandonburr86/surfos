@@ -22,9 +22,7 @@ DESCRIPTION
     eval, file, realpath, abspath, let and intcmp, .ONESHELL and
     .SECONDEXPANSION. VPATH means nothing, there are no members of
     archives (lib(x.o)), a makefile is not remade and read again,
-    and files in the middle of a chain of rules are files like any
-    other: none is deleted, and one that is missing is made (GNU
-    make leaves it while what is made from it is up to date).
+    and files in the middle of a chain of rules are not deleted.
 
 OPTIONS
     -f file  Read this makefile; - is standard input. Several add up.
@@ -130,6 +128,19 @@ RULES
     .PRECIOUS: names    But never these; and with a pattern (%.o),
                         never what a rule with that target pattern
                         made.
+    .SECONDARY: names   These wait, as the files in the middle of a
+    .INTERMEDIATE: names  chain do (below). .SECONDARY: alone says it
+                        of every target.
+
+    A file in the middle of a chain of pattern rules, which no
+    makefile names, is not made for its own sake. While it is
+    missing it counts as being as old as the newest file it would be
+    made from: what is made from it is out of date only when that is
+    missing itself or not newer than those files, and only then is
+    the middle file made, on the way. So with x.c made from x.b made
+    from x.a, and x.b gone, there is nothing to do until x.a changes.
+    Such a file is made after the prerequisites that do not wait.
+    None is deleted afterwards (GNU make deletes them).
 
     The search for a pattern rule goes as GNU make's does, also in
     two things its manual does not tell. When a rule fails on one
