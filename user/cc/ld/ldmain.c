@@ -14,9 +14,12 @@ program has (user/user.ld); there are no linker scripts, no shared libraries and
 is read where it stands among the files, but its place does not matter: libraries are searched
 again until nothing more is taken from them.
 
-So that a makefile written for GNU's ld needs no change, -m elf_i386, -nostdlib, -static and
---no-gc-sections are taken and mean nothing new. -T with a script is refused: this layout is
-the only one.
+So that a link line written for GNU's ld needs no change, what such a line carries for a static
+i386 program and that is so here anyway is taken and means nothing new: -m elf_i386 (and
+-melf_i386), -nostdlib, -static, --no-undefined, --no-gc-sections, and --start-group and
+--end-group (libraries are searched again in any case). Every other option is refused by its
+name, never taken for something else: -T with a script, -r, and any word this file does not
+know. -e's name may be joined to it (-e_start) only when what follows is a name and nothing else.
 
 Status 0, 1 when the link fails for what is in the files, 2 for a file that cannot be read or
 written, memory, or the command line.
@@ -42,6 +45,23 @@ static const char *value(int argc, char **argv, int *i, const char *joined) {
     if(*i + 1 < argc) return argv[++*i];
     fprintf(stderr, "ld: %s needs a value\n", argv[*i]);
     return NULL;
+}
+
+/* 1 when the option is one whose value is the next word */
+static int takes_value(const char *a) {
+    return !strcmp(a, "-o") || !strcmp(a, "-e") || !strcmp(a, "-l") || !strcmp(a, "-m") || !strcmp(a, "-Ttext") ||
+           !strcmp(a, "--entry") || !strcmp(a, "-entry");
+}
+
+/* 1 when s can be a symbol's name and nothing else: letters, digits, _ . $, and no digit first */
+static int is_name(const char *s) {
+    const char *p;
+
+    if(!*s || (*s >= '0' && *s <= '9')) return 0;
+    for(p = s; *p; p++)
+        if(!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '_' || *p == '.' ||
+             *p == '$')) return 0;
+    return 1;
 }
 
 /* lib<name>.a from the first folder that has it: 0, or -1 (said) */
@@ -84,13 +104,13 @@ int main(int argc, char **argv) {
 
     /* the folders first: -L after a -l still counts, as with GNU's */
     for(i = 1; i < argc; i++) {
-        if(!strncmp(argv[i], "-L", 2)) {
-            v = value(argc, argv, &i, argv[i] + 2);
+        if(!strcmp(argv[i], "-L")) {
+            v = value(argc, argv, &i, "");
             if(!v) goto done;
             dirs[ndirs++] = (char *)v;
         }
-        else if(!strcmp(argv[i], "-o") || !strcmp(argv[i], "-e") || !strcmp(argv[i], "-l") || !strcmp(argv[i], "-m") ||
-                !strcmp(argv[i], "-Ttext") || !strcmp(argv[i], "-T") || !strcmp(argv[i], "--entry")) i++;
+        else if(!strncmp(argv[i], "-L", 2)) dirs[ndirs++] = argv[i] + 2;
+        else if(takes_value(argv[i])) i++;
     }
 #ifndef TC_HOST
     dirs[ndirs++] = "/initrd/lib";
@@ -106,6 +126,52 @@ int main(int argc, char **argv) {
             in[n].data = bufs[n].p;
             in[n].len = bufs[n].len;
             n++;
+        }
+        /* the options that are whole words, before any that is a letter with its value joined on: "-export-dynamic"
+           is no entry named "xport-dynamic" */
+        else if(!strcmp(a, "-s") || !strcmp(a, "--strip-all")) o.strip = 1;
+        else if(!strcmp(a, "--gc-sections")) o.gc_sections = 1;
+        else if(!strcmp(a, "--no-gc-sections")) o.gc_sections = 0;
+        else if(!strcmp(a, "-M") || !strcmp(a, "--print-map")) want_map = 1;
+        else if(!strcmp(a, "-nostdlib") || !strcmp(a, "-static") || !strcmp(a, "--no-undefined") ||
+                !strcmp(a, "--start-group") || !strcmp(a, "--end-group") || !strcmp(a, "-(") || !strcmp(a, "-)") ||
+                !strcmp(a, "-melf_i386")) ;             /* what a link line for GNU's ld carries, and is so here anyway */
+        else if(!strcmp(a, "-r") || !strcmp(a, "--relocatable")) {
+            fprintf(stderr, "ld: -r: objects are not joined into an object here; ar makes a library of them\n");
+            goto done;
+        }
+        else if(!strcmp(a, "-e") || !strcmp(a, "--entry") || !strcmp(a, "-entry")) {
+            o.entry = value(argc, argv, &i, "");
+            if(!o.entry) goto done;
+        }
+        else if(!strncmp(a, "--entry=", 8)) o.entry = a + 8;
+        else if(!strncmp(a, "-entry=", 7)) o.entry = a + 7;
+        else if(!strcmp(a, "-m")) {
+            v = value(argc, argv, &i, "");
+            if(!v) goto done;
+            if(strcmp(v, "elf_i386")) {
+                fprintf(stderr, "ld: -m %s: only elf_i386\n", v);
+                goto done;
+            }
+        }
+        else if(!strncmp(a, "-Ttext", 6) && (!a[6] || a[6] == '=')) {
+            v = value(argc, argv, &i, a[6] ? a + 7 : "");
+            if(!v) goto done;
+            errno = 0;
+            o.base = strtoul(v, &end, 0);
+            if(!*v || *end || errno || !o.base) {
+                fprintf(stderr, "ld: -Ttext: '%s' is no address\n", v);
+                goto done;
+            }
+        }
+        else if(!strncmp(a, "-T", 2)) {
+            fprintf(stderr, "ld: %s: there are no linker scripts; every program has the layout of user/user.ld\n", a);
+            goto done;
+        }
+        else if(!strncmp(a, "--", 2) || !strcmp(a, "-omagic") || !strncmp(a, "-oformat", 8)) {
+            fprintf(stderr, "ld: unknown option %s\n", a);
+            usage();
+            goto done;
         }
         else if(!strncmp(a, "-l", 2)) {
             char *path = names + (size_t)n * 300;
@@ -124,46 +190,7 @@ int main(int argc, char **argv) {
             output = value(argc, argv, &i, a + 2);
             if(!output) goto done;
         }
-        else if(!strcmp(a, "--entry")) {
-            o.entry = value(argc, argv, &i, "");
-            if(!o.entry) goto done;
-        }
-        else if(!strncmp(a, "--entry=", 8)) o.entry = a + 8;
-        else if(a[1] == 'e') {
-            o.entry = value(argc, argv, &i, a + 2);
-            if(!o.entry) goto done;
-        }
-        else if(!strcmp(a, "-s") || !strcmp(a, "--strip-all")) o.strip = 1;
-        else if(!strcmp(a, "--gc-sections")) o.gc_sections = 1;
-        else if(!strcmp(a, "--no-gc-sections")) o.gc_sections = 0;
-        else if(!strcmp(a, "-M") || !strcmp(a, "--print-map")) want_map = 1;
-        else if(!strncmp(a, "-Ttext", 6) && (!a[6] || a[6] == '=')) {
-            v = value(argc, argv, &i, a[6] ? a + 7 : "");
-            if(!v) goto done;
-            errno = 0;
-            o.base = strtoul(v, &end, 0);
-            if(!*v || *end || errno || !o.base) {
-                fprintf(stderr, "ld: -Ttext: '%s' is no address\n", v);
-                goto done;
-            }
-        }
-        else if(!strncmp(a, "-T", 2)) {
-            fprintf(stderr, "ld: -T: there are no linker scripts; every program has the layout of user/user.ld\n");
-            goto done;
-        }
-        else if(!strcmp(a, "-m")) {
-            v = value(argc, argv, &i, "");
-            if(!v) goto done;
-            if(strcmp(v, "elf_i386")) {
-                fprintf(stderr, "ld: -m %s: only elf_i386\n", v);
-                goto done;
-            }
-        }
-        else if(!strcmp(a, "-nostdlib") || !strcmp(a, "-static")) ;
-        else if(!strcmp(a, "-r") || !strcmp(a, "--relocatable")) {
-            fprintf(stderr, "ld: -r: objects are not joined into an object here; ar makes a library of them\n");
-            goto done;
-        }
+        else if(a[1] == 'e' && is_name(a + 2)) o.entry = a + 2;         /* -e_start: a name and nothing else */
         else {
             fprintf(stderr, "ld: unknown option %s\n", a);
             usage();
