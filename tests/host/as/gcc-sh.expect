@@ -1,5 +1,6 @@
 section .bss type=8 flags=AW align=32 entsize=0 size=664
 section .data type=1 flags=AW align=1 entsize=0 size=0
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
 section .rodata type=1 flags=A align=4 entsize=0 size=395
 section .rodata+00000000 73683a20612066696c65206e616d65206d75737420666f6c6c6f772025630a00
 section .rodata+00000020 73683a20756e7465726d696e617465642025630a0073683a206c696e6520746f
@@ -215,36 +216,37 @@ reloc .text 00000b5c R_386_32 section .bss
 reloc .text 00000b65 R_386_PC32 atoi
 reloc .text 00000b79 R_386_32 section .bss
 reloc .text 00000b91 R_386_32 section .bss
-symbol atoi GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol builtin LOCAL FUNC vis=0 .text 000006e2 452
-symbol c.0 LOCAL OBJECT vis=0 .bss 00000000 664
-symbol chdir GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol close GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol close_files LOCAL FUNC vis=0 .text 000004d7 80
-symbol dprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol echo LOCAL FUNC vis=0 .text 00000527 443
-symbol errno GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fflush GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol getcwd GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol getpid GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol main GLOBAL FUNC vis=0 .text 00000a8a 302
-symbol open GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol open_files LOCAL FUNC vis=0 .text 0000039c 315
-symbol parse LOCAL FUNC vis=0 .text 00000000 924
-symbol printf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol readline GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol run LOCAL FUNC vis=0 .text 000008a6 484
-symbol snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol spawn GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol spawnfd GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stat GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stderr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stdout GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strchr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strcpy GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strerror GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol wait GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol write GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0001 sh.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 parse LOCAL FUNC vis=0 .text 00000000 924
+symbol 0003 open_files LOCAL FUNC vis=0 .text 0000039c 315
+symbol 0004 close_files LOCAL FUNC vis=0 .text 000004d7 80
+symbol 0005 echo LOCAL FUNC vis=0 .text 00000527 443
+symbol 0006 builtin LOCAL FUNC vis=0 .text 000006e2 452
+symbol 0007 run LOCAL FUNC vis=0 .text 000008a6 484
+symbol 0008 c.0 LOCAL OBJECT vis=0 .bss 00000000 664
+symbol 0009 stderr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0010 fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0011 strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0012 open GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0013 errno GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0014 strerror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0015 close GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0016 write GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0017 chdir GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0018 stdout GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0019 fflush GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0020 getcwd GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0021 dprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0022 strchr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0023 snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0024 stat GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0025 spawnfd GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0026 spawn GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0027 printf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0028 wait GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0029 main GLOBAL FUNC vis=0 .text 00000a8a 302
+symbol 0030 getpid GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0031 strcpy GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0032 readline GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0033 atoi GLOBAL NOTYPE vis=0 UND 00000000 0
 symtab locals-first=yes

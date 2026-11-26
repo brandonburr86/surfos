@@ -66,16 +66,29 @@ static void keep(void *ctx, int kind, const char *file, int line, const char *te
     snprintf(k->all + len, sizeof(k->all) - len, "%s:%d: %s\n", file ? file : "-", line, text);
 }
 
-static int run(const char *text, size_t len, struct tc_buf *out, struct said *k) {
+/* The text goes to the assembler in a block of exactly its size, with no 0 after it, so that a read past its end
+   is one the sanitizers see. */
+static int run_as(const struct as_opts *o, const char *text, size_t len, struct tc_buf *out, struct said *k) {
     struct tc_diag d;
-    struct as_opts o;
+    char *exact = malloc(len ? len : 1);
+    int st;
 
+    if(!exact) { printf("test_as: no memory\n"); exit(2); }
+    memcpy(exact, text, len);
     memset(&d, 0, sizeof(d));
     memset(k, 0, sizeof(*k));
     d.say = keep;
     d.ctx = k;
+    st = as_run(o, len ? exact : exact + 1, len, out, &d);
+    free(exact);
+    return st;
+}
+
+static int run(const char *text, size_t len, struct tc_buf *out, struct said *k) {
+    struct as_opts o;
+
     o.name = "t.s";
-    return as_run(&o, text, len, out, &d);
+    return run_as(&o, text, len, out, k);
 }
 
 static int run_s(const char *text, struct tc_buf *out, struct said *k) {
@@ -142,16 +155,19 @@ static void flush_lines(struct lines *l, struct tc_buf *txt) {
     memset(l, 0, sizeof(*l));
 }
 
-/* The object p[0..n) as text into txt: 0, or -1 with why in txt. Sections by name, then relocations, then
-   symbols, each sorted, so that two objects that mean the same give the same text whatever order their tables
-   have. Left out: the object's own bookkeeping (string tables, section symbols, the file's name), an empty
-   .note.GNU-stack, which GNU writes and SurfOS's as does not, and .comment, which GNU makes of .ident. */
+/* The object p[0..n) as text into txt: 0, or -1 with why in txt. Sections by name, then relocations, each
+   sorted, so that two objects that mean the same give the same text whatever order those tables have; then the
+   symbols in the order of the symbol table, each with its number among them, since that order is the order the
+   text first named them in both assemblers and a change of it should be seen (.L names apart: GNU as enters
+   the few it keeps when it writes the relocations). Left out: the object's own bookkeeping (string tables, section symbols) and .comment, which GNU makes
+   of .ident and SurfOS's as does not. */
 static int dump(const unsigned char *p, size_t n, struct tc_buf *txt) {
     static const char *const binds[] = { "LOCAL", "GLOBAL", "WEAK" }, *const types[] = { "NOTYPE", "OBJECT", "FUNC" };
     struct lines l;
     struct elf e;
-    unsigned long i, j, type, off, size, link, info, count, sym, st, r;
+    unsigned long i, j, type, off, size, link, info, count, sym, st, r, named = 0;
     char line[700], where[300];
+    const char *name;
 
     memset(&l, 0, sizeof(l));
     if(n < 52 || memcmp(p, "\177ELF\1\1\1", 7) || tc_get16(p + 16) != 1 || tc_get16(p + 18) != 3) {
@@ -172,7 +188,6 @@ static int dump(const unsigned char *p, size_t n, struct tc_buf *txt) {
         off = shf(&e, i, 4);
         size = shf(&e, i, 5);
         if(type == SHT_SYMTAB || type == SHT_STRTAB || type == SHT_REL || type == SHT_NULL) continue;
-        if(!size && !strcmp(sec_name(&e, i), ".note.GNU-stack")) continue;
         if(!strcmp(sec_name(&e, i), ".comment")) continue;
         if(type != SHT_NOBITS && (off > n || size > n - off)) {
             tc_buf_printf(txt, "section %lu outside the file\n", i);
@@ -232,14 +247,17 @@ static int dump(const unsigned char *p, size_t n, struct tc_buf *txt) {
             const unsigned char *s = p + off + j;
             unsigned bind = s[12] >> 4, ty = s[12] & 15, ndx = tc_get16(s + 14);
 
-            if(ty == STT_SECTION || ty == STT_FILE) continue;
+            if(ty == STT_SECTION) continue;
             if(ndx == 0) strcpy(where, "UND");
             else if(ndx == SHN_ABS) strcpy(where, "ABS");
             else if(ndx == SHN_COMMON) strcpy(where, "COMMON");
             else snprintf(where, sizeof(where), "%.200s", sec_name(&e, ndx));
-            snprintf(line, sizeof(line), "symbol %.250s %s %s vis=%u %s %08lx %lu", estr(&e, shf(&e, i, 6), tc_get32(s)),
-                     bind < 3 ? binds[bind] : "?", ty < 3 ? types[ty] : "?", (unsigned)s[13], where, tc_get32(s + 4),
-                     tc_get32(s + 8));
+            name = estr(&e, shf(&e, i, 6), tc_get32(s));
+            if(name[0] == '.' && name[1] == 'L' && ty != STT_FILE) strcpy(line, "symbol-L");   /* GNU adds these late */
+            else snprintf(line, sizeof(line), "symbol %04lu", ++named);
+            snprintf(line + strlen(line), sizeof(line) - strlen(line), " %.250s %s %s vis=%u %s %08lx %lu", name,
+                     bind < 3 ? binds[bind] : "?", ty < 3 ? types[ty] : ty == STT_FILE ? "FILE" : "?", (unsigned)s[13],
+                     where, tc_get32(s + 4), tc_get32(s + 8));
             add_line(&l, line);
         }
         snprintf(line, sizeof(line), "symtab locals-first=%s", "yes");
@@ -317,16 +335,17 @@ static void test_table(void) {
     int n, k;
 
     CHECK(as_noptab > 300);
+    CHECK(as_op_find("", 0) == -1 && as_op_find("a", 1) == -1 && as_op_find("mo", 2) == -1 && as_op_find("movq", 4) == -1);
+    CHECK(as_op_find("zzz", 3) == -1 && as_op_find("adcx", 4) == -1 && as_op_find("xor", 2) == -1);
     for(i = 0; i < as_noptab; i++) {
         const struct as_op *r = &as_optab[i];
 
-        if(i && strcmp(r->name, as_optab[i - 1].name))
-            for(j = 0; j < i - 1; j++)
-                if(!strcmp(as_optab[j].name, r->name)) {
-                    printf("  `%s' has rows apart: %ld and %ld\n", r->name, j, i);
-                    CHECK(0);
-                    break;
-                }
+        if(i && strcmp(as_optab[i - 1].name, r->name) > 0) {        /* as_op_find() halves: the names must rise */
+            printf("  `%s' stands after `%s'\n", r->name, as_optab[i - 1].name);
+            CHECK(0);
+        }
+        j = as_op_find(r->name, strlen(r->name));
+        CHECK(j >= 0 && j <= i && !strcmp(as_optab[j].name, r->name) && (j == 0 || strcmp(as_optab[j - 1].name, r->name)));
         for(n = 0; n < 3 && r->k[n] != K_NONE; n++) ;
         for(k = n; k < 3; k++) CHECK(r->k[k] == K_NONE);
         CHECK(r->nopc >= 1 && r->nopc <= 3);
@@ -390,6 +409,17 @@ static void test_bytes(void) {
     BYTES(".p2align 3\nnop\n.p2align 3\nret\n", "908db42600000000c3");
     BYTES(".long 1+2<<3, 'A, 0x10, 010, 0b101\n.byte -1\n.string \"a\\n\"\n", "11000000410000001000000008000000" "05000000ff610a00");
     BYTES("MOVL %EAX, %EBX; nop # two statements\n/* a comment */ ret\n", "89c390c3");
+    /* the review of the first round: a closing quote opens nothing */
+    BYTES(".byte 'a'# comment\n.byte 'a';.byte 2\nmovb $'a'/* c */, %al\n.byte ''', 1, '', 2, '\\'', 3\n", "616102b06127012702" "2703");
+    /* a name set again: what used it before keeps what it was then; x = x + 1 is the old x and one more */
+    BYTES("x = .\njmp x\nnop\nx = . + 1\njmp x\n", "ebfe90ebff");
+    BYTES("k = 1\n.byte k\nk = k + 1\n.byte k\nk = k * 5\n.byte k\n", "01020a");
+    BYTES(".byte j\nj = 1\n.byte j\nj = 2\n.byte j\n", "010102");
+    BYTES(".byte y\n.set y, x\nx = 1\n.byte y\nx = 2\n.byte y\n", "010101");  /* an alias made before its target is set */
+    /* names set to differences, in any order and through each other */
+    BYTES(".set e, b-c\n.set d, a-e\n.set a, b-c\nb: nop\nc: nop\n.long a, d\n.set g, a+1\n.long g\n", "9090ffffffff0000000000000000");
+    /* numbers that wrap in the layout's sums, which no sanitizer may trip on */
+    BYTES("foo: nop\n.set x, foo+0x7fffffffffffffff\njmp x+0x7fffffffffffffff\n", "90ebfb");
 }
 
 struct bad {
@@ -479,7 +509,19 @@ static void test_errors(void) {
         { "ret $70000\n", 1, "does not fit 2 bytes" },
         { "cmovel %eax, %ebx\n", 1, "`cmovel' is not an instruction" },
         { "fucomip %st(1), %st\n", 1, "`fucomip' is not an instruction" },
-        { "# 40 \"orig.S\"\nnop\nbogus\n", 41, "`bogus' is not an instruction" }
+        { "# 40 \"orig.S\"\nnop\nbogus\n", 41, "`bogus' is not an instruction" },
+        { ".byte ext - .\n", 1, "the distance to `ext', which is not in this section, takes 4 bytes, and this field has 1" },
+        { ".text\na:\n.data\nb:\n.quad a - b\n", 5, "the distance to `a', which is not in this section, takes 4 bytes" },
+        { ".set a, b-c\n.set d, a-c\nb: nop\nc: nop\n.long a, d\n", 2, "`d' is set to what is neither a number nor a place" },
+        { ".set a, b-c\n.set b, a\n.long b\nc: d: nop\n", 1, "`a' is set to itself, or through" },
+        { ".text\nb: nop\n.data\nc:\n.set a, b-c\n.long a\n", 5, "labels that are not in one section" },
+        { "x:\nx = .\n", 2, "`x' is already defined (line 1)" },
+        { ".data\n.skip 0x3fffffff\n\n.byte 1\n", 4, "section `.data' would pass 1024 MB" },
+        { ".data\n.skip 0x3ffffff0\n.byte 1\n.p2align 20\n.byte 2\n", 4, "section `.data' would pass 1024 MB" },
+        { ".bss\n.skip 0x3fffff00\nnop_never: .skip 1\n\n.comm c, 4\n.local l\n.comm l, 0x400\n", 7, "section `.bss' would pass" },
+        { ".data\n.skip 0x20000000, 1\n.text\n\n.skip 0x20000000, 1\n", 5, "the object would pass 1024 MB" },
+        { ".file \"unterminated\n", 1, "does not end on its line" },
+        { ".section .s,\"aMS\",@progbits,1\nm = .\n.string \"ab\"\n.data\n.long m\n.long m+1\nm = 5\n", 6, "`m' is set again further down" }
     };
     struct tc_buf out;
     struct said k;
@@ -550,22 +592,32 @@ static const char small[] =
     "\t.data\n\t.set alias, main+2\ntab:\t.long main, alias, 1b - main\n\t.skip 100, 7\n"
     "\t.section .note.GNU-stack,\"\",@progbits\n";
 
-/* every allocation of a run refused in turn: status 2, said once, nothing left, nothing written */
+/* Every allocation of a run refused in turn: status 2, said once, nothing left, nothing written. Three small
+   texts, and five of the corpus, whose runs make hundreds of allocations each: sections, symbols, the index's
+   nodes, insertions, fixups, relocations, the tables of the object. */
 static void test_memory(void) {
     static const char *const texts[] = { small, "nop\n", "x: .long x\n jmp x\n .section .a\n .long y\n" };
-    struct tc_buf out, good;
+    static const char *const files[] = { "sections", "relax", "syntax", "assign", "gcc-crash" };
+    struct tc_buf out, good, src;
     struct said k;
+    char path[300];
     size_t t;
-    long n;
+    long n, most = 0;
     int st, refused = 0;
 
-    for(t = 0; t < sizeof(texts) / sizeof(texts[0]); t++) {
+    for(t = 0; t < sizeof(texts) / sizeof(texts[0]) + sizeof(files) / sizeof(files[0]); t++) {
+        tc_buf_init(&src);
+        if(t < sizeof(texts) / sizeof(texts[0])) tc_buf_puts(&src, texts[t]);
+        else {
+            snprintf(path, sizeof(path), "%s/%s.s", corpus_dir, files[t - sizeof(texts) / sizeof(texts[0])]);
+            CHECK(load(path, &src) == 0);
+        }
         tc_buf_init(&good);
-        CHECK(run_s(texts[t], &good, &k) == 0 && good.len > 52);
-        for(n = 1; n < 2000; n++) {
+        CHECK(run(src.p, src.len, &good, &k) == 0 && good.len > 52);
+        for(n = 1; n < 100000; n++) {
             tc_buf_init(&out);
             tc_alloc_fail_at = n;
-            st = run_s(texts[t], &out, &k);
+            st = run(src.p, src.len, &out, &k);
             tc_alloc_fail_at = 0;
             if(st == 0) {                               /* n is past the run's last allocation */
                 CHECK(out.len == good.len && !memcmp(out.p, good.p, good.len) && !k.errors);
@@ -581,16 +633,105 @@ static void test_memory(void) {
             if(!out.failed) CHECK(out.len == 0);
             tc_buf_free(&out);
             checks++;
-            if(tc_alloc_live != 1) {                    /* good's own block */
+            if(tc_alloc_live != 2) {                    /* src's block and good's */
                 failures++;
-                printf("FAIL memory: text %d, allocation %ld: %ld blocks left\n", (int)t, n, tc_alloc_live - 1);
-                tc_alloc_live = 1;
+                printf("FAIL memory: text %d, allocation %ld: %ld blocks left\n", (int)t, n, tc_alloc_live - 2);
+                tc_alloc_live = 2;
             }
         }
-        CHECK(n < 2000 && n > 5);
+        CHECK(n < 100000 && n > 5);
+        if(n > most) most = n;
         tc_buf_free(&good);
+        tc_buf_free(&src);
     }
-    CHECK(refused > 60 && tc_alloc_live == 0);
+    CHECK(refused > 500 && most > 200 && tc_alloc_live == 0);
+    printf("test_as: %d allocations refused, up to %ld in one text\n", refused, most);
+}
+
+/* names whose FNV-1a hashes end in the same 16 bits, each on a line with after: such names sent every lookup of
+   the first index, a hash table, along all of them (the review of the first round) */
+static void colliding_names(struct tc_buf *b, long count, const char *after) {
+    static long first[1 << 16];
+    unsigned long prime = 16777619ul, inverse = 1, h;
+    long i, j, v, made = 0;
+    char name[9];
+    int k;
+
+    for(k = 0; k < 6; k++) inverse = (inverse * (2 - prime * inverse)) & 0xfffffffful;  /* 1/prime mod 2^32, by Newton */
+    for(i = 0; i < 1 << 16; i++) first[i] = -1;
+    for(i = 0; i < 26L * 26 * 26 * 26; i++) {           /* a prefix for each state's low 16 bits */
+        for(h = 2166136261ul, v = i, k = 0; k < 4; k++, v /= 26) h = ((h ^ (unsigned long)('a' + v % 26)) * prime) & 0xfffffffful;
+        if(first[h & 0xffff] < 0) first[h & 0xffff] = i;
+    }
+    for(j = 0; j < 26L * 26 * 26 * 26 && made < count; j++) {
+        for(v = j, k = 4; k < 8; k++, v /= 26) name[k] = (char)('a' + v % 26);
+        for(h = 0, k = 7; k >= 4; k--) h = ((h * inverse) ^ (unsigned long)name[k]) & 0xfffffffful;  /* backwards from 0 */
+        if(first[h & 0xffff] < 0) continue;
+        for(v = first[h & 0xffff], k = 0; k < 4; k++, v /= 26) name[k] = (char)('a' + v % 26);
+        name[8] = 0;
+        tc_buf_puts(b, name);
+        tc_buf_puts(b, after);
+        made++;
+    }
+}
+
+/* The index of names holds its bound whatever the names: 120000 that collide in the old hash, 120000 in rising
+   order and in falling order (what unbalances a plain tree). Adding and then finding each takes at most 2 * 25
+   comparisons a name, 1.45 log2(120000) being 24.5; the hash table took about 30000 a name for the first set. */
+static void test_index(void) {
+    enum { N = 120000 };
+    struct tc_buf names, out;
+    struct tc_diag d;
+    struct said k;
+    struct as a;
+    struct as_sym *syms;
+    char *p, *q;
+    long i, wrong;
+    int set;
+
+    syms = calloc(N + 1, sizeof(*syms));
+    CHECK(syms != NULL);
+    if(!syms) return;
+    for(set = 0; set < 3; set++) {
+        tc_buf_init(&names);
+        if(set == 0) colliding_names(&names, N, "\n");
+        else for(i = 0; i < N; i++) tc_buf_printf(&names, "n%07ld\n", set == 1 ? i : N - 1 - i);
+        memset(&a, 0, sizeof(a));
+        memset(&d, 0, sizeof(d));
+        a.d = &d;
+        a.sym = malloc((N + 1) * sizeof(*a.sym));
+        CHECK(a.sym != NULL && !names.failed);
+        if(!a.sym || names.failed) break;
+        for(i = 0, p = names.p; i < N && p < names.p + names.len; i++, p = q + 1) {
+            q = strchr(p, '\n');
+            *q = 0;
+            syms[i].name = p;
+            a.sym[i] = &syms[i];
+            a.nsym = i + 1;
+            if(as_index_add(&a, &a.isym, H_SYM, i)) break;
+        }
+        CHECK(i == N && !d.errors);
+        for(wrong = 0, i = 0; i < a.nsym; i++)
+            if(as_index_find(&a, &a.isym, H_SYM, syms[i].name, strlen(syms[i].name)) != i) wrong++;
+        CHECK(!wrong && as_index_find(&a, &a.isym, H_SYM, "zzzzzzzzz", 9) == -1);
+        checks++;
+        if(a.isym.steps > 2ul * 25 * N) {
+            failures++;
+            printf("FAIL index: set %d: %lu comparisons for %d names\n", set, a.isym.steps, (int)N);
+        }
+        tc_free(a.isym.node);
+        free(a.sym);
+        tc_buf_free(&names);
+    }
+    free(syms);
+
+    tc_buf_init(&names);                                /* and through the assembler: each a label, each used */
+    tc_buf_init(&out);
+    colliding_names(&names, N, ":\n");
+    CHECK(run(names.p, names.len, &out, &k) == 0 && out.len > (size_t)N * (16 + 9));
+    tc_buf_free(&names);
+    tc_buf_free(&out);
+    CHECK(tc_alloc_live == 0);
 }
 
 /* a second run meets nothing of the first; an object is appended to what the caller's buffer holds */
@@ -651,11 +792,13 @@ static void test_elf(void) {
     CHECK(dump(p, out.len, &txt) == 0);
     tc_buf_terminate(&txt);
     CHECK(strstr(txt.p, "symtab locals-first=yes"));
-    CHECK(strstr(txt.p, "symbol main GLOBAL FUNC vis=0 .text 00000000 "));
-    CHECK(strstr(txt.p, "symbol puts GLOBAL NOTYPE vis=0 UND 00000000 0"));
-    CHECK(strstr(txt.p, "symbol count LOCAL OBJECT vis=0 .bss 00000000 4"));
-    CHECK(strstr(txt.p, "symbol alias LOCAL FUNC vis=0 .text 00000002 "));      /* what .set names is main's kind */
-    CHECK(!strstr(txt.p, ".LC0") && !strstr(txt.p, "GNU-stack"));
+    CHECK(strstr(txt.p, " main GLOBAL FUNC vis=0 .text 00000000 "));
+    CHECK(strstr(txt.p, " puts GLOBAL NOTYPE vis=0 UND 00000000 0"));
+    CHECK(strstr(txt.p, " count LOCAL OBJECT vis=0 .bss 00000000 4"));
+    CHECK(strstr(txt.p, " alias LOCAL FUNC vis=0 .text 00000002 "));      /* what .set names is main's kind */
+    CHECK(!strstr(txt.p, ".LC0"));
+    CHECK(strstr(txt.p, "section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0"));    /* a section like any other */
+    CHECK(strstr(txt.p, "symbol 0001 s.c LOCAL FILE vis=0 ABS 00000000 0\n") && !strstr(txt.p, "t.s"));   /* .file's name, never the caller's */
     CHECK(strstr(txt.p, "reloc .text 00000006 R_386_32 section .rodata"));
     CHECK(strstr(txt.p, "reloc .text 0000000b R_386_PC32 puts"));
     CHECK(strstr(txt.p, "reloc .data 00000000 R_386_32 main"));
@@ -665,31 +808,88 @@ static void test_elf(void) {
     CHECK(tc_alloc_live == 0);
 }
 
-/* what an object without debug information has no place for is read and dropped; no name, no file symbol */
+/* What an object without debug information has no place for is read and dropped. The object's STT_FILE symbols
+   are .file's, in order, and the name the caller gave the text is in no byte of the object. */
 static void test_dropped(void) {
     static const char with[] =
-        "\t.file \"x.c\"\n\t.text\n\t.cfi_startproc\nf:\tpushl %ebp\n\t.cfi_def_cfa_offset 8\n\t.cfi_offset 5, -8\n"
+        "\t.file 1 \"debug.c\"\n\t.text\n\t.cfi_startproc\nf:\tpushl %ebp\n\t.cfi_def_cfa_offset 8\n\t.cfi_offset 5, -8\n"
         "\tret\n\t.cfi_endproc\n\t.ident \"GCC: (Debian 12.2.0-14) 12.2.0\"\n\t.code32\n\t.att_syntax\n"
-        "\t.note anything, at all\n\t.section .note.GNU-stack,\"\",@progbits\n";
+        "\t.note anything, at all\n";
     static const char without[] = "\n\t.text\n\nf:\tpushl %ebp\n\n\n\tret\n";
-    struct tc_buf a, b;
+    struct tc_buf a, b, txt;
     struct tc_diag d;
     struct as_opts o;
     struct said k;
+    long before;
+    int i;
 
     tc_buf_init(&a);
     tc_buf_init(&b);
+    tc_buf_init(&txt);
     CHECK(run_s(with, &a, &k) == 0 && !k.n);
     CHECK(run_s(without, &b, &k) == 0 && !k.n);
     CHECK(a.len == b.len && !memcmp(a.p, b.p, a.len));
     memset(&d, 0, sizeof(d));
     o.name = NULL;
     a.len = 0;
-    CHECK(as_run(&o, without, strlen(without), &a, &d) == 0 && a.len + 16 + 4 == b.len);       /* the symbol, and "t.s" */
+    CHECK(run_as(&o, without, strlen(without), &a, &k) == 0 && a.len == b.len && !memcmp(a.p, b.p, a.len));
+    o.name = "/some/where/else.s";
+    a.len = 0;
+    CHECK(run_as(&o, without, strlen(without), &a, &k) == 0 && a.len == b.len && !memcmp(a.p, b.p, a.len));
+    a.len = 0;
+    CHECK(run_as(NULL, without, strlen(without), &a, &k) == 0 && a.len == b.len && !memcmp(a.p, b.p, a.len));
     a.len = 0;
     CHECK(as_run(NULL, NULL, 0, &a, &d) == 0 && a.len > 52 && !d.errors);
+    a.len = 0;
+    CHECK(run_s("l0:\tnop\n\t.file \"a.c\"\nf:\tret\nl1:\tcall l2\n\t.file \"dir/b c.c\"\nl2:\n\t.globl f\n", &a, &k) == 0 && !k.n);
+    CHECK(dump((const unsigned char *)a.p, a.len, &txt) == 0 && !tc_buf_terminate(&txt));
+    CHECK(strstr(txt.p, "symbol 0001 a.c LOCAL FILE vis=0 ABS 00000000 0\nsymbol 0002 l0 LOCAL")); /* the first: in front */
+    CHECK(strstr(txt.p, "symbol 0003 l1 LOCAL NOTYPE vis=0 .text 00000002 0\nsymbol 0004 l2 LOCAL NOTYPE vis=0 .text 00000007 0\n"
+                        "symbol 0005 dir/b c.c LOCAL FILE vis=0 ABS 00000000 0\nsymbol 0006 f GLOBAL"));      /* a later one: where it stood */
+    CHECK(strstr(txt.p, "symtab locals-first=yes"));
+    CHECK(a.len > b.len);
+
+    /* an escape that is none in .file's name is the character, as in GNU as, and said; the debug form is dropped */
+    a.len = txt.len = 0;
+    CHECK(run_s("\t.file \"a\\qb.c\"\n\t.file \"t\\tab\\\\back\\\"q\\101.c\"\n\t.file 2 \"dbg\\q.c\"\n", &a, &k) == 0);
+    CHECK(k.warnings == 1 && !k.errors && strstr(k.all, "t.s:1: `\\q' is not an escape: taken as `q'"));
+    CHECK(dump((const unsigned char *)a.p, a.len, &txt) == 0 && !tc_buf_terminate(&txt));
+    CHECK(strstr(txt.p, "symbol 0001 aqb.c LOCAL FILE vis=0 ABS 00000000 0\nsymbol 0002 t\tab\\back\"qA.c LOCAL FILE") &&
+          !strstr(txt.p, "dbg"));
+
+    /* .note.GNU-stack is a mark, not a note: PROGBITS without flags, written though empty; other .note* are notes */
+    a.len = txt.len = 0;
+    CHECK(run_s("\t.section .note.GNU-stack\n\t.section .note.other\n", &a, &k) == 0 && !k.n);
+    CHECK(dump((const unsigned char *)a.p, a.len, &txt) == 0 && !tc_buf_terminate(&txt));
+    CHECK(strstr(txt.p, "section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0\n"));
+    CHECK(strstr(txt.p, "section .note.other type=7 flags= align=1 entsize=0 size=0\n"));
+
+    /* a name set again stands where it first stood, among locals and among globals */
+    a.len = txt.len = 0;
+    CHECK(run_s("x = 1\nfoo:\n\tnop\n\t.long x\nx = 2\n\t.long x\n\t.globl g1, g2\ng1 = .\ng2:\n\t.long g1\ng1 = .\n", &a, &k) == 0);
+    CHECK(dump((const unsigned char *)a.p, a.len, &txt) == 0 && !tc_buf_terminate(&txt));
+    CHECK(strstr(txt.p, "symbol 0001 x LOCAL NOTYPE vis=0 ABS 00000002 0\nsymbol 0002 foo LOCAL NOTYPE vis=0 .text 00000000 0\n"
+                        "symbol 0003 g1 GLOBAL NOTYPE vis=0 .text 0000000d 0\nsymbol 0004 g2 GLOBAL NOTYPE vis=0 .text 00000009 0\n"));
+
+    /* Setting a name again costs a symbol only when something holds the value it had: 50000 settings of a number
+       that is used at once are one symbol, and the run's allocations do not grow with them. */
+    a.len = txt.len = 0;
+    for(i = 0; i < 50000; i++) tc_buf_printf(&txt, "x = %d\n\t.byte x & 255\n", i);
+    tc_alloc_fail_at = 1000000;
+    before = tc_alloc_fail_at;
+    CHECK(run(txt.p, txt.len, &a, &k) == 0);
+    CHECK(before - tc_alloc_fail_at < 100);
+    tc_alloc_fail_at = 0;
+    a.len = txt.len = 0;                                /* and when each value is held, each is kept, and right */
+    tc_buf_puts(&txt, "\t.data\n");
+    for(i = 0; i < 300; i++) tc_buf_printf(&txt, "\t.byte y\ny = %d\n", i & 255);
+    CHECK(run(txt.p, txt.len, &a, &k) == 0);
+    txt.len = 0;
+    CHECK(dump((const unsigned char *)a.p, a.len, &txt) == 0 && !tc_buf_terminate(&txt));
+    CHECK(strstr(txt.p, "section .data+00000000 0000010203040506") && strstr(txt.p, "symbol 0001 y LOCAL NOTYPE vis=0 ABS 0000002b 0"));
     tc_buf_free(&a);
     tc_buf_free(&b);
+    tc_buf_free(&txt);
     CHECK(tc_alloc_live == 0);
 }
 
@@ -846,12 +1046,12 @@ static void test_damage(int rounds) {
 
     tc_buf_init(&base);
     tc_buf_init(&src);
-    for(i = 0; i < 4; i++) {                            /* the hand-written corpus, and instructions of every form */
-        static const char *const names[] = { "syntax", "sections", "relax", "forms" };
+    for(i = 0; i < 5; i++) {                            /* the hand-written corpus, and instructions of every form */
+        static const char *const names[] = { "syntax", "sections", "relax", "assign", "forms" };
 
         snprintf(path, sizeof(path), "%s/%s.s", corpus_dir, names[i]);
         load(path, &base);
-        if(base.len > 60000) base.len = 60000;
+        if(base.len > 70000) base.len = 70000;
     }
     tc_buf_puts(&base, small);
     for(i = 0; i < rounds; i++) {
@@ -888,7 +1088,7 @@ static void test_damage(int rounds) {
                 break;
             }
         }
-        st = status_of(src.p ? src.p : "", src.len, &k);
+        st = status_of(src.p ? src.p : "", src.len, &k);        /* run() hands it over in a block of its exact size */
         if(st == 0) ok++;
         else if(st == 1 && k.errors) bad++;
         else {
@@ -978,6 +1178,7 @@ int main(int argc, char **argv) {
     test_dropped();
     test_twice();
     test_memory();
+    test_index();
     test_limits();
     test_corpus();
     test_damage(rounds);

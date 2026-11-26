@@ -516,7 +516,7 @@ void as_insn(struct as *a, const char *name, size_t len, const char *rest) {
         }
         for(i = 0; i < len; i++) m[i] = (char)lower((unsigned char)name[i]);
         m[len] = 0;
-        first = as_hash_find(a, &a->hop, H_OP, m, len);
+        first = as_op_find(m, len);
         if(first < 0 || !(as_optab[first].flags & F_PREFIX)) break;
         if(npre == (int)sizeof(pre)) { as_err(a, "more than %d prefixes", (int)sizeof(pre)); return; }
         pre[npre++] = as_optab[first].opc[0];
@@ -559,7 +559,7 @@ void as_insn(struct as *a, const char *name, size_t len, const char *rest) {
             mlen = len - 2;
             suf = X_Q;
         }
-        first = as_hash_find(a, &a->hop, H_OP, m, mlen);
+        first = as_op_find(m, mlen);
         if(first < 0) continue;
         if(shown < 0) shown = first;
         for(r = &as_optab[first]; r < as_optab + as_noptab && !strcmp(r->name, as_optab[first].name); r++) {

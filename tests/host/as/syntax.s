@@ -23,6 +23,10 @@ lab1: lab2:	incl %eax
 	movl	$'#, %eax
 	movl	$';, %eax ; nop
 	movl	$'\\, %eax
+	.byte	'a'# a closing quote, and a comment right after it
+	.byte	'a';.byte 2
+	movb	$'a'/* c */, %al
+	.byte	''', 1, '', 2, '\'', 3, '"', 4, ' ', 5, ';, 6, '#, 7
 	.ascii	"semi; hash# quote\" slash/* not a comment */"
 	.ascii	"\101\x41\n\t\r\b\f\0\\\7\17\177"
 	.asciz	"z", "y"

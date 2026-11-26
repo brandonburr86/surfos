@@ -3,8 +3,8 @@ SurfOS C toolchain: the assembler
 ----------------------
 File: sym.c     Date: 11/22/26
 ----------------------
-Symbols, sections and what is written into a section. Names are found through hash tables that
-hold numbers into the run's arrays, so a table's order never reaches the object: symbols and
+Symbols, sections and what is written into a section. Names are found through indexes that hold
+numbers into the run's arrays, so an index's shape never reaches the object: symbols and
 sections come out in the order the text first named them, on every host.
 
 A section's attributes when .section gives none are those of the ELF specification's special
@@ -18,62 +18,125 @@ are code, .data and .data.* written, .bss and .bss.* written and without content
 
 /* --- names -------------------------------------------------------------------------------- */
 
-/* FNV-1a in 32 bits, the same on every host */
-unsigned long as_hash_of(const char *s, size_t n) {
-    unsigned long h = 2166136261ul;
-    size_t i;
+/* An index is a balanced binary tree (an AVL tree: Adelson-Velsky and Landis, 1962) over names, compared as
+   bytes. A hash table was here first, and names made to collide turned every lookup into a walk over all of
+   them; no text can do that to a tree whose two sides never differ in height by more than one. Its height stays
+   under 1.45 log2(n), so a lookup is at most that many comparisons whatever the names are and whatever order
+   they come in. Nodes are numbered from 1 in the order they were added; 0 is no node. */
 
-    for(i = 0; i < n; i++) h = ((h ^ (unsigned char)s[i]) * 16777619ul) & 0xfffffffful;
-    return h;
-}
+#define AS_INDEX_DEPTH 64       /* over 1.45 log2 of any count that fits a long's 31 bits */
 
 static const char *name_of(struct as *a, int which, long i) {
-    if(which == H_SYM) return a->sym[i]->name;
-    if(which == H_SEC) return a->sec[i]->name;
-    return as_optab[i].name;
+    return which == H_SYM ? a->sym[i]->name : a->sec[i]->name;
 }
 
-long as_hash_find(struct as *a, struct as_hash *h, int which, const char *name, size_t len) {
-    unsigned long i;
-    const char *s;
-    long v;
+/* name[0..len) against the name of node n: below 0, 0, above 0 */
+static int index_cmp(struct as *a, struct as_index *x, int which, const char *name, size_t len, long n) {
+    const char *s = name_of(a, which, x->node[n - 1].idx);
+    size_t m = strlen(s);
+    int r = memcmp(name, s, len < m ? len : m);
 
-    if(!h->cap) return -1;
-    i = as_hash_of(name, len) & (unsigned long)(h->cap - 1);
-    while((v = h->slot[i]) != 0) {
-        s = name_of(a, which, v - 1);
-        if(strlen(s) == len && !memcmp(s, name, len)) return v - 1;
-        i = (i + 1) & (unsigned long)(h->cap - 1);
+    x->steps++;
+    if(r) return r;
+    return len < m ? -1 : len > m;
+}
+
+static long index_node(struct as *a, struct as_index *x, int which, const char *name, size_t len) {
+    long n = x->root;
+    int c;
+
+    while(n) {
+        c = index_cmp(a, x, which, name, len, n);
+        if(!c) return n;
+        n = c < 0 ? x->node[n - 1].left : x->node[n - 1].right;
     }
-    return -1;
+    return 0;
 }
 
-static void hash_put(struct as *a, struct as_hash *h, int which, long idx) {
-    const char *s = name_of(a, which, idx);
-    unsigned long i = as_hash_of(s, strlen(s)) & (unsigned long)(h->cap - 1);
+/* the number name[0..len) was added with, or -1 */
+long as_index_find(struct as *a, struct as_index *x, int which, const char *name, size_t len) {
+    long n = index_node(a, x, which, name, len);
 
-    while(h->slot[i]) i = (i + 1) & (unsigned long)(h->cap - 1);
-    h->slot[i] = idx + 1;
+    return n ? x->node[n - 1].idx : -1;
 }
 
-/* idx's name (already in its array) into the table: 0, or -1 with memory said */
-int as_hash_add(struct as *a, struct as_hash *h, int which, long idx) {
-    long *old = h->slot, ocap = h->cap, i;
+static int height_of(const struct as_index *x, long n) {
+    return n ? x->node[n - 1].height : 0;
+}
 
-    if((h->n + 1) * 2 > h->cap) {
-        long ncap = ocap ? ocap * 2 : 64;
+static void set_height(struct as_index *x, long n) {
+    int l = height_of(x, x->node[n - 1].left), r = height_of(x, x->node[n - 1].right);
 
-        if(ncap > 0x2000000l) { as_nomem(a); return -1; }
-        h->slot = as_alloc(a, (size_t)ncap * sizeof(*h->slot));
-        if(!h->slot) { h->slot = old; return -1; }
-        memset(h->slot, 0, (size_t)ncap * sizeof(*h->slot));
-        h->cap = ncap;
-        for(i = 0; i < ocap; i++)
-            if(old[i]) hash_put(a, h, which, old[i] - 1);
-        tc_free(old);
+    x->node[n - 1].height = 1 + (l > r ? l : r);
+}
+
+/* n's left child comes up over it; the new top comes back */
+static long rotate_right(struct as_index *x, long n) {
+    long l = x->node[n - 1].left;
+
+    x->node[n - 1].left = x->node[l - 1].right;
+    x->node[l - 1].right = n;
+    set_height(x, n);
+    set_height(x, l);
+    return l;
+}
+
+static long rotate_left(struct as_index *x, long n) {
+    long r = x->node[n - 1].right;
+
+    x->node[n - 1].right = x->node[r - 1].left;
+    x->node[r - 1].left = n;
+    set_height(x, n);
+    set_height(x, r);
+    return r;
+}
+
+/* n after one of its sides grew by a node: its height, and a rotation or two when the sides differ by 2 */
+static long rebalance(struct as_index *x, long n) {
+    long l = x->node[n - 1].left, r = x->node[n - 1].right;
+    int d = height_of(x, l) - height_of(x, r);
+
+    if(d > 1) {
+        if(height_of(x, x->node[l - 1].left) < height_of(x, x->node[l - 1].right)) x->node[n - 1].left = rotate_left(x, l);
+        return rotate_right(x, n);
     }
-    hash_put(a, h, which, idx);
-    h->n++;
+    if(d < -1) {
+        if(height_of(x, x->node[r - 1].right) < height_of(x, x->node[r - 1].left)) x->node[n - 1].right = rotate_right(x, r);
+        return rotate_left(x, n);
+    }
+    set_height(x, n);
+    return n;
+}
+
+/* idx's name (already in its array, and not yet in the index) is added: 0, or -1 with memory said */
+int as_index_add(struct as *a, struct as_index *x, int which, long idx) {
+    const char *name = name_of(a, which, idx);
+    size_t len = strlen(name);
+    long path[AS_INDEX_DEPTH], n, top;
+    char right[AS_INDEX_DEPTH];
+    struct as_node *q;
+    int depth = 0;
+
+    q = as_grow(a, x->node, &x->cap, x->n + 1, sizeof(*x->node));
+    if(!q) return -1;
+    x->node = q;
+    for(n = x->root; n; n = right[depth - 1] ? x->node[n - 1].right : x->node[n - 1].left) {
+        if(depth == AS_INDEX_DEPTH) { as_nomem(a); return -1; }        /* cannot be: see AS_INDEX_DEPTH */
+        path[depth] = n;
+        right[depth++] = index_cmp(a, x, which, name, len, n) > 0;
+    }
+    q = &x->node[x->n++];
+    q->idx = idx;
+    q->left = q->right = 0;
+    q->height = 1;
+    top = x->n;
+    while(depth--) {                                    /* back up the way down, each node over its new child */
+        n = path[depth];
+        if(right[depth]) x->node[n - 1].right = top;
+        else x->node[n - 1].left = top;
+        top = rebalance(x, n);
+    }
+    x->root = top;
     return 0;
 }
 
@@ -106,20 +169,52 @@ static struct as_sym *sym_new(struct as *a, const char *name, size_t len) {
 }
 
 struct as_sym *as_sym_get(struct as *a, const char *name, size_t len) {
-    long i = as_hash_find(a, &a->hsym, H_SYM, name, len);
+    long i = as_index_find(a, &a->isym, H_SYM, name, len);
     struct as_sym *s;
 
     if(i >= 0) return a->sym[i];
     s = sym_new(a, name, len);
     if(!s) return NULL;
-    if(as_hash_add(a, &a->hsym, H_SYM, a->nsym - 1)) {  /* it stays in the array, unnamed by the table: the run ends */
-        return NULL;
-    }
+    if(as_index_add(a, &a->isym, H_SYM, a->nsym - 1)) return NULL;     /* it stays in the array: the run ends */
+    return s;
+}
+
+/* A name that .set gave a value is given another, and expressions hold the old symbol. What used the name until
+   here keeps the value it had then, as in GNU as: the old symbol stays as it is, out of the object's table, and
+   the name goes on as a new one in the old one's place, with its binding, type and size. */
+struct as_sym *as_sym_again(struct as *a, struct as_sym *old) {
+    long at = as_index_find(a, &a->isym, H_SYM, old->name, strlen(old->name));
+    struct as_sym *s = sym_new(a, old->name, strlen(old->name));
+
+    if(!s || at < 0) return NULL;
+    s->bind = old->bind;
+    s->type = old->type;
+    s->vis = old->vis;
+    s->used = old->used;
+    s->has_size = old->has_size;
+    s->size = old->size;
+    s->redef = 1;
+    old->bind = B_NONE;
+    old->past = 1;
+    a->sym[a->nsym - 1] = old;                          /* the name keeps its place among the symbols, where */
+    a->sym[at] = s;                                     /* the index has it; the old value goes to the end */
     return s;
 }
 
 struct as_sym *as_sym_anon(struct as *a) {
     return sym_new(a, NULL, 0);
+}
+
+/* .file "name": a symbol among the others, where the text has it, and in no index: its name is no symbol's */
+struct as_sym *as_sym_file(struct as *a, const char *name, size_t len) {
+    struct as_sym *s = sym_new(a, name, len);
+
+    if(!s) return NULL;
+    s->isfile = 1;
+    s->temp = 0;
+    s->type = STT_FILE;
+    s->sec = SEC_ABS;
+    return s;
 }
 
 int as_sym_define(struct as *a, struct as_sym *s) {
@@ -136,7 +231,6 @@ int as_sym_define(struct as *a, struct as_sym *s) {
     s->value = 0;
     s->file = a->file;
     s->line = a->line;
-    sec->nsyms++;
     return 0;
 }
 
@@ -222,14 +316,15 @@ static void default_attrs(const char *name, size_t len, unsigned long *flags, un
         *flags = SHF_ALLOC | SHF_WRITE;
         *type = SHT_NOBITS;
     }
-    else if(starts(name, len, ".note")) *type = SHT_NOTE;
+    else if(starts(name, len, ".note") && !(len == 15 && !memcmp(name, ".note.GNU-stack", 15)))
+        *type = SHT_NOTE;                               /* that one is a mark, not a note: PROGBITS, as GNU as has it */
 }
 
 /* The section's number, made if it is new. have: the text gave flags, type and entsize, which a section that
    exists must already have. -1: said. */
 int as_sec_get(struct as *a, const char *name, size_t len, int have, unsigned long flags, unsigned long type,
                unsigned long entsize) {
-    long i = as_hash_find(a, &a->hsec, H_SEC, name, len);
+    long i = as_index_find(a, &a->isec, H_SEC, name, len);
     struct as_sec *s, **q;
     long cap = a->csec;
 
@@ -264,16 +359,26 @@ int as_sec_get(struct as *a, const char *name, size_t len, int have, unsigned lo
     else default_attrs(name, len, &s->flags, &s->type);
     s->align = 1;
     a->sec[a->nsec++] = s;
-    if(as_hash_add(a, &a->hsec, H_SEC, a->nsec - 1)) return -1;
+    if(as_index_add(a, &a->isec, H_SEC, a->nsec - 1)) return -1;
     return a->nsec - 1;
 }
 
 /* --- writing into the section at hand ----------------------------------------------------- */
 
+/* n more bytes in s: its fixed bytes and its fills may not pass AS_SEC_MAX, and the sections with contents not
+   pass it all together, so the directive that crosses a limit is the one that is named. (What alignments and
+   long jumps add is known only to the layout, which checks again.) */
 static int room(struct as *a, struct as_sec *s, unsigned long n) {
-    if(n > AS_SEC_MAX - s->len) {
+    if(n > AS_SEC_MAX - s->len || n > AS_SEC_MAX - s->len - s->fills) {
         as_err(a, "section `%s' would pass %lu MB", s->name, (AS_SEC_MAX >> 20) + 1);
         return -1;
+    }
+    if(s->type != SHT_NOBITS) {
+        if(a->bytes + n > AS_SEC_MAX) {
+            as_err(a, "the object would pass %lu MB", (AS_SEC_MAX >> 20) + 1);
+            return -1;
+        }
+        a->bytes += n;
     }
     return 0;
 }
@@ -316,23 +421,24 @@ int as_put_fill(struct as *a, unsigned long n, int byte) {
     unsigned char small[64];
     struct as_ins *ins;
 
+    if(n <= sizeof(small)) {
+        memset(small, byte, sizeof(small));
+        return as_put(a, small, n);
+    }
     if(room(a, s, n)) return -1;
     if(s->type == SHT_NOBITS) {
-        if(byte && n) {
+        if(byte) {
             as_err(a, "section `%s' has no contents in the object: only zeros can go there", s->name);
             return -1;
         }
         s->len += n;
         return 0;
     }
-    if(n <= sizeof(small)) {
-        memset(small, byte, sizeof(small));
-        return as_put(a, small, n);
-    }
     ins = as_add_ins(a, s, INS_FILL);
     if(!ins) return -1;
     ins->size = n;
     ins->fill = byte & 0xff;
+    s->fills += n;
     return 0;
 }
 

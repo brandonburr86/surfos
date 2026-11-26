@@ -164,7 +164,10 @@ static int primary(struct ex *x, struct as_expr *e) {
         if(!sym) return -1;
         sym->used = 1;
         if(sym->sec == SEC_ABS && !sym->equ) e->val = sym->value;
-        else e->add = sym;
+        else {
+            e->add = sym;
+            sym->held = 1;
+        }
         return 0;
     }
     if(c > ' ' && c < 127) as_err(a, "a number or a symbol should stand where `%c' does", c);

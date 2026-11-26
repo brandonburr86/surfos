@@ -9,10 +9,11 @@ the corpus both assemblers make an object, and these must agree:
 
   - objdump -d -r: instruction for instruction, mnemonics and operands. Addresses are not
     compared: a jump's target is the number of the instruction it reaches.
-  - readelf -S -s -r: sections (type, size, entry size, flags, alignment), symbols (value, size,
-    type, binding, visibility, section) and relocations (offset, type, symbol), whatever their
-    order. Left out: section symbols, the file's symbol, the string tables' sizes, an empty
-    .note.GNU-stack and .comment (GNU's record of .ident), where the two differ by design.
+  - readelf -S -s -r: sections (type, size, entry size, flags, alignment) and relocations
+    (offset, type, symbol), whatever their order; symbols (value, size, type, binding,
+    visibility, section) in the order of the table, which in both is the order the text first
+    named them (the .L names GNU keeps apart: it enters those late). Left out: section symbols, the string tables' sizes, and .comment (GNU's record of
+    .ident), where the two differ by design.
   - test_as --dump: every section's bytes.
 
 Where an alignment stands between a jump and its target, the two assemblers may size the jump
@@ -29,7 +30,7 @@ The corpus:
         what both take is the corpus. What GNU as takes and SurfOS's as refuses is counted by
         the reason SurfOS's as gives, and the counts must be those kept in only-gnu.txt; a line
         that only SurfOS's as takes must be in only-surfos.txt. The account explains each.
-  syntax, sections, relax  written by hand, kept as they are.
+  syntax, sections, relax, assign   written by hand, kept as they are.
   crt0                     user/libsurf/crt0.S after cpp, as the build assembles it.
   GCC's output             gcc -m32 -S -O0 -march=i486 -fno-pie -fno-asynchronous-unwind-tables of
         every user/bin/*.c that compiles alone, made afresh here, and the same at -O2 with
@@ -57,7 +58,7 @@ sys.path.insert(0, HERE)
 import gen  # noqa: E402
 
 GENERATED = ["forms", "addr", "imm", "regs"]
-HAND = ["syntax", "sections", "relax"]
+HAND = ["syntax", "sections", "relax", "assign"]
 GCC_FLAGS = ["-m32", "-S", "-march=i486", "-fno-pie", "-fno-asynchronous-unwind-tables",
              "-ffreestanding", "-fno-builtin", "-nostdinc", "-fno-stack-protector", "-fcf-protection=none",
              "-Iuser/include", "-Iuser/bin", "-w"]
@@ -244,7 +245,7 @@ class Meaning:
             if m:
                 self.relocs.append((m.group(1), int(m.group(2), 16), m.group(3), m.group(4)))
                 continue
-            m = re.match(r"^symbol (\S+) (\S+) (\S+) (\S+) (\S+) ([0-9a-f]{8}) (\d+)$", line)
+            m = re.match(r"^symbol(?:-L| \d{4}) (\S+) (\S+) (\S+) (\S+) (\S+) ([0-9a-f]{8}) (\d+)$", line)
             if m:
                 self.symbols.append(m.groups())
         r = run(["objdump", "-d", "-w", "--no-show-raw-insn", obj])
@@ -356,12 +357,13 @@ def check_by_meaning(args):
 
 
 def readelf(obj):
-    """(sections, symbols, relocations) as sorted lists of tuples, by name rather than by number."""
+    """(sections, symbols, relocations) as lists of tuples, by name rather than by number; sections and
+    relocations sorted, symbols as the table has them."""
     r = run(["readelf", "-W", "-S", "-s", "-r", obj])
     if r.returncode != 0:
         return [("?", r.stderr.strip())], [], []
     names = {}
-    sections, symbols, relocs = [], [], []
+    sections, symbols, relocs, kept_late = [], [], [], []
     relsec = None
     for line in r.stdout.splitlines():
         m = re.match(r"^\s*\[\s*(\d+)\]\s+(\S*)\s+(\S+)\s+([0-9a-f]{8})\s+([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+"
@@ -370,8 +372,7 @@ def readelf(obj):
             num, name, kind, size, es, flags, align = (int(m.group(1)), m.group(2), m.group(3), m.group(6), m.group(7),
                                                        m.group(8), m.group(11))
             names[str(num)] = name
-            if kind in ("NULL", "SYMTAB", "STRTAB") or (name == ".note.GNU-stack" and int(size, 16) == 0) or \
-               name == ".comment":
+            if kind in ("NULL", "SYMTAB", "STRTAB") or name == ".comment":
                 continue
             if kind == "REL":
                 flags = ""                  # its size says how many relocations; they are compared one by one below
@@ -388,11 +389,15 @@ def readelf(obj):
             continue
         m = re.match(r"^\s*(\d+): ([0-9a-f]{8})\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*(.*)$", line)
         if m:
-            if m.group(4) in ("SECTION", "FILE") or m.group(1) == "0":
+            if m.group(4) == "SECTION" or m.group(1) == "0":
                 continue
             where = names.get(m.group(7), m.group(7))
-            symbols.append((m.group(8), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), where))
-    return sorted(sections), sorted(symbols), sorted(relocs)
+            row = (m.group(8), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), where)
+            if m.group(8).startswith(".L") and m.group(4) != "FILE":
+                kept_late.append(row)       # GNU enters the .L names it keeps when it writes the relocations
+            else:
+                symbols.append(row)         # in the table's order: the order the text first named them
+    return sorted(sections), symbols + sorted(kept_late), sorted(relocs)
 
 
 def first_difference(a, b):

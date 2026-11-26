@@ -28,8 +28,9 @@ own section, though a jump there is settled here. A symbol nothing defines is gl
 
 The object: the ELF header, each section's bytes, .symtab (locals first), .strtab, the SHT_REL
 sections, .shstrtab, the section headers. .text, .data and .bss are always there, the rest in
-the order the text named them, a section's relocations right after it. An empty .note.GNU-stack
-is left out. Every size is added up in 64 bits and checked before a byte is written.
+the order the text named them, a section's relocations right after it; .note.GNU-stack is a
+section like any other (GNU ld warns of an object without it). Every size is added up in 64
+bits and checked before a byte is written.
 */
 
 #include <string.h>
@@ -61,13 +62,17 @@ static void settle(struct as *a) {
             val += (as_uval)cur->e.val;
             cur = cur->e.add;
         }
+        if(cur->equ && cur->late) {                     /* a number once the layout stands, as cur is: value() */
+            s->late = 1;
+            s->e.add = cur;
+            s->e.sub = NULL;
+            s->e.val = (as_val)val;
+            continue;
+        }
         s->equ = 0;
         s->sec = SEC_ABS;
         s->value = 0;
-        if(cur->equ && cur->late)
-            as_err_at(a, s->file, s->line, "`%s' is set through `%s', a difference of labels: set it directly",
-                      name_of(s), name_of(cur));
-        else if(cur->equ)
+        if(cur->equ)
             as_err_at(a, s->file, s->line, "`%s' is set to itself, or through more than %d names", name_of(s),
                       AS_DEPTH_MAX);
         else if(cur->sec == SEC_UNDEF || cur->sec == SEC_COMMON)
@@ -78,7 +83,6 @@ static void settle(struct as *a) {
             s->off = cur->off;
             s->nins = cur->nins;
             s->value = (as_val)((as_uval)cur->value + val);
-            if(s->sec >= 0) a->sec[s->sec]->nsyms++;
             if(s->type == STT_NOTYPE) s->type = cur->type;      /* what it names is still a function, an object */
             if(!s->has_size && cur->has_size) {
                 s->has_size = 1;
@@ -104,6 +108,35 @@ static int constant(const struct as_expr *e, as_val *v) {
     return 0;
 }
 
+/* A name set to a difference of labels, or to another such name and a number: its number, now that addresses
+   stand. What it is made of may be such names too, set anywhere in the text; depth bounds the chain. */
+static void value(struct as *a, struct as_sym *s, int depth) {
+    as_val v = 0;
+
+    if(!s->late) return;
+    if(s->busy || depth > AS_DEPTH_MAX)
+        as_err_at(a, s->file, s->line, "`%s' is set to itself, or through more than %d names", name_of(s), AS_DEPTH_MAX);
+    else {
+        s->busy = 1;
+        if(s->e.add) value(a, s->e.add, depth + 1);
+        if(s->e.sub) value(a, s->e.sub, depth + 1);
+        s->busy = 0;
+        if(!s->late) return;                            /* it is part of a circle, which was said and made 0 */
+        if(constant(&s->e, &v)) {
+            if(s->e.add && s->e.sub && s->e.add->sec >= 0 && s->e.sub->sec >= 0)
+                as_err_at(a, s->file, s->line, "`%s' is set to a difference of labels that are not in one section",
+                          name_of(s));
+            else
+                as_err_at(a, s->file, s->line, "`%s' is set to what is neither a number nor a place: a difference "
+                          "needs two labels of one section", name_of(s));
+            v = 0;
+        }
+    }
+    s->late = s->equ = 0;
+    s->sec = SEC_ABS;
+    s->value = v;
+}
+
 /* --- the layout --------------------------------------------------------------------------- */
 
 static int jump_local(const struct as_ins *ins, int si) {
@@ -113,12 +146,11 @@ static int jump_local(const struct as_ins *ins, int si) {
 }
 
 /* grow[] from the sizes as they stand; an alignment takes what its address asks for. pads[i]: the padding among
-   insertions 0..i-1. 1: the section is too large. */
-static int sums(struct as_sec *s, unsigned long *pads) {
+   insertions 0..i-1. 0, or when the section is too large the insertion that made it so, counted from 1. */
+static long sums(struct as_sec *s, unsigned long *pads) {
     unsigned long g = 0, p = 0, addr, pad;
     struct as_ins *ins;
-    int over = 0;
-    long i;
+    long over = 0, i;
 
     for(i = 0; i < s->nins; i++) {
         ins = &s->ins[i];
@@ -131,12 +163,14 @@ static int sums(struct as_sec *s, unsigned long *pads) {
             ins->size = pad;
             p += pad;
         }
-        if(ins->size > AS_SEC_MAX - g) { over = 1; g = AS_SEC_MAX; }
+        if(ins->size > AS_SEC_MAX - g || s->len > AS_SEC_MAX - g - ins->size) {
+            if(!over) over = i + 1;
+            g = AS_SEC_MAX - s->len;
+        }
         else g += ins->size;
     }
     s->grow[s->nins] = g;
     pads[s->nins] = p;
-    if(s->len > AS_SEC_MAX - g) over = 1;
     return over;
 }
 
@@ -147,8 +181,8 @@ static void layout(struct as *a, int si) {
     unsigned long *pads;
     unsigned long work = 0;
     as_val d, slack;
-    long i, held;
-    int pass = 0, grew, over, careful = 1;
+    long i, held, over;
+    int pass = 0, grew, careful = 1;
 
     s->grow = as_alloc(a, (size_t)(s->nins + 1) * sizeof(*s->grow));
     if(!s->grow) return;
@@ -164,8 +198,8 @@ static void layout(struct as *a, int si) {
             if(!jump_local(ins, si) || pass >= AS_PASSES_MAX) ins->lng = 1;
             else {
                 t = ins->to.add;
-                d = (as_val)(t->off + s->grow[t->nins]) + t->value + ins->to.val
-                    - (as_val)(ins->at + s->grow[i] + 2);
+                d = (as_val)((as_uval)t->off + s->grow[t->nins] + (as_uval)t->value + (as_uval)ins->to.val
+                             - ins->at - s->grow[i] - 2);   /* unsigned: the text's numbers may wrap, never trap */
                 if(d >= -128 && d <= 127) continue;
                 /* the padding between the two: all that the way may still lose */
                 slack = t->nins > i ? (as_val)(pads[t->nins] - pads[i + 1]) : (as_val)(pads[i] - pads[t->nins]);
@@ -189,8 +223,9 @@ static void layout(struct as *a, int si) {
         if(!careful) pass++;
     }
     tc_free(pads);
-    if(over) {
-        as_err_at(a, 0, 0, "section `%s' would pass %lu MB", s->name, (AS_SEC_MAX >> 20) + 1);
+    if(over) {                                          /* at the alignment or the jump that took it over */
+        as_err_at(a, s->ins[over - 1].file, s->ins[over - 1].line, "section `%s' would pass %lu MB", s->name,
+                  (AS_SEC_MAX >> 20) + 1);
         return;
     }
     s->total = s->len + s->grow[s->nins];
@@ -202,7 +237,7 @@ static void layout(struct as *a, int si) {
    gets what the linker adds the symbol's value to; back is taken off it (a PC-relative field counts from the end
    of its instruction). */
 static void reloc(struct as *a, struct as_sec *s, unsigned long P, int type, struct as_sym *sym, as_val addend,
-                  int back, unsigned char *field) {
+                  int back, unsigned char *field, int file, int line) {
     struct as_rel *r = as_grow(a, s->rel, &s->crel, s->nrel + 1, sizeof(*s->rel));
     struct as_sec *t;
     as_uval v = (as_uval)addend;
@@ -217,6 +252,9 @@ static void reloc(struct as *a, struct as_sec *s, unsigned long P, int type, str
     if(sym && sym->sec >= 0 && !is_global(sym)) {
         t = a->sec[sym->sec];
         if((t->flags & SHF_MERGE) && addend != 0 && sym->name) {
+            if(sym->past)                               /* the name is another symbol by now; GNU as refuses it too */
+                as_err_at(a, file, line, "`%s' is set again further down: with an addend into a mergeable section "
+                          "the relocation would have to name it", sym->name);
             r->sym = sym;
             sym->keep = 1;
         }
@@ -287,11 +325,14 @@ static void fixup(struct as *a, int si, const struct as_fix *f, unsigned long P)
         return;
     }
     if(f->size != 4) {
-        if(pcrel) as_err_at(a, f->file, f->line, "this jump has only a short form: its label must be in this section");
+        if(f->pcrel) as_err_at(a, f->file, f->line, "this jump has only a short form: its label must be in this section");
+        else if(pcrel)
+            as_err_at(a, f->file, f->line, "the distance to `%s', which is not in this section, takes 4 bytes, and "
+                      "this field has %d", name_of(e.add), f->size);
         else as_err_at(a, f->file, f->line, "an address takes 4 bytes, and this field has %d", f->size);
         return;
     }
-    reloc(a, s, P, pcrel ? R_386_PC32 : R_386_32, e.add, e.val, pcrel ? end : 0, field);
+    reloc(a, s, P, pcrel ? R_386_PC32 : R_386_32, e.add, e.val, pcrel ? end : 0, field, f->file, f->line);
 }
 
 /* A jump's displacement, once the layout stands. at: the jump's address. */
@@ -311,7 +352,7 @@ static void jump(struct as *a, int si, struct as_ins *ins, unsigned long at) {
         ins->disp = (unsigned long)(((as_uval)e.val + e.add->addr - P - 4) & 0xfffffffful);
         return;
     }
-    reloc(a, s, P, R_386_PC32, e.add, e.val, 4, b);
+    reloc(a, s, P, R_386_PC32, e.add, e.val, 4, b, ins->file, ins->line);
     ins->disp = tc_get32(b);
     ins->rel = 1;
 }
@@ -339,7 +380,7 @@ static void resolve(struct as *a, int si) {
 /* --- the symbol table --------------------------------------------------------------------- */
 
 static int in_table(const struct as_sym *s) {
-    if(!s->name) return 0;
+    if(!s->name || s->past) return 0;
     if(is_global(s) || s->sec == SEC_COMMON) return 1;
     if(s->sec == SEC_UNDEF) return s->used;
     return !s->temp || s->keep;
@@ -393,25 +434,30 @@ static void one_symbol(struct as *a, struct as_sym *s) {
     put_sym(a, put_name(&a->strtab, s->name), value, size, (bind << 4) | s->type, s->vis, shndx);
 }
 
-/* Numbers for the symbols, locals first, and the table itself. The first global's number comes back. */
+/* Numbers for the symbols, and the table itself: the first .file's symbol, the sections' symbols, the local
+   symbols and then the others, each kind in the order the text first named them, a later .file's symbol among
+   the locals where it stood. That is GNU as's order, but that GNU's section symbols stand among its locals. The
+   first global's number comes back. */
 static long symbols(struct as *a) {
-    struct as_sym *s;
+    struct as_sym *s, *file = NULL;
     long n = 1, i, first;
     int pass, k;
 
-    if(a->name) n++;
+    for(i = 0; i < a->nsym && !file; i++)
+        if(a->sym[i]->isfile) file = a->sym[i];
+    if(file) file->index = n++;
     for(k = 0; k < a->nsec; k++)
         if(a->sec[k]->need_sym) a->sec[k]->symidx = n++;
     for(pass = 0; pass < 2; pass++)
         for(i = 0; i < a->nsym; i++) {
             s = a->sym[i];
-            if(in_table(s) && is_local(s) == !pass) s->index = n++;
+            if(s != file && in_table(s) && is_local(s) == !pass) s->index = n++;
         }
-    if(n > AS_SYMS_MAX) { as_err_at(a, 0, 0, "more than %ld symbols", AS_SYMS_MAX); return 0; }
+    if(n > AS_SYMS_MAX) { as_err(a, "more than %ld symbols", AS_SYMS_MAX); return 0; }     /* at the text's end */
 
     tc_buf_putc(&a->strtab, 0);
     put_sym(a, 0, 0, 0, 0, 0, 0);
-    if(a->name) put_sym(a, put_name(&a->strtab, a->name), 0, 0, (STB_LOCAL << 4) | STT_FILE, 0, SHN_ABS);
+    if(file) one_symbol(a, file);
     for(k = 0; k < a->nsec; k++)
         if(a->sec[k]->need_sym) put_sym(a, 0, 0, 0, (STB_LOCAL << 4) | STT_SECTION, 0, (unsigned)a->sec[k]->shndx);
     first = (long)(a->symtab.len / 16);
@@ -419,7 +465,7 @@ static long symbols(struct as *a) {
         if(pass) first = (long)(a->symtab.len / 16);
         for(i = 0; i < a->nsym; i++) {
             s = a->sym[i];
-            if(in_table(s) && is_local(s) == !pass) one_symbol(a, s);
+            if(s != file && in_table(s) && is_local(s) == !pass) one_symbol(a, s);
         }
     }
     return first;
@@ -527,10 +573,6 @@ static void pad_to(struct tc_buf *out, size_t base, as_uval off) {
     if(base + (size_t)off > out->len) tc_buf_zero(out, base + (size_t)off - out->len);
 }
 
-static int kept(const struct as_sec *s) {
-    return strcmp(s->name, ".note.GNU-stack") || s->total || s->nrel || s->nsyms || s->need_sym;
-}
-
 static void write_object(struct as *a, struct tc_buf *out, long first_global) {
     static const unsigned char ident[16] = { 0x7f, 'E', 'L', 'F', 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     size_t base = out->len;
@@ -582,7 +624,7 @@ static void write_object(struct as *a, struct tc_buf *out, long first_global) {
     shoff = off = up(off, 4);
     off += (as_uval)shnum * 40;
     if(off > TC_BUF_MAX - 1 || base > TC_BUF_MAX - (size_t)off) {
-        as_err_at(a, 0, 0, "the object would pass %lu MB", (unsigned long)(TC_BUF_MAX >> 20));
+        as_err(a, "the object would pass %lu MB", (unsigned long)(TC_BUF_MAX >> 20));     /* at the text's end */
         return;
     }
 
@@ -646,7 +688,6 @@ void as_finish(struct as *a, struct tc_buf *out) {
     struct as_sym *s;
     char num[24];
     long i, first;
-    as_val v;
     int errors = a->d->errors, k, n;
 
     for(k = 0; k < a->nnum; k++)
@@ -671,23 +712,12 @@ void as_finish(struct as *a, struct tc_buf *out) {
             s->addr = (unsigned long)(((as_uval)s->off + a->sec[s->sec]->grow[s->nins] + (as_uval)s->value) &
                                       0xfffffffful);
     }
-    for(i = 0; i < a->nsym && !a->stop; i++) {          /* a name set to a difference of labels is a number now */
-        s = a->sym[i];
-        if(!s->late) continue;
-        if(constant(&s->e, &v)) {
-            as_err_at(a, s->file, s->line, "`%s' is set to a difference of labels that are not in one section", s->name);
-            v = 0;
-        }
-        s->late = s->equ = 0;
-        s->sec = SEC_ABS;
-        s->value = v;
-    }
+    for(i = 0; i < a->nsym && !a->stop; i++) value(a, a->sym[i], 0);   /* a difference of labels is a number now */
     for(k = 0; k < a->nsec && !a->stop; k++) resolve(a, k);
     if(a->stop || a->d->errors != errors) return;
 
     n = 1;
     for(k = 0; k < a->nsec; k++) {
-        if(!kept(a->sec[k])) continue;
         a->sec[k]->shndx = n++;
         if(a->sec[k]->nrel) a->sec[k]->relshndx = n++;
     }

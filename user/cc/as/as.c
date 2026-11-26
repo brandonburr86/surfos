@@ -249,6 +249,7 @@ static int read_stmt(struct as *a) {
                 tc_buf_putc(&a->stmt, *p ? *p : ' ');
                 p++;
             }
+            if(p < end && *p == '\'') tc_buf_putc(&a->stmt, *p++);      /* 'c': the closing quote opens nothing */
             continue;
         }
         if(!c) { nul = 1; c = ' '; }
@@ -339,9 +340,8 @@ static void as_free(struct as *a) {
     tc_free(a->num);
     for(i = 0; i < a->nfiles; i++) tc_free(a->files[i]);
     tc_free(a->files);
-    tc_free(a->hsym.slot);
-    tc_free(a->hsec.slot);
-    tc_free(a->hop.slot);
+    tc_free(a->isym.node);
+    tc_free(a->isec.node);
     tc_buf_free(&a->stmt);
     tc_buf_free(&a->str);
     tc_buf_free(&a->symtab);
@@ -349,25 +349,22 @@ static void as_free(struct as *a) {
     tc_buf_free(&a->shstr);
 }
 
-/* The files' first name, the three sections every object has, and where each instruction's rows start. */
+/* The files' first name and the three sections every object has. */
 static void as_start(struct as *a, const struct as_opts *o) {
-    long cap = 0, i;
+    long cap = 0;
 
     a->files = as_grow(a, NULL, &cap, 1, sizeof(*a->files));
     if(!a->files) return;
     a->cfiles = (int)cap;
     a->files[0] = NULL;
     a->nfiles = 1;
-    if(o && o->name && o->name[0]) {
+    if(o && o->name && o->name[0]) {                    /* for messages only: the object does not hold it */
         a->files[0] = tc_strdup(o->name);
         if(!a->files[0]) { as_nomem(a); return; }
-        a->name = a->files[0];
     }
     if(as_sec_get(a, ".text", 5, 0, 0, 0, 0) != 0 || as_sec_get(a, ".data", 5, 0, 0, 0, 0) != 1 ||
        as_sec_get(a, ".bss", 4, 0, 0, 0, 0) != 2) return;
     a->cur = a->prev = 0;
-    for(i = 0; i < as_noptab && !a->stop; i++)
-        if(i == 0 || strcmp(as_optab[i].name, as_optab[i - 1].name)) as_hash_add(a, &a->hop, H_OP, i);
 }
 
 int as_run(const struct as_opts *o, const char *text, size_t len, struct tc_buf *out, struct tc_diag *d) {

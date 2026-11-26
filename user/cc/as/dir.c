@@ -5,8 +5,10 @@ File: dir.c     Date: 11/22/26
 ----------------------
 The directives: sections, symbols' attributes, data, space, alignment, and name = expression.
 What GNU as has and this does not is an error with its name, never a line silently passed over,
-with the exceptions the brief lists: .file, .ident, .note and every .cfi_ directive say nothing
-that an object without debug information holds, and are dropped.
+with the exceptions the brief lists: .ident, .note and every .cfi_ directive say nothing that an
+object without debug information holds, and are dropped. .file "name" names the object's
+STT_FILE symbol, as in GNU as; the caller's name for the text is for messages only, so that the
+same text gives the same object wherever it came from.
 
 .align and .balign count bytes, .p2align a power of two, as GNU's do for ELF on the i386. A
 common symbol's default alignment follows GNU's as well, measured through its objects: .comm
@@ -25,7 +27,7 @@ enum {
     D_BYTE, D_SHORT, D_LONG, D_QUAD,
     D_ZERO, D_SKIP, D_FILL,
     D_ASCII, D_ASCIZ,
-    D_DROP, D_SYNTAX
+    D_FILE, D_DROP, D_SYNTAX
 };
 
 static const struct {
@@ -44,7 +46,7 @@ static const struct {
     { ".8byte", D_QUAD },
     { ".zero", D_ZERO }, { ".skip", D_SKIP }, { ".space", D_SKIP }, { ".fill", D_FILL },
     { ".ascii", D_ASCII }, { ".asciz", D_ASCIZ }, { ".string", D_ASCIZ },
-    { ".file", D_DROP }, { ".ident", D_DROP }, { ".note", D_DROP },
+    { ".file", D_FILE }, { ".ident", D_DROP }, { ".note", D_DROP },
     { ".code32", D_DROP }, { ".att_syntax", D_SYNTAX }
 };
 
@@ -95,8 +97,9 @@ static int hex_of(int c) {
     return -1;
 }
 
-/* A string in quotes at *pp, with C's escapes, into a->str (appended): 0, or -1 said. */
-static int string(struct as *a, const char **pp) {
+/* A string in quotes at *pp, with C's escapes, into a->str (appended): 0, or -1 said. An escape that is none is
+   an error in data; in a name (lenient) it is the character itself, as in GNU as, and said. */
+static int string(struct as *a, const char **pp, int lenient) {
     const char *p = as_skip(*pp);
     int c, n;
 
@@ -128,8 +131,13 @@ static int string(struct as *a, const char **pp) {
             case 'a': c = 7; break;
             case '\\': case '"': case '\'': break;
             default:
-                as_err(a, "`\\%c' is not an escape this assembler knows", c);
-                return -1;
+                if(!lenient) {
+                    as_err(a, "`\\%c' is not an escape this assembler knows", c);
+                    return -1;
+                }
+                if(c > ' ' && c < 127) as_warn(a, "`\\%c' is not an escape: taken as `%c'", c, c);
+                else as_warn(a, "a backslash before the byte 0x%02x is dropped", c);
+                break;
             }
         }
         if(tc_buf_putc(&a->str, c)) { as_nomem(a); return -1; }
@@ -186,7 +194,7 @@ static void section(struct as *a, const char *p, int push) {
     a->str.len = 0;
     quoted = *p == '"';
     if(quoted) {
-        if(string(a, &p)) return;
+        if(string(a, &p, 0)) return;
         name = a->str.p;
         len = a->str.len;
     }
@@ -200,7 +208,7 @@ static void section(struct as *a, const char *p, int push) {
         size_t at = a->str.len;
         int isbss = len >= 4 && !memcmp(name, ".bss", 4) && (len == 4 || name[4] == '.');
 
-        if(string(a, &p)) return;
+        if(string(a, &p, 0)) return;
         if(quoted) name = a->str.p;                     /* the buffer may have moved */
         have = 1;
         for(; at < a->str.len; at++) {
@@ -280,7 +288,6 @@ static void local_common(struct as *a, struct as_sym *s, unsigned long size, uns
     s->value = 0;
     s->file = a->file;
     s->line = a->line;
-    bss->nsyms++;
     bss->len += size;
     if(s->type == STT_NOTYPE) s->type = STT_OBJECT;
     s->has_size = 1;
@@ -358,8 +365,10 @@ static void size(struct as *a, const char *p) {
     s->used = 1;
 }
 
-/* name = expr and .set name, expr. A number is the symbol's value from here on, and may be set again; anything
-   else is settled when the whole text is read (out.c). */
+/* name = expr and .set name, expr. A number is the symbol's value from here on; anything else is settled when the
+   whole text is read (out.c). A name may be set again: what used it before keeps the value it had (the text
+   before the first setting uses that first one), and the object's table has the last, where the name first stood.
+   Only a value that some expression holds costs a symbol of its own: a counter set a million times is one. */
 void as_assign(struct as *a, const char *name, size_t len, const char *rest) {
     struct as_sym *s;
     struct as_expr e;
@@ -374,12 +383,18 @@ void as_assign(struct as *a, const char *name, size_t len, const char *rest) {
         as_err(a, "`%s' is already defined (line %d)", s->name, s->line);
         return;
     }
-    if(e.add == s || e.sub == s) { as_err(a, "`%s' cannot be set to itself", s->name); return; }
+    if(!s->redef) {
+        if(e.add == s || e.sub == s) { as_err(a, "`%s' cannot be set to itself", s->name); return; }
+    }
+    else if(s->held) {                                  /* x = x + 1 is the old x and one more */
+        s = as_sym_again(a, s);
+        if(!s) return;
+    }                                                   /* else nothing holds the old value: it is set in place */
     s->redef = 1;
     s->file = a->file;
     s->line = a->line;
     if(!e.add && !e.sub) {
-        s->equ = 0;
+        s->equ = s->late = 0;
         s->sec = SEC_ABS;
         s->value = e.val;
     }
@@ -389,6 +404,18 @@ void as_assign(struct as *a, const char *name, size_t len, const char *rest) {
         s->sec = SEC_UNDEF;
         s->e = e;
     }
+}
+
+/* .file "name": an STT_FILE symbol, one for each, where the text has it among the symbols (the first goes to
+   the table's front: out.c). GCC's other form, .file 1 "name", belongs to the debug information this assembler
+   does not write, and is dropped. */
+static void file(struct as *a, const char *p) {
+    p = as_skip(p);
+    if(*p != '"') return;
+    a->str.len = 0;
+    if(string(a, &p, 1) || line_ends(a, p)) return;
+    if(memchr(a->str.p ? a->str.p : "", 0, a->str.len)) { as_err(a, "a NUL in a file's name"); return; }
+    as_sym_file(a, a->str.p ? a->str.p : "", a->str.len);
 }
 
 /* --- data and space ----------------------------------------------------------------------- */
@@ -407,7 +434,7 @@ static void strings(struct as *a, const char *p, int zero) {
     if(as_at_end(p)) return;
     do {
         a->str.len = 0;
-        if(string(a, &p)) return;
+        if(string(a, &p, 0)) return;
         if(zero && tc_buf_putc(&a->str, 0)) { as_nomem(a); return; }
         if(as_put(a, a->str.p, (unsigned long)a->str.len)) return;
     } while(comma(&p));
@@ -521,6 +548,7 @@ void as_directive(struct as *a, const char *name, size_t len, const char *rest) 
     case D_FILL: fill(a, rest); break;
     case D_ASCII: strings(a, rest, 0); break;
     case D_ASCIZ: strings(a, rest, 1); break;
+    case D_FILE: file(a, rest); break;
     case D_DROP: break;
     case D_SYNTAX: {
         const char *p = as_skip(rest);

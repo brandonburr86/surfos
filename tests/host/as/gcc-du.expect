@@ -1,5 +1,6 @@
 section .bss type=8 flags=AW align=4 entsize=0 size=16
 section .data type=1 flags=AW align=1 entsize=0 size=0
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
 section .rodata type=1 flags=A align=4 entsize=0 size=121
 section .rodata+00000000 256c7500256c752e256c75256300256c7525630025730925730a0064753a2025
 section .rodata+00000020 733a2025730a0064753a2025733a206f7574206f66206d656d6f72790a002573
@@ -129,34 +130,35 @@ reloc .text 0000074e R_386_32 section .rodata
 reloc .text 00000784 R_386_32 stdout
 reloc .text 0000078d R_386_PC32 fflush
 reloc .text 00000795 R_386_32 section .bss
-symbol all LOCAL OBJECT vis=0 .bss 00000004 4
-symbol closedir GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol du LOCAL FUNC vis=0 .text 00000581 183
-symbol errno GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fflush GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol free GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol human LOCAL OBJECT vis=0 .bss 00000008 4
-symbol main GLOBAL FUNC vis=0 .text 00000638 363
-symbol malloc GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol on_disk LOCAL FUNC vis=0 .text 000001c8 81
-symbol opendir GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol printf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol readdir GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol realloc GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol show LOCAL FUNC vis=0 .text 00000000 456
-symbol snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol sprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stat GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol statfs GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol status LOCAL OBJECT vis=0 .bss 0000000c 4
-symbol stderr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stdout GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strdup GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strerror GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strlen GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol summary LOCAL OBJECT vis=0 .bss 00000000 4
-symbol units.0 LOCAL OBJECT vis=0 .rodata 00000074 5
-symbol walk LOCAL FUNC vis=0 .text 00000219 872
+symbol 0001 du.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 summary LOCAL OBJECT vis=0 .bss 00000000 4
+symbol 0003 all LOCAL OBJECT vis=0 .bss 00000004 4
+symbol 0004 human LOCAL OBJECT vis=0 .bss 00000008 4
+symbol 0005 status LOCAL OBJECT vis=0 .bss 0000000c 4
+symbol 0006 show LOCAL FUNC vis=0 .text 00000000 456
+symbol 0007 units.0 LOCAL OBJECT vis=0 .rodata 00000074 5
+symbol 0008 on_disk LOCAL FUNC vis=0 .text 000001c8 81
+symbol 0009 walk LOCAL FUNC vis=0 .text 00000219 872
+symbol 0010 du LOCAL FUNC vis=0 .text 00000581 183
+symbol 0011 snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0012 printf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0013 strlen GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0014 statfs GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0015 opendir GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0016 errno GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0017 strerror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0018 stderr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0019 fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0020 realloc GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0021 strdup GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0022 readdir GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0023 closedir GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0024 malloc GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0025 sprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0026 free GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0027 stat GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0028 main GLOBAL FUNC vis=0 .text 00000638 363
+symbol 0029 strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0030 stdout GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0031 fflush GLOBAL NOTYPE vis=0 UND 00000000 0
 symtab locals-first=yes

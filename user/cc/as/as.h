@@ -11,7 +11,7 @@ a statement at a time:
     dir.c       directives
     insn.c      operands; an instruction against the table; its bytes
     optab.c     the table: each form of each instruction, once
-    sym.c       symbols, sections, the names' hash tables
+    sym.c       symbols, sections, the names' indexes
     out.c       the layout (which jumps are short), the fields that waited for it, the object
 
 A section is its fixed bytes, in the order they were written, and a list of insertions between
@@ -119,9 +119,13 @@ struct as_sym {
     unsigned char temp;                 /* a .L name: not in the object's symbol table... */
     unsigned char keep;                 /* ...unless a relocation names it */
     unsigned char used;                 /* an expression names it, or .type, .size or a visibility does */
+    unsigned char held;                 /* an expression holds this very symbol, not only its number */
     unsigned char equ;                  /* .set to what is no number yet: e, settled when all is read */
     unsigned char late;                 /* equ: a difference of labels, a number once the layout stands */
-    unsigned char redef;                /* made by .set: another .set may change it */
+    unsigned char redef;                /* made by .set: another .set may give the name a new value */
+    unsigned char past;                 /* a value the name had before it was set again: not in the table */
+    unsigned char busy;                 /* its value is being worked out (out.c) */
+    unsigned char isfile;               /* .file "name": an STT_FILE symbol, which no expression can name */
     unsigned char has_size;
     struct as_expr e;                   /* equ */
     struct as_expr size;                /* .size's expression; a common's size in val */
@@ -173,13 +177,13 @@ struct as_sec {
     unsigned long len;                  /* ...only their count */
     struct as_ins *ins;
     long nins, cins;
+    unsigned long fills;                /* what its INS_FILL insertions take */
     struct as_fix *fix;
     long nfix, cfix;
     struct as_rel *rel;
     long nrel, crel;
     unsigned long *grow;                /* grow[i]: what insertions 0..i-1 take; nins + 1 of them */
     unsigned long total;                /* len + grow[nins] */
-    long nsyms;                         /* symbols defined in it */
     int need_sym;                       /* a relocation names the section itself */
     long symidx;                        /* its STT_SECTION symbol */
     int shndx, relshndx;                /* in the object: itself, its SHT_REL; 0: not there */
@@ -255,15 +259,24 @@ struct as_op {
 
 extern const struct as_op as_optab[];
 extern const long as_noptab;
+long as_op_find(const char *name, size_t len);           /* a mnemonic's first row, or -1 (optab.c) */
 
 /* --- one run ------------------------------------------------------------------------------ */
 
-struct as_hash {                /* names to numbers; a slot holds number + 1 */
-    long *slot;
-    long cap, n;
+struct as_node {                /* a name in an index (sym.c) */
+    long idx;                   /* the number it stands for */
+    long left, right;           /* nodes, counted from 1; 0: none */
+    int height;
 };
 
-enum { H_SYM, H_SEC, H_OP };
+struct as_index {               /* names to numbers, in at most 1.45 log2(n) comparisons a lookup */
+    struct as_node *node;
+    long n, cap;
+    long root;
+    unsigned long steps;        /* comparisons made, for a test to bound */
+};
+
+enum { H_SYM, H_SEC };
 
 struct as_num {                 /* a numeric label's number: 1: and 1b, 1f */
     as_val n;
@@ -297,10 +310,11 @@ struct as {
     struct as_num *num;
     int nnum, cnum;
 
-    struct as_hash hsym, hsec, hop;
+    struct as_index isym, isec;
+
+    as_uval bytes;              /* what the sections with contents hold so far, all together */
 
     struct tc_buf symtab, strtab, shstr;
-    const char *name;           /* the object's STT_FILE symbol, or NULL */
 };
 
 /* as.c */
@@ -320,11 +334,12 @@ int as_isname(int c);                   /* may be in a symbol's name */
 int as_isname0(int c);                  /* may start one */
 
 /* sym.c */
-unsigned long as_hash_of(const char *s, size_t n);
-long as_hash_find(struct as *a, struct as_hash *h, int which, const char *name, size_t len);
-int as_hash_add(struct as *a, struct as_hash *h, int which, long idx);
+long as_index_find(struct as *a, struct as_index *x, int which, const char *name, size_t len);
+int as_index_add(struct as *a, struct as_index *x, int which, long idx);
+struct as_sym *as_sym_again(struct as *a, struct as_sym *old);         /* the name's next value; NULL: no memory */
 struct as_sym *as_sym_get(struct as *a, const char *name, size_t len);  /* found or made; NULL: no memory */
 struct as_sym *as_sym_anon(struct as *a);
+struct as_sym *as_sym_file(struct as *a, const char *name, size_t len); /* .file's symbol; NULL: no memory */
 struct as_sym *as_sym_here(struct as *a);                               /* an unnamed one at this place */
 int as_sym_define(struct as *a, struct as_sym *s);                      /* a label here: 0, or -1 said */
 int as_sec_get(struct as *a, const char *name, size_t len, int have, unsigned long flags, unsigned long type,

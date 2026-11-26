@@ -55,6 +55,11 @@ DIRECTIVES
     .size name, expr
     .comm name, size[, align]       .lcomm name, size
     .set name, expr     name = expr
+                A name may be set again. What used it before keeps
+                the value it had there; text before its first setting
+                uses that first one. The object has the last. A name
+                that is a label cannot be set, nor a set name be a
+                label: that is an error.
     .byte .short .word .long .quad expr[, expr...]
     .ascii .asciz .string "text"[, ...]
                 With C's escapes: \n \t \\ \" \123 \x41.
@@ -63,7 +68,12 @@ DIRECTIVES
     .align n[, byte[, max]]         .balign likewise, in bytes
     .p2align n[, byte[, max]]       to 2 to the power n
                 Code is padded with instructions that do nothing.
-    .file .ident and every .cfi_ directive are read and dropped.
+    .file "name"
+                The object's file symbol. Without it there is none:
+                the object does not depend on what the text's file
+                is called. .file N "name", which GCC writes for a
+                debugger, is read and dropped.
+    .ident and every .cfi_ directive are read and dropped.
 
 OPTIONS
     -o out.o    The object's name; a.out without it.

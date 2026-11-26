@@ -1,44 +1,45 @@
 section .bss type=8 flags=AW align=1 entsize=0 size=0
 section .data type=1 flags=AW align=1 entsize=0 size=0
-section .text type=1 flags=AX align=1 entsize=0 size=520
+section .text type=1 flags=AX align=1 entsize=0 size=539
 section .text+00000000 90909089c3c340ebfeeb00ebfeeb02ebfaebfeeb00b861000000b861000000b8
-section .text+00000020 0a000000b823000000b83b00000090b85c00000073656d693b20686173682320
-section .text+00000040 71756f74652220736c6173682f2a206e6f74206120636f6d6d656e74202a2f41
-section .text+00000060 410a090d080c005c070f7f7a0079000061006200110000001800000003000000
-section .text+00000080 fdffffff01000000ffffffff0300000005000000ffffffff0300000005000000
-section .text+000000a0 100000001f00000008000000050000000300000000000000000000800a000000
-section .text+000000c0 f6ffffff0700000020000000ffffffffffffffff00000080ffffffff00000000
-section .text+000000e0 fa00000002000000fcffffff000000080400000001000000f0debc9a78563412
-section .text+00000100 fffffffffffffffffeffffffffffffff0000000000000080ffffffffffffffff
-section .text+00000120 fffffffffffffffffcffffffffffff7f0f00000000000000aaaaaaaaaaaaaa2a
-section .text+00000140 d9fcffffffffffff00000000000000100100ffffffff41000200030004000500
-section .text+00000160 0500000006000000070000000000000001020304740100007401000074010000
-section .text+00000180 74010000740100000400000004000000fcffffff020000000000000004000000
-section .text+000001a0 fcffffff0000000064000000ac01000050feffff75010000050000000b000000
-section .text+000001c0 0a00000006000000b80600000083c006a10600000083c30b4d000000054d0000
-section .text+000001e0 00b801000000b8010000008b038b444b048b040b894304ffe0ff20d8c1d9c2f3
-section .text+00000200 a4f3abf3a5f0ff00
-reloc .text 00000174 R_386_32 section .text
-reloc .text 00000178 R_386_32 section .text
-reloc .text 0000017c R_386_32 section .text
-reloc .text 00000180 R_386_32 section .text
-reloc .text 00000184 R_386_32 section .text
-reloc .text 00000188 R_386_32 section .text
-reloc .text 0000018c R_386_32 section .text
-reloc .text 00000190 R_386_32 section .text
-reloc .text 00000194 R_386_32 section .text
-reloc .text 00000198 R_386_32 section .text
-reloc .text 0000019c R_386_32 section .text
-reloc .text 000001a0 R_386_32 section .text
-symbol _under LOCAL NOTYPE vis=0 .text 00000174 0
-symbol a.b LOCAL NOTYPE vis=0 .text 00000174 0
-symbol c$d LOCAL NOTYPE vis=0 .text 00000174 0
-symbol e1 LOCAL NOTYPE vis=0 .text 00000174 0
-symbol k LOCAL NOTYPE vis=0 ABS 00000006 0
-symbol lab1 LOCAL NOTYPE vis=0 .text 00000006 0
-symbol lab2 LOCAL NOTYPE vis=0 .text 00000006 0
-symbol later LOCAL NOTYPE vis=0 ABS 0000004d 0
-symbol m LOCAL NOTYPE vis=0 ABS 0000000b 0
-symbol n LOCAL NOTYPE vis=0 ABS 0000000a 0
-symbol start LOCAL NOTYPE vis=0 .text 00000000 0
+section .text+00000020 0a000000b823000000b83b00000090b85c000000616102b06127012702270322
+section .text+00000040 0420053b06230773656d693b2068617368232071756f74652220736c6173682f
+section .text+00000060 2a206e6f74206120636f6d6d656e74202a2f41410a090d080c005c070f7f7a00
+section .text+00000080 79000061006200110000001800000003000000fdffffff01000000ffffffff03
+section .text+000000a0 00000005000000ffffffff0300000005000000100000001f0000000800000005
+section .text+000000c0 0000000300000000000000000000800a000000f6ffffff0700000020000000ff
+section .text+000000e0 ffffffffffffff00000080ffffffff00000000fa00000002000000fcffffff00
+section .text+00000100 0000080400000001000000f0debc9a78563412fffffffffffffffffeffffffff
+section .text+00000120 ffffff0000000000000080fffffffffffffffffffffffffffffffffcffffffff
+section .text+00000140 ffff7f0f00000000000000aaaaaaaaaaaaaa2ad9fcffffffffffff0000000000
+section .text+00000160 0000100100ffffffff4100020003000400050005000000060000000700000000
+section .text+00000180 0000000102030487010000870100008701000087010000870100000400000004
+section .text+000001a0 000000fcffffff020000000000000004000000fcffffff0000000064000000bf
+section .text+000001c0 0100003dfeffff88010000050000000b0000000a00000006000000b806000000
+section .text+000001e0 83c006a10600000083c30b4d000000054d000000b801000000b8010000008b03
+section .text+00000200 8b444b048b040b894304ffe0ff20d8c1d9c2f3a4f3abf3a5f0ff00
+reloc .text 00000187 R_386_32 section .text
+reloc .text 0000018b R_386_32 section .text
+reloc .text 0000018f R_386_32 section .text
+reloc .text 00000193 R_386_32 section .text
+reloc .text 00000197 R_386_32 section .text
+reloc .text 0000019b R_386_32 section .text
+reloc .text 0000019f R_386_32 section .text
+reloc .text 000001a3 R_386_32 section .text
+reloc .text 000001a7 R_386_32 section .text
+reloc .text 000001ab R_386_32 section .text
+reloc .text 000001af R_386_32 section .text
+reloc .text 000001b3 R_386_32 section .text
+symbol 0001 syntax.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 start LOCAL NOTYPE vis=0 .text 00000000 0
+symbol 0003 lab1 LOCAL NOTYPE vis=0 .text 00000006 0
+symbol 0004 lab2 LOCAL NOTYPE vis=0 .text 00000006 0
+symbol 0005 _under LOCAL NOTYPE vis=0 .text 00000187 0
+symbol 0006 a.b LOCAL NOTYPE vis=0 .text 00000187 0
+symbol 0007 c$d LOCAL NOTYPE vis=0 .text 00000187 0
+symbol 0008 e1 LOCAL NOTYPE vis=0 .text 00000187 0
+symbol 0009 k LOCAL NOTYPE vis=0 ABS 00000006 0
+symbol 0010 m LOCAL NOTYPE vis=0 ABS 0000000b 0
+symbol 0011 n LOCAL NOTYPE vis=0 ABS 0000000a 0
+symbol 0012 later LOCAL NOTYPE vis=0 ABS 0000004d 0
 symtab locals-first=yes

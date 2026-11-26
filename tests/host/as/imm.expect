@@ -360,6 +360,6 @@ reloc .text 00001d24 R_386_32 sym
 reloc .text 00001d29 R_386_32 sym
 reloc .text 00001d2f R_386_32 sym
 reloc .text 00001d36 R_386_32 sym
-symbol back LOCAL NOTYPE vis=0 .text 00000000 0
-symbol sym GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0001 back LOCAL NOTYPE vis=0 .text 00000000 0
+symbol 0002 sym GLOBAL NOTYPE vis=0 UND 00000000 0
 symtab locals-first=yes

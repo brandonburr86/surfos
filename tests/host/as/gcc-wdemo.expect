@@ -1,5 +1,6 @@
 section .bss type=8 flags=AW align=1 entsize=0 size=0
 section .data type=1 flags=AW align=1 entsize=0 size=0
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
 section .rodata type=1 flags=A align=32 entsize=0 size=306
 section .rodata+00000000 6d90ee0056b0d0008cd47e00837d1900cb9e6500a75f9b00e6f1f400493d1500
 section .rodata+00000020 6c6173743a206b6579202575000000006c6173743a20706f696e746572202564
@@ -97,21 +98,22 @@ reloc .text 00000391 R_386_PC32 gw_present_all
 reloc .text 000003ee R_386_PC32 gw_present_all
 reloc .text 00000402 R_386_PC32 gw_next
 reloc .text 00000417 R_386_PC32 gw_close
-symbol bars LOCAL OBJECT vis=0 .rodata 00000000 32
-symbol describe LOCAL FUNC vis=0 .text 00000000 267
-symbol draw LOCAL FUNC vis=0 .text 0000010b 287
-symbol errno GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol gw_close GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol gw_fill GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol gw_next GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol gw_open GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol gw_present_all GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol gw_rect GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol gw_text GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol main GLOBAL FUNC vis=0 .text 0000022a 517
-symbol snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stderr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strerror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0001 wdemo.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 bars LOCAL OBJECT vis=0 .rodata 00000000 32
+symbol 0003 describe LOCAL FUNC vis=0 .text 00000000 267
+symbol 0004 draw LOCAL FUNC vis=0 .text 0000010b 287
+symbol 0005 snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0006 gw_fill GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0007 gw_rect GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0008 gw_text GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0009 main GLOBAL FUNC vis=0 .text 0000022a 517
+symbol 0010 strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0011 stderr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0012 fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0013 gw_open GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0014 errno GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0015 strerror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0016 gw_present_all GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0017 gw_next GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0018 gw_close GLOBAL NOTYPE vis=0 UND 00000000 0
 symtab locals-first=yes

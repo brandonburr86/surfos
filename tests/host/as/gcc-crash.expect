@@ -1,5 +1,6 @@
 section .bss type=8 flags=AW align=1 entsize=0 size=0
 section .data type=1 flags=AW align=1 entsize=0 size=0
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
 section .rodata type=1 flags=A align=4 entsize=0 size=251
 section .rodata+00000000 777269746528312c2030783130303030302c20313629203d2025642028657272
 section .rodata+00000020 6e6f2025643a202573290a0025640a0068656c70006e756c6c006b65726e656c
@@ -68,19 +69,20 @@ reloc .text 00000291 R_386_32 section .rodata
 reloc .text 00000296 R_386_PC32 printf
 reloc .text 000002ab R_386_32 section .rodata
 reloc .text 000002b0 R_386_PC32 printf
-symbol bad_pointer LOCAL FUNC vis=0 .text 00000000 17
-symbol bad_syscall LOCAL FUNC vis=0 .text 00000040 75
-symbol cli LOCAL FUNC vis=0 .text 00000022 7
-symbol divide LOCAL FUNC vis=0 .text 000000c9 58
-symbol errno GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol hlt LOCAL FUNC vis=0 .text 00000029 7
-symbol io LOCAL FUNC vis=0 .text 00000030 8
-symbol kernel_write LOCAL FUNC vis=0 .text 00000011 17
-symbol main GLOBAL FUNC vis=0 .text 00000103 451
-symbol printf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol recurse LOCAL FUNC vis=0 .text 0000008b 62
-symbol strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strerror GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol write GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol yield_gate LOCAL FUNC vis=0 .text 00000038 8
+symbol 0001 crash.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 bad_pointer LOCAL FUNC vis=0 .text 00000000 17
+symbol 0003 kernel_write LOCAL FUNC vis=0 .text 00000011 17
+symbol 0004 cli LOCAL FUNC vis=0 .text 00000022 7
+symbol 0005 hlt LOCAL FUNC vis=0 .text 00000029 7
+symbol 0006 io LOCAL FUNC vis=0 .text 00000030 8
+symbol 0007 yield_gate LOCAL FUNC vis=0 .text 00000038 8
+symbol 0008 bad_syscall LOCAL FUNC vis=0 .text 00000040 75
+symbol 0009 recurse LOCAL FUNC vis=0 .text 0000008b 62
+symbol 0010 divide LOCAL FUNC vis=0 .text 000000c9 58
+symbol 0011 write GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0012 errno GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0013 strerror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0014 printf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0015 main GLOBAL FUNC vis=0 .text 00000103 451
+symbol 0016 strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
 symtab locals-first=yes

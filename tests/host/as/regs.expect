@@ -126,6 +126,6 @@ reloc .text 000007f7 R_386_32 sym
 reloc .text 000007fd R_386_32 sym
 reloc .text 00000815 R_386_32 sym
 reloc .text 0000081b R_386_32 sym
-symbol back LOCAL NOTYPE vis=0 .text 00000000 0
-symbol sym GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0001 back LOCAL NOTYPE vis=0 .text 00000000 0
+symbol 0002 sym GLOBAL NOTYPE vis=0 UND 00000000 0
 symtab locals-first=yes

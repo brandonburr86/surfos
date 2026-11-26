@@ -1,5 +1,6 @@
 section .bss type=8 flags=AW align=32 entsize=0 size=432
 section .data type=1 flags=AW align=1 entsize=0 size=0
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
 section .rodata type=1 flags=A align=32 entsize=0 size=1568
 section .rodata+00000000 2564000020202057524f4e4700000000667075746573743a2025733a20312e35
 section .rodata+00000020 202b20322e3235203d2025732c202a2034203d2025732c202f2038203d202573
@@ -282,27 +283,28 @@ reloc .text 00000acb R_386_PC32 strcmp
 reloc .text 00000ade R_386_32 stderr
 reloc .text 00000ae6 R_386_32 section .rodata
 reloc .text 00000aec R_386_PC32 fprintf
-symbol cases.0 LOCAL OBJECT vis=0 .rodata 00000480 352
-symbol check LOCAL FUNC vis=0 .text 00000225 346
-symbol cpu_features LOCAL FUNC vis=0 .text 00000035 90
-symbol dec LOCAL FUNC vis=0 .text 0000008f 294
-symbol formats LOCAL FUNC vis=0 .text 00000937 283
-symbol fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol getpid GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol has_cpuid LOCAL FUNC vis=0 .text 00000000 53
-symbol in.2 LOCAL OBJECT vis=0 .bss 00000000 208
-symbol in.3 LOCAL OBJECT vis=0 .rodata 00000340 40
-symbol main GLOBAL FUNC vis=0 .text 00000a52 176
-symbol memcmp GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol memset GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol out.1 LOCAL OBJECT vis=0 .bss 000000e0 208
-symbol printf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol race LOCAL FUNC vis=0 .text 000005bc 891
-symbol results LOCAL FUNC vis=0 .text 0000037f 573
-symbol snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol sprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol sse2_math LOCAL FUNC vis=0 .text 000001d6 79
-symbol stderr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol x87_sqrt LOCAL FUNC vis=0 .text 000001b5 33
+symbol 0001 fputest.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 has_cpuid LOCAL FUNC vis=0 .text 00000000 53
+symbol 0003 cpu_features LOCAL FUNC vis=0 .text 00000035 90
+symbol 0004 dec LOCAL FUNC vis=0 .text 0000008f 294
+symbol 0005 x87_sqrt LOCAL FUNC vis=0 .text 000001b5 33
+symbol 0006 sse2_math LOCAL FUNC vis=0 .text 000001d6 79
+symbol 0007 check LOCAL FUNC vis=0 .text 00000225 346
+symbol 0008 results LOCAL FUNC vis=0 .text 0000037f 573
+symbol 0009 in.3 LOCAL OBJECT vis=0 .rodata 00000340 40
+symbol 0010 race LOCAL FUNC vis=0 .text 000005bc 891
+symbol 0011 in.2 LOCAL OBJECT vis=0 .bss 00000000 208
+symbol 0012 out.1 LOCAL OBJECT vis=0 .bss 000000e0 208
+symbol 0013 formats LOCAL FUNC vis=0 .text 00000937 283
+symbol 0014 cases.0 LOCAL OBJECT vis=0 .rodata 00000480 352
+symbol 0015 sprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0016 printf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0017 memset GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0018 getpid GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0019 memcmp GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0020 snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0021 strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0022 main GLOBAL FUNC vis=0 .text 00000a52 176
+symbol 0023 stderr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0024 fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
 symtab locals-first=yes

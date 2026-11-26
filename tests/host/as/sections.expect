@@ -23,6 +23,7 @@ section .myro type=1 flags=A align=1 entsize=0 size=4
 section .myro+00000000 01000000
 section .nonalloc type=1 flags= align=1 entsize=0 size=4
 section .nonalloc+00000000 02000000
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
 section .note.test type=7 flags= align=1 entsize=0 size=4
 section .note.test+00000000 03000000
 section .rodata type=1 flags=A align=4 entsize=0 size=57
@@ -99,47 +100,48 @@ reloc .text 000000cf R_386_32 hundef
 reloc .text.startup 00000001 R_386_PC32 main
 reloc .text.startup 00000006 R_386_PC32 main
 reloc .text.startup 0000000b R_386_PC32 section .text
-symbol .LM1 LOCAL NOTYPE vis=0 .rodata.str1.1 00000006 0
-symbol _start GLOBAL NOTYPE vis=0 .text.startup 00000000 0
-symbol aa2 LOCAL FUNC vis=0 .text 000000b8 1
-symbol absval LOCAL NOTYPE vis=0 ABS 00001234 0
-symbol alias1 LOCAL FUNC vis=0 .text 000000b6 1
-symbol alias2 LOCAL FUNC vis=0 .text 000000b7 1
-symbol cm1 GLOBAL OBJECT vis=0 COMMON 00000008 8
-symbol cm2 GLOBAL OBJECT vis=0 COMMON 00000004 7
-symbol cm3 GLOBAL OBJECT vis=0 COMMON 00000001 1
-symbol cm4 GLOBAL OBJECT vis=0 COMMON 00000004 3
-symbol cm5 GLOBAL OBJECT vis=0 COMMON 00000010 300
-symbol galias GLOBAL FUNC vis=0 .text 00000002 182
-symbol gdata GLOBAL OBJECT vis=0 .data 00000008 8
-symbol hid GLOBAL NOTYPE vis=2 .text 000000b8 0
-symbol hundef GLOBAL NOTYPE vis=2 UND 00000000 0
-symbol intr GLOBAL NOTYPE vis=1 .text 000000ba 0
-symbol late_g GLOBAL FUNC vis=0 .text 000000d3 1
-symbol late_l LOCAL NOTYPE vis=0 .text 000000d4 0
-symbol lbss LOCAL NOTYPE vis=0 .bss 00000001 0
-symbol lbss2 LOCAL NOTYPE vis=0 .bss 00000010 0
-symbol lc1 LOCAL OBJECT vis=0 .bss 00000018 10
-symbol lc2 LOCAL OBJECT vis=0 .bss 00000040 100
-symbol lcm1 LOCAL OBJECT vis=0 .bss 000000a4 5
-symbol lcm2 LOCAL OBJECT vis=0 .bss 000000b0 16
-symbol lcm3 LOCAL OBJECT vis=0 .bss 000000c0 1
-symbol lcm4 LOCAL OBJECT vis=0 .bss 000000c2 3
-symbol ldata LOCAL NOTYPE vis=0 .data 00000000 0
-symbol lglob GLOBAL OBJECT vis=0 .bss 000000c8 4
-symbol main GLOBAL FUNC vis=0 .text 00000000 182
-symbol ms1 LOCAL NOTYPE vis=0 .rodata.str1.1 00000000 0
-symbol nouse GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol onlyhidden GLOBAL NOTYPE vis=2 UND 00000000 0
-symbol onlysize GLOBAL NOTYPE vis=0 UND 00000000 4
-symbol onlytype GLOBAL OBJECT vis=0 UND 00000000 0
-symbol prot GLOBAL NOTYPE vis=3 .text 000000b9 0
-symbol sfunc LOCAL FUNC vis=0 .text 000000b6 1
-symbol tab LOCAL OBJECT vis=0 .rodata 0000000c 44
-symbol three GLOBAL NOTYPE vis=0 .text 000000bb 0
-symbol tundef GLOBAL FUNC vis=0 UND 00000000 0
-symbol two GLOBAL NOTYPE vis=0 .text 000000bb 0
-symbol und GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol wk WEAK FUNC vis=0 .text 000000b7 0
-symbol wundef WEAK NOTYPE vis=0 UND 00000000 0
+symbol 0001 sections.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 sfunc LOCAL FUNC vis=0 .text 000000b6 1
+symbol 0003 ldata LOCAL NOTYPE vis=0 .data 00000000 0
+symbol 0004 lbss LOCAL NOTYPE vis=0 .bss 00000001 0
+symbol 0005 lc1 LOCAL OBJECT vis=0 .bss 00000018 10
+symbol 0006 ms1 LOCAL NOTYPE vis=0 .rodata.str1.1 00000000 0
+symbol 0007 absval LOCAL NOTYPE vis=0 ABS 00001234 0
+symbol 0008 alias1 LOCAL FUNC vis=0 .text 000000b6 1
+symbol 0009 alias2 LOCAL FUNC vis=0 .text 000000b7 1
+symbol 0010 aa2 LOCAL FUNC vis=0 .text 000000b8 1
+symbol 0011 tab LOCAL OBJECT vis=0 .rodata 0000000c 44
+symbol 0012 lbss2 LOCAL NOTYPE vis=0 .bss 00000010 0
+symbol 0013 lc2 LOCAL OBJECT vis=0 .bss 00000040 100
+symbol 0014 lcm1 LOCAL OBJECT vis=0 .bss 000000a4 5
+symbol 0015 lcm2 LOCAL OBJECT vis=0 .bss 000000b0 16
+symbol 0016 lcm3 LOCAL OBJECT vis=0 .bss 000000c0 1
+symbol 0017 lcm4 LOCAL OBJECT vis=0 .bss 000000c2 3
+symbol 0018 late_l LOCAL NOTYPE vis=0 .text 000000d4 0
+symbol 0019 main GLOBAL FUNC vis=0 .text 00000000 182
+symbol 0020 gdata GLOBAL OBJECT vis=0 .data 00000008 8
+symbol 0021 cm1 GLOBAL OBJECT vis=0 COMMON 00000008 8
+symbol 0022 und GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0023 wk WEAK FUNC vis=0 .text 000000b7 0
+symbol 0024 galias GLOBAL FUNC vis=0 .text 00000002 182
+symbol 0025 hid GLOBAL NOTYPE vis=2 .text 000000b8 0
+symbol 0026 prot GLOBAL NOTYPE vis=3 .text 000000b9 0
+symbol 0027 intr GLOBAL NOTYPE vis=1 .text 000000ba 0
+symbol 0028 two GLOBAL NOTYPE vis=0 .text 000000bb 0
+symbol 0029 three GLOBAL NOTYPE vis=0 .text 000000bb 0
+symbol 0030 cm2 GLOBAL OBJECT vis=0 COMMON 00000004 7
+symbol 0031 cm3 GLOBAL OBJECT vis=0 COMMON 00000001 1
+symbol 0032 cm4 GLOBAL OBJECT vis=0 COMMON 00000004 3
+symbol 0033 cm5 GLOBAL OBJECT vis=0 COMMON 00000010 300
+symbol 0034 nouse GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0035 _start GLOBAL NOTYPE vis=0 .text.startup 00000000 0
+symbol 0036 wundef WEAK NOTYPE vis=0 UND 00000000 0
+symbol 0037 hundef GLOBAL NOTYPE vis=2 UND 00000000 0
+symbol 0038 tundef GLOBAL FUNC vis=0 UND 00000000 0
+symbol 0039 late_g GLOBAL FUNC vis=0 .text 000000d3 1
+symbol 0040 lglob GLOBAL OBJECT vis=0 .bss 000000c8 4
+symbol 0041 onlytype GLOBAL OBJECT vis=0 UND 00000000 0
+symbol 0042 onlysize GLOBAL NOTYPE vis=0 UND 00000000 4
+symbol 0043 onlyhidden GLOBAL NOTYPE vis=2 UND 00000000 0
+symbol-L .LM1 LOCAL NOTYPE vis=0 .rodata.str1.1 00000006 0
 symtab locals-first=yes

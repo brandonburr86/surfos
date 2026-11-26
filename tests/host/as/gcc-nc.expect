@@ -1,5 +1,6 @@
 section .bss type=8 flags=AW align=32 entsize=0 size=32800
 section .data type=1 flags=AW align=1 entsize=0 size=0
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
 section .rodata type=1 flags=A align=4 entsize=0 size=863
 section .rodata+00000000 75736167653a206e63205b2d76635d205b2d77207365636f6e64735d20686f73
 section .rodata+00000020 7420706f72740a202020202020206e63205b2d76635d205b2d77207365636f6e
@@ -329,54 +330,55 @@ reloc .text 000010c8 R_386_PC32 fprintf
 reloc .text 00001137 R_386_32 stderr
 reloc .text 00001140 R_386_32 section .rodata
 reloc .text 00001146 R_386_PC32 fprintf
-symbol close GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol cmd_connect LOCAL FUNC vis=0 .text 00000859 233
-symbol cmd_listen LOCAL FUNC vis=0 .text 00000942 486
-symbol cmd_scan LOCAL FUNC vis=0 .text 00000c10 561
-symbol crlf LOCAL OBJECT vis=0 .bss 00000004 4
-symbol errno GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fail LOCAL FUNC vis=0 .text 000000d2 39
-symbol fflush GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fputc GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fputs GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol got.0 LOCAL OBJECT vis=0 .bss 00006020 8192
-symbol in.1 LOCAL OBJECT vis=0 .bss 00002020 16384
-symbol ipparse GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol ipstr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol isatty GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol main GLOBAL FUNC vis=0 .text 00000e41 830
-symbol memcpy GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol net_resolve GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol netinfo GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol piece.2 LOCAL OBJECT vis=0 .bss 00000020 8192
-symbol poll GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol port_of LOCAL FUNC vis=0 .text 000000f9 152
-symbol ports_of LOCAL FUNC vis=0 .text 00000b28 232
-symbol printf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol read GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol resolve LOCAL FUNC vis=0 .text 00000191 55
-symbol say LOCAL FUNC vis=0 .text 000000a4 46
-symbol say_always LOCAL FUNC vis=0 .text 00000081 35
-symbol say_ends LOCAL FUNC vis=0 .text 00000222 134
-symbol session LOCAL FUNC vis=0 .text 000002a8 1457
-symbol shutdown GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stderr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stdout GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strchr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strerror GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strlen GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strtol GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol tcp_accept GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol tcp_addrs GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol tcp_connect GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol tcp_listen GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol uptime GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol usage LOCAL FUNC vis=0 .text 00000000 37
-symbol verbose LOCAL OBJECT vis=0 .bss 00000000 4
-symbol vfprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol vsay LOCAL FUNC vis=0 .text 00000025 92
-symbol wait_s LOCAL OBJECT vis=0 .bss 00000008 4
-symbol write GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol write_all LOCAL FUNC vis=0 .text 000001c8 90
+symbol 0001 nc.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 verbose LOCAL OBJECT vis=0 .bss 00000000 4
+symbol 0003 crlf LOCAL OBJECT vis=0 .bss 00000004 4
+symbol 0004 wait_s LOCAL OBJECT vis=0 .bss 00000008 4
+symbol 0005 usage LOCAL FUNC vis=0 .text 00000000 37
+symbol 0006 vsay LOCAL FUNC vis=0 .text 00000025 92
+symbol 0007 say_always LOCAL FUNC vis=0 .text 00000081 35
+symbol 0008 say LOCAL FUNC vis=0 .text 000000a4 46
+symbol 0009 fail LOCAL FUNC vis=0 .text 000000d2 39
+symbol 0010 port_of LOCAL FUNC vis=0 .text 000000f9 152
+symbol 0011 resolve LOCAL FUNC vis=0 .text 00000191 55
+symbol 0012 write_all LOCAL FUNC vis=0 .text 000001c8 90
+symbol 0013 say_ends LOCAL FUNC vis=0 .text 00000222 134
+symbol 0014 session LOCAL FUNC vis=0 .text 000002a8 1457
+symbol 0015 piece.2 LOCAL OBJECT vis=0 .bss 00000020 8192
+symbol 0016 in.1 LOCAL OBJECT vis=0 .bss 00002020 16384
+symbol 0017 got.0 LOCAL OBJECT vis=0 .bss 00006020 8192
+symbol 0018 cmd_connect LOCAL FUNC vis=0 .text 00000859 233
+symbol 0019 cmd_listen LOCAL FUNC vis=0 .text 00000942 486
+symbol 0020 ports_of LOCAL FUNC vis=0 .text 00000b28 232
+symbol 0021 cmd_scan LOCAL FUNC vis=0 .text 00000c10 561
+symbol 0022 stderr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0023 fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0024 stdout GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0025 fflush GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0026 fputs GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0027 vfprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0028 fputc GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0029 strlen GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0030 ipparse GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0031 net_resolve GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0032 write GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0033 errno GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0034 tcp_addrs GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0035 ipstr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0036 isatty GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0037 uptime GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0038 poll GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0039 strerror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0040 read GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0041 shutdown GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0042 tcp_connect GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0043 tcp_listen GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0044 netinfo GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0045 tcp_accept GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0046 close GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0047 strchr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0048 memcpy GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0049 printf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0050 main GLOBAL FUNC vis=0 .text 00000e41 830
+symbol 0051 strtol GLOBAL NOTYPE vis=0 UND 00000000 0
 symtab locals-first=yes

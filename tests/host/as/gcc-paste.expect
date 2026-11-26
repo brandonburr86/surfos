@@ -1,6 +1,7 @@
 section .bss type=8 flags=AW align=4 entsize=0 size=8
 section .data type=1 flags=AW align=4 entsize=0 size=10
 section .data+00000000 00000000080000002d00
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
 section .rodata type=1 flags=A align=4 entsize=0 size=167
 section .rodata+00000000 3f0025733a206f7574206f66206d656d6f72790a002d00720025733a2025733a
 section .rodata+00000020 2025730a0025733a207374616e64617264206f75747075743a2025730a000000
@@ -225,49 +226,50 @@ reloc .text 00000f0c R_386_32 section .data
 reloc .text 00000f1e R_386_32 section .bss
 reloc .text 00000f27 R_386_PC32 free
 reloc .text 00000f32 R_386_32 section .rodata
-symbol cli_clean LOCAL FUNC vis=0 .text 00000508 286
-symbol cli_flush LOCAL FUNC vis=0 .text 00000761 122
-symbol cli_in_fill LOCAL FUNC vis=0 .text 00000341 179
-symbol cli_in_next LOCAL FUNC vis=0 .text 000003f4 276
-symbol cli_in_start LOCAL FUNC vis=0 .text 000002f7 74
-symbol cli_int LOCAL FUNC vis=0 .text 00000711 80
-symbol cli_number LOCAL FUNC vis=0 .text 00000626 235
-symbol cli_seq LOCAL FUNC vis=0 .text 000001e2 277
-symbol errno GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol exit GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fclose GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol ferror GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fflush GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fileno GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fopen GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol free GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol fwrite GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol getc GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol lu_alloc LOCAL FUNC vis=0 .text 00000000 78
-symbol lu_close LOCAL FUNC vis=0 .text 000001bf 35
-symbol lu_getline LOCAL FUNC vis=0 .text 0000004e 247
-symbol lu_open LOCAL FUNC vis=0 .text 00000145 122
-symbol lu_prog LOCAL OBJECT vis=0 .data 00000000 4
-symbol main GLOBAL FUNC vis=0 .text 00000d35 560
-symbol memcpy GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol memmove GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol nseps LOCAL OBJECT vis=0 .bss 00000004 4
-symbol only_stdin.1 LOCAL OBJECT vis=0 .data 00000004 4
-symbol parallel LOCAL FUNC vis=0 .text 00000a7e 695
-symbol parse_list LOCAL FUNC vis=0 .text 000007db 331
-symbol put_sep LOCAL FUNC vis=0 .text 00000926 73
-symbol putchar GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol read GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol realloc GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol seps LOCAL OBJECT vis=0 .bss 00000000 4
-symbol serial LOCAL FUNC vis=0 .text 0000096f 271
-symbol stderr GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stdin GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol stdin_name.0 LOCAL OBJECT vis=0 .data 00000008 2
-symbol stdout GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strerror GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol strlen GLOBAL NOTYPE vis=0 UND 00000000 0
-symbol ungetc GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0001 paste.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 lu_prog LOCAL OBJECT vis=0 .data 00000000 4
+symbol 0003 lu_alloc LOCAL FUNC vis=0 .text 00000000 78
+symbol 0004 lu_getline LOCAL FUNC vis=0 .text 0000004e 247
+symbol 0005 lu_open LOCAL FUNC vis=0 .text 00000145 122
+symbol 0006 lu_close LOCAL FUNC vis=0 .text 000001bf 35
+symbol 0007 cli_seq LOCAL FUNC vis=0 .text 000001e2 277
+symbol 0008 cli_in_start LOCAL FUNC vis=0 .text 000002f7 74
+symbol 0009 cli_in_fill LOCAL FUNC vis=0 .text 00000341 179
+symbol 0010 cli_in_next LOCAL FUNC vis=0 .text 000003f4 276
+symbol 0011 cli_clean LOCAL FUNC vis=0 .text 00000508 286
+symbol 0012 cli_number LOCAL FUNC vis=0 .text 00000626 235
+symbol 0013 cli_int LOCAL FUNC vis=0 .text 00000711 80
+symbol 0014 cli_flush LOCAL FUNC vis=0 .text 00000761 122
+symbol 0015 seps LOCAL OBJECT vis=0 .bss 00000000 4
+symbol 0016 nseps LOCAL OBJECT vis=0 .bss 00000004 4
+symbol 0017 parse_list LOCAL FUNC vis=0 .text 000007db 331
+symbol 0018 put_sep LOCAL FUNC vis=0 .text 00000926 73
+symbol 0019 serial LOCAL FUNC vis=0 .text 0000096f 271
+symbol 0020 parallel LOCAL FUNC vis=0 .text 00000a7e 695
+symbol 0021 only_stdin.1 LOCAL OBJECT vis=0 .data 00000004 4
+symbol 0022 stdin_name.0 LOCAL OBJECT vis=0 .data 00000008 2
+symbol 0023 realloc GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0024 stderr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0025 fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0026 exit GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0027 getc GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0028 strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0029 stdin GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0030 fopen GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0031 errno GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0032 strerror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0033 fclose GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0034 fileno GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0035 memmove GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0036 read GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0037 strlen GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0038 memcpy GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0039 stdout GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0040 fflush GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0041 ferror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0042 fwrite GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0043 putchar GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0044 ungetc GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0045 free GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0046 main GLOBAL FUNC vis=0 .text 00000d35 560
 symtab locals-first=yes
