@@ -103,16 +103,15 @@ the names and values are what GNU's `make -p` prints, so `make -n` says `cc    -
 does). Being suffix rules they go when a makefile says `.SUFFIXES:` alone, as people expect; a pattern rule `%.o: %.c` of
 the makefile's takes the built-in one's place, and one without a recipe cancels it. `-r` leaves them out.
 
-**The search for an implicit rule** is the algorithm of GNU's manual ("Implicit Rule Search Algorithm"): rules whose
-target matches; `%`-alone rules not tried for a name with a known suffix or one another pattern matches; first a rule
-whose prerequisites all exist or are named in a makefile, then one whose missing prerequisites another rule can make
-(never a `%`-alone rule: GNU makes no file in the middle of a chain with one, as both oracles show). Among those that
-apply the one whose `%` matched least, then the first (GNU 4's order; 3.81 takes the first). Whether a name can be made
-as some rule's prerequisite is worked out once in a run and kept in the file's entry, so the work is names times rules.
-Chains are at most 8 rules, no rule twice in a chain, at most 1,000,000 rules looked at for one target; a limit that
-decides anything ends the build with the target's name (see "The second fix round"). Files in the middle of a chain are
-**not** deleted afterwards (GNU prints `rm x.c`): nothing `make` did not write is removed, and with FAT's times a deleted
-file in the middle would be rebuilt every time.
+**The search for an implicit rule** is GNU make's (since the third fix round, which has the whole of it): the algorithm
+of its manual, "Implicit Rule Search Algorithm", and the two things GNU make does that the manual does not say. Rules
+whose target matches, the one whose `%` matched least first, then the first in the makefiles (GNU 4's order; 3.81 takes
+the first); `%`-alone rules only for a target searched for itself, with no known suffix, that no other pattern matches;
+first a rule whose prerequisites all exist or ought to exist, then one whose missing prerequisites another rule can make,
+no rule twice in a chain. Files in the middle of a chain are **not** deleted afterwards (GNU prints `rm x.c`): nothing
+`make` did not write is removed. They are files like any other here, so one that is missing is made, and what is made
+from it after it; GNU make leaves a missing one alone while what is made from it is up to date ("The third fix round",
+what is left open).
 
 **`makefile` and `Makefile`** (and since the fix round `GNUmakefile` before them). On FAT the two are one file. `main.c` reads the folder and takes the spelling that is
 there (`makefile` first, as POSIX orders them), so `MAKEFILE_LIST` and the messages name the file as it is called; any
@@ -125,11 +124,13 @@ them in the largest) and checks that nothing is left after any run.
 
 **Limits** (`mk.h`), each with a message and the line: a makefile 4 MB, a line or a value or one line's expansion 1 MB, a
 name 1024 bytes, references 64 deep, 5,000,000 steps to expand one line (so a `foreach` in a `foreach` that makes no text
-ends), includes 16 deep, conditionals 64 deep, prerequisites 200 deep, a wildcard 4096 names, `call` 32 arguments.
+ends), includes 16 deep, conditionals 64 deep, prerequisites 200 deep, a wildcard 4096 names, `call` 32 arguments. The rule
+search's two nets are in "The third fix round".
 
 **Recursion that the input drives** is in four places, each under one of those limits: `mk_expand()` (64 levels of about
 2 KB), `update()` (200 levels of about 100 bytes), `search()` (6), `mk_read()` for includes (16, the reader's state on the
-heap). (After the fix rounds: `search()` 8.) A makefile with a 0 byte in it is refused: everything after reading is C strings.
+heap). (Since the third fix round `search()` has no depth of its own to stop at, and a net for the stack: 2,000 levels of
+about 200 bytes, the buffers on the heap.) A makefile with a 0 byte in it is refused: everything after reading is C strings.
 
 **The same bytes on every host.** The name hash is FNV-1a kept to 32 bits and decides only the bucket: nothing is printed
 in hash order (`-p` goes by the order of first mention). The sort is a heap sort of make's own, not the host's `qsort`.
@@ -170,33 +171,36 @@ and a make started by a make say "Entering directory"; of two pattern rules the 
 
 ## The tests
 
-**`tests/host/test_make.c`** (18,803 checks; `make unittest`): the files but `main.c` against files, a clock and
+**`tests/host/test_make.c`** (21,047 checks; `make unittest`): the files but `main.c` against files, a clock and
 commands of the test's own. The time rule at older, equal and newer; `$?`; the wait (4 waits for a two-level build of
 fresh sources, none when commands take their time, 3 for a clock that stands still, none under `-n` and `-q`), and that
 the second make then does nothing; the bare rule's repeat under `--no-wait`; a prerequisite ahead of the clock, said
 once; failures with and without `-k` and `-i`, a command that cannot start, no rule, no targets, no makefile; a circle;
 `.DELETE_ON_ERROR`; the commands' environment; `-p`; 34 makefiles that are refused or mistaken, each with its file and
 line; every limit; four runs with every allocation refused in turn; the reviews' findings, each one (`test_review()`,
-`test_review2()`);
-the command line and `MAKEFLAGS` there and back; the matchers and the sort; 15,700 makefiles of the corpus damaged at
+`test_review2()`, `test_review3()`: the rule search's written-out cases with GNU make's answers, the shapes and their
+step counts, both nets, a file system that folds case and one that does not);
+the command line and `MAKEFLAGS` there and back; the matchers and the sort; 17,700 makefiles of the corpus damaged at
 random and 2,000 made of pieces of the language in any order. Under the Mac's sanitizers (address and undefined) by hand,
-as its header says: clean, also with `long` (20 times the damaged makefiles: 355,103 checks, 9 seconds).
+as its header says: clean, also with `long` (20 times the damaged makefiles: 395,347 checks).
 
 **`tests/test_make.py`** (`make unittest`): the host tool against GNU make, process against process, on the corpus: the
 same files with the same times and the same command line, then the same standard output, status and files afterwards.
-**161 cases; 305 runs against GNU make 4.3 in the devenv, 279 against 3.81 on the Mac (14 cases need 4): none differ.**
+**181 cases; 351 runs against GNU make 4.3 in the devenv, 325 against 3.81 on the Mac (14 cases need 4): none differ.**
 The test drives the times so that neither the rule nor the wait shows: files start 10 seconds apart; after every run the
 files that run wrote are set 10 seconds apart again in the order the oracle wrote them, in both folders alike; this make
 runs with `--no-wait`. Standard error is not compared (the wording is each make's own), only that this make says
-something whenever its status is 2. Then 15 checks of the program alone, which no other make can be asked: `$(MAKE)` when
+something whenever its status is 2. Then 25 checks of the program alone, which no other make can be asked: `$(MAKE)` when
 make was started by a relative path (after `-C`, after a command's `cd`) or from a folder with a blank and a quote in its
-name, and `MAKEFLAGS` as GNU make, or a hand, leaves it.
+name, and `MAKEFLAGS` as GNU make, or a hand, leaves it (GNU make itself, with `-n`, over a line that runs this make).
+Then the 250 generated makefiles, each twice ("The third fix round").
 
-**The smoke block** (`echo tc-make`, 12 steps, one check): on `/hda1`, a makefile with a macro, a pattern rule and phony
+**The smoke block** (`echo tc-make`, 13 steps, one check): on `/hda1`, a makefile with a macro, a pattern rule and phony
 targets, written with `printf`; `-n`; the build (`cp`, `cat` and a redirection); **a second make with nothing to do**;
 one changed source rebuilding one object; `-q` at 0 and at 1; a failing command with `make: *** [bad] Error 1` and
 status 2; `$(shell)` through surfsh, `$(wildcard)` over a FAT folder, `$(SHELL)`, and a command continued over two
-lines; a mistake with its file and line. It adds about 12 seconds to a smoke run, 5 of them the waits.
+lines; a mistake with its file and line; `x.S` and `y.s` each by its own rule on a file system that folds case. It adds
+about 12 seconds to a smoke run, 5 of them the waits.
 
 **The gates** of the first round, on the tree of commit bd5c280b: `make unittest` in the devenv passed whole; `make
 test-all` through the lock passed, 559 smoke checks and 51 of the Files test at -O0 and again at -O2. The smoke block
@@ -266,8 +270,10 @@ the lock passed, 559 smoke checks and 51 of the Files test at -O0 and again at -
 
 ## The second fix round
 
-A review of the fix round's diff (31626a5d..203dc8c1) confirmed six findings fixed and found these. Every new test
-fails on the code as it was at 203dc8c1 (39 checks of `test_make`, 10 runs of the corpus and 5 of `test_make.py`'s own).
+A review of the fix round's diff (31626a5d..203dc8c1) confirmed six findings fixed and found these. The new tests
+fail on the code as it was at 203dc8c1 (39 checks of `test_make`, 10 runs of the corpus and 5 of `test_make.py`'s own),
+but not every one, as this said: the corpus cases `any-rules-many` and `direct-before-chain` pass there too (they pin
+behaviour the round kept, and fail nothing).
 
 - **N1, a regression: the search count made a working build give up, and a stale target was left with status 0.** Two
   faults, both gone. (a) The search began again at every level, and with the built-in `%: %.o` beside twenty pairs of
@@ -309,7 +315,151 @@ fails on the code as it was at 203dc8c1 (39 checks of `test_make`, 10 runs of th
   with too few arguments for the built-in gives nothing; `$(origin @)` in a recipe is `automatic` whatever a makefile
   set under that name; `-include` of a name too long to be a file's is passed over.
 
-**The gates of the second fix round** are in the commit that follows this one.
+**The gates of the second fix round** never finished on its tree (48494035): the Mac restarted twice under them, and the
+third review then replaced the round. No commit holds them; this line said one would.
+
+## The third fix round
+
+A review of the second round's diff (203dc8c1..48494035) found the rule search still wrong at the root: limits and
+remembered answers decided things. Its instruction: no fixed depth, remember only what is sound, the step count a net
+only, and a kept test over thousands of generated makefiles. The integrator added: where GNU make and its manual differ,
+do as GNU make 4.3 does and say so. They do differ, twice, and that decided the round.
+
+**How the search works now** (`mkrule.c`: `search()`, 68 lines). `search()` is the manual's algorithm as it stands: the
+candidates in order; a first pass that takes the first rule all of whose prerequisites are there (the file exists, was
+made in this run, or ought to exist); a second pass that lets each missing prerequisite be found a rule by the same
+search one level down, with the rule being tried in use and so out of the question below. No depth is fixed: a chain
+ends when no rule is left that is not in use. "Ought to exist" is every name GNU make has entered: a makefile's targets
+and prerequisites, every goal of the command line (all of them, before the first is built), and the prerequisites of
+every implicit rule found so far. Then the two things the manual does not say, both the same in 3.81 and 4.3:
+
+1. *A search that finds a rule keeps it, whatever becomes of the search above it.* When a missing prerequisite `g` is
+   found a rule, the prerequisites of that rule that were themselves found rules ought to exist from that moment, with
+   their rules. If the rule that needed `g` then fails on a later prerequisite, `g` is forgotten and what was found below
+   it stays. Input (`→` is a tab), with a file `x.src`:
+
+       %.e: %.a common
+       →@echo $@ from $^
+       %.a: %.d
+       →@echo $@ from $^
+       %.d: %.src
+       →@echo $@ from $^
+       %.e: %.k
+       →@echo $@ from $^
+       %.k: %.src
+       →@echo $@ from $^
+       %.f: %.a
+       →@echo $@ from $^
+       %.f: %.src
+       →@echo $@ from $^
+       %.g: %.d
+       →@echo $@ from $^
+       %.g: %.src
+       →@echo $@ from $^
+
+   `make -r -n x.e x.f x.g` makes `x.g` from `x.d` (left behind by `x.e`'s first rule) and `x.f` from `x.src` (`x.a` was
+   forgotten); `make -r -n x.f x.g x.e` makes both from `x.src`. Both GNUs, and this make. With `common` first in that
+   rule nothing is left behind: a rule's prerequisites are gone through in order, and the first that fails ends it.
+   A rule taken for a name later replaces one left for it (a rule that needs its own target does that).
+2. *A name whose search as a missing prerequisite failed is not searched for again in the run*, although it failed with
+   rules in use that are free another time. GNU make then says "No rule" where the manual's algorithm finds one: with
+   `all: y.e x.e`, an explicit `y.b:`, and the rules `%.d: %.a %.d`, `%.d: %.e`, `%.e: %.a %.b`, `%.c: %.a %.d`,
+   `%.c: %.d`, `%.a: %.c`, `%.b: %.c %.a`, `%.b: %`, `%.d: %.e %.d` (no files), both GNUs build `y.e` and end with `No
+   rule to make target 'x.e', needed by 'all'`. So does this make now.
+
+So the outcome can depend on the order of the goals, as it does in GNU make; the page says so. What the search
+remembers is exactly those two things (`mk_file.mentioned`, `mk_file.impossible`), and they are part of the decision,
+not a saving: there is nothing left to switch off, so the reviewer's test "with and without remembering" has no second
+side. The first version of this round did have one. It was the manual's algorithm alone with sound remembering on top
+(an answer kept only when no rule in use had a part in it, a look ahead that ruled names out), and a test compared it
+with itself remembering nothing over 2,000,000 generated makefiles, 8,000,000 runs each way, with no difference at the
+end; on the way that test found two faults of mine in the remembering. It was then measured against GNU make 4.3 and
+3.81, and differed from both in the two things above (seeds 827 and 124971 of the generators). Since GNU make's own
+state does all the remembering that is needed, the remembering of mine went, and the kept test is against GNU make
+itself:
+
+**The kept differential** is in `tests/test_make.py` (`make unittest`, against 4.3 in the devenv; 3.81 on the Mac):
+250 makefiles of pattern rules made from numbers (chains, circles between rules, several rules for one pattern, rules
+for any name, a suffix inside a suffix, prefixes under GNU 4, files there at random, the goals in either order), each run
+with `-n` and for real, where earlier commands make files that later searches find. For every run: the same status,
+and every target GNU make makes is made here by the same rule from the same prerequisites. `--generated N --first SEED`
+runs more: 1,750 against 4.3 and 1,750 against 3.81 (without prefix rules: 3.81 does not order by the stem), each twice:
+no difference. A search changed on purpose is caught: by the generated makefiles when a rule left lower down is kept
+over one taken higher up (2 of the 250); by the written-out cases `search-left-behind*` and `search-impossible` when a
+found name is not entered or a failed name is tried again (these two are rare in generated makefiles, about one in a
+thousand, which is why they are written out).
+
+**The nets** are two and decide nothing: 5,000,000 steps for one target's search (`m->search_max`; the test sets 100 to
+reach it) and 2,000 levels of recursion (the stack). Either ends make with the target's name and status 2, with the
+target missing or stale. GNU make's own procedure needs no more remembering to be quick: 2,000 pairs `%.o: %.s<i>`,
+`%.s<i>: %.t<i>` take 145,434 steps in the whole run (29,783 with `-r`), 56 rules among 8 suffixes with no source 1,189,
+1,980 rules among 45 suffixes with no source 183,798. The recursion goes as deep as GNU make's does (a name is searched
+for again and again until one of its searches has failed): with a rule from each of 80 suffixes to each other and no
+source it passes 2,000 levels, and make says so. GNU make 3.81 answers 45 suffixes and dies of a signal at 80; 4.3 in
+the devenv dies at 45.
+
+**The findings.**
+
+1. *`MAKEFLAGS` from GNU make 3.81 lost `-n`* (`Rrn`, `nd`, `pn`, `nL`): the first bare word is a word of flags when
+   every character is a letter GNU make writes there for an option without an argument (`bBdehikLmnpqrRsStvw`); each
+   that is this make's sets its flag, the others are passed over one by one, `t` is refused. A word with any other
+   character is passed over whole. `test_make.c` (the check that asserted the loss with `kRd` is corrected) and
+   `test_make.py`: six such words are dry runs, and GNU make itself with `-nR` and `-n -d` over a line `+@surfos-make
+   -f sub.mk` builds nothing through it.
+2. *A remembered "can be made" picked a circular rule.* Gone with the remembering; both of the review's makefiles are
+   corpus cases (`circle-avoided`, `circle-avoided-remembered`) and in `test_review3()`.
+3. *The chain limit stopped builds that needed nothing.* No limit: `chain-nine-nothing-to-do`, `chain-twelve`,
+   `chain-long-source`.
+4. *The choice of rule depended on the goals' order* where GNU's does not: `goal-order` (`y.s1` both ways).
+5. *`-n` said "No rule" where the real run works:* under `-n` a target whose commands would have run counts as made
+   (`dry-run-made`).
+6. *`$(call builtin)` with too few arguments* stops with the function's own message, except a function that takes none
+   of necessity (`firstword`, `dir`, `strip`, `origin`, ...), which gives nothing: GNU 3.81 and 4.3 alike
+   (`call-too-few`; the test that asserted an empty `$(call subst,a)` is corrected).
+7. *A macro of the command line whose name begins with `-`* (`make -- -n=1`) stays a macro on the way down: written
+   with a `\` before it, and a word that begins so is a macro when read back (`dash-macro`).
+8. *`-p` under `MAKEFLAGS += -r`* no longer lists the built-in suffix rules as in force.
+9. *Trivia:* `.PRECIOUS: ./%.o` is `%.o` (`precious-dot-slash`); a refused allocation while `MAKEFLAGS` is read back is
+   said; the two untrue lines of this account are corrected where they stood (second fix round).
+
+**Which tests fail on the code as it was** (48494035: the host tool built from it, run through this round's
+`tests/test_make.py` against GNU make 3.81): 6 of the 10 new checks of the program itself, 35 runs of 18 of the 20 new
+corpus cases, and 98 of the 500 generated runs. Two new cases pass there, and are here to pin what the old search
+also did: `search-failed-first` and `search-higher-rule-wins`. `test_make.c`'s new checks cannot be built against the
+old library (its structures changed); finding 8 was asked of the old tool by hand (`-p` under `MAKEFLAGS += -r` listed
+five built-in suffix rules, now none), and the case folding is new code.
+
+**FAT and the case of a suffix.** FAT finds `x.S` when asked for `x.s`, and `.s` comes before `.S` in `.SUFFIXES`, so a
+file to be preprocessed went to `as`. `struct mk_host` says whether the file system folds case (`main.c`: yes on SurfOS,
+no on the host tool, where nothing changes). When it does and the file a rule's `%` prerequisite names is there, the
+folder is read (`mk_host.list`, as `$(wildcard)` does) and the name taken as the folder has it: letter for letter, it
+is the rule's; in another case but ending exactly in the rule's suffix (`X.s`), it is the rule's and the commands get
+the folder's spelling; ending in the suffix in another case (`x.S` for `.s`, `x.C` for `.c`), it is not this rule's
+file. So `x.S` gets the `.S` rule (`$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<`, which is not GNU's line: SurfOS's cc
+preprocesses it itself and there is no `ASFLAGS` for it), `x.s` the `.s` rule, whichever is asked for first; and with
+only a rule for `.c`, a file `x.C` is nobody's (there is no built-in rule for `.C`). `test_make.c` has it on a host
+that folds and on one that does not; the smoke block asks `/hda1` (`x.S` with a `#define` in it is cc's, `y.s` is
+as's: `make -n`, since this branch has no cc).
+
+**Left open, with what was measured.**
+
+- *A missing file in the middle of a chain is made here; GNU make leaves it* while what is made from it is up to date
+  (its manual says so too: this is this make's own, the other side of not deleting such files, which the first review
+  accepted). `all: x.c`, `%.c: %.b`, `%.b: %.a`, a file `x.a`: after one build, remove `x.b`: GNU make has nothing to
+  do, this make makes `x.b` and `x.c` again. It also shows where a file exists that some rule could make from a chain
+  that was never built. It is the only difference from GNU make left in the generated makefiles: in 204 of 3,500 runs
+  against 3.81 this make made more than GNU make did (`tests/test_make.py` counts them and says so), and in 1,200 of
+  those runs looked at one by one (`build/`, not kept) every such target was a file no makefile line or goal names, or
+  made from one. Doing it GNU's way is a change to `update()`, not to the search, and to the accepted decision beside
+  it, so it is put to the integrator rather than done here.
+- GNU make deletes the middle files and says `rm`; it remakes a makefile and an included file and reads again; its list
+  of built-in rules is longer. As before.
+- `MK_GRAPH_DEPTH`, 200 levels of prerequisites below one target, is unchanged: a chain of 1,500 pattern rules is found
+  and then refused there, with the name.
+
+**The gates of the third fix round** run on the commit that holds this account, the branch's tip; their lines (checks
+counted, exit codes) are in the round's report to the integrator. A commit cannot hold the result of its own gate, and
+this account no longer promises a later one.
 
 ## For the integrator
 
@@ -329,5 +479,6 @@ how makefiles are read, rules, recipes, variables, conditionals, the functions' 
 Algorithm", "Summary of Options", the error messages' list), and GNU make 3.81 and 4.3 run as black boxes: their `-p`
 output for the built-in macros' names and values, and the corpus for everything the manual leaves open (the order of
 prerequisites when several rules name a target, which blanks `ifeq` keeps, when "Nothing to be done" is said and when "is
-up to date"). The heap sort and FNV-1a are textbook. `user/libsurf/system.c` and surfsh were read for what a recipe line
+up to date"), and, in the third fix round, for what the rule search does beyond the manual: found by makefiles made to
+show it, never by reading. The heap sort and FNV-1a are textbook. `user/libsurf/system.c` and surfsh were read for what a recipe line
 can say.
