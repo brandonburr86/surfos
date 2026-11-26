@@ -15,6 +15,8 @@ the address of something static plus a constant.
 
 #include "cc1.h"
 
+#define IMAGE_MAX (256 << 20)    /* bytes of an object that its initialiser reaches: more than SurfOS gives a program */
+
 struct reloc {
     struct reloc *next;
     int off;
@@ -59,11 +61,18 @@ static int static_addr(struct cc *c, struct node *n, struct sval *v) {
     }
 }
 
+/* Whether a static value is other than zero: the address of something static always is. */
+static int static_truth(const struct sval *v) {
+    if(v->label || v->lab) return 1;
+    return v->is_fp ? v->f.kind != FP_ZERO : v->i != 0;
+}
+
 /* As deep as e is high, which expr.c bounds. */
 int c1_static_value(struct cc *c, struct node *e, struct sval *v) {
     struct type *to, *from;
     struct sval r;
     struct fpv f;
+    i64 n;
 
     v->label = NULL;
     v->lab = 0;
@@ -83,11 +92,22 @@ int c1_static_value(struct cc *c, struct node *e, struct sval *v) {
         if(!c1_static_value(c, e->a, v)) return 0;
         to = e->ty;
         from = e->a->ty;
-        if(v->label || v->lab) return to->kind == TY_PTR || (c1_is_int(to) && c1_size(to) == 4);
+        if(v->label || v->lab) {
+            if(to->kind == TY_BOOL) {           /* the address of an object is not a null pointer */
+                v->label = NULL;
+                v->lab = 0;
+                v->i = 1;
+                return 1;
+            }
+            return to->kind == TY_PTR || (c1_is_int(to) && c1_size(to) == 4);
+        }
         if(c1_is_fp(to)) {
-            if(v->is_fp) c1_fp_round(&f, &v->f, c1_prec(to));
-            else c1_fp_from_int(&f, v->i, c1_is_unsigned(from), c1_prec(to));
-            v->f = f;
+            /* in the x87's precision, as at run time; a cast that was written rounds to its type */
+            if(!v->is_fp) c1_fp_from_int(&v->f, v->i, c1_is_unsigned(from), c1_prec(to));
+            else if(e->explicit_cast) {
+                f = v->f;
+                c1_fp_round(&v->f, &f, c1_prec(to));
+            }
             v->is_fp = 1;
             return 1;
         }
@@ -96,12 +116,21 @@ int c1_static_value(struct cc *c, struct node *e, struct sval *v) {
             v->i = to->kind == TY_BOOL ? v->f.kind != FP_ZERO : c1_fp_to_int(&v->f, to->kind == TY_ULLONG);
             v->is_fp = 0;
         }
+        else v->i = c1_int_to_int(from, to, v->i);
         v->i = c1_wrap(to, v->i);
         return 1;
     case N_ADD: case N_SUB:
         if(!c1_static_value(c, e->a, v) || !c1_static_value(c, e->b, &r) || v->is_fp || r.is_fp) return 0;
         if(r.label || r.lab) {
-            if(e->op == N_SUB || v->label || v->lab) return 0;
+            if(e->op == N_SUB) {
+                /* two places in one object: their distance is a number */
+                if(v->label != r.label || v->lab != r.lab) return 0;
+                v->label = NULL;
+                v->lab = 0;
+                v->i = c1_wrap(e->ty, v->i - r.i);
+                return 1;
+            }
+            if(v->label || v->lab) return 0;
             r.i += v->i;
             *v = r;
             return 1;
@@ -109,6 +138,46 @@ int c1_static_value(struct cc *c, struct node *e, struct sval *v) {
         v->i = e->op == N_ADD ? v->i + r.i : v->i - r.i;
         if(!v->label && !v->lab) v->i = c1_wrap(e->ty, v->i);
         return 1;
+    case N_MUL: case N_DIV: case N_MOD: case N_AND: case N_OR: case N_XOR: case N_SHL: case N_SHR:
+    case N_LT: case N_LE: case N_GT: case N_GE:
+        /* numbers that expr.c could not fold because one came out of two addresses */
+        if(!c1_static_value(c, e->a, v) || !c1_static_value(c, e->b, &r)) return 0;
+        if(v->label || v->lab || r.label || r.lab || v->is_fp || r.is_fp || !c1_is_int(e->a->ty)) return 0;
+        if(!c1_fold_int(e->a->ty, e->op, v->i, r.i, &n)) return 0;
+        v->i = c1_wrap(e->ty, n);
+        return 1;
+    case N_EQ: case N_NE:
+        if(!c1_static_value(c, e->a, v) || !c1_static_value(c, e->b, &r) || v->is_fp || r.is_fp) return 0;
+        if(v->label || v->lab || r.label || r.lab) {
+            if(v->label == r.label && v->lab == r.lab) n = v->i == r.i;         /* in one object */
+            else if(!(v->label || v->lab) && !v->i) n = 0;                      /* an address against a null pointer */
+            else if(!(r.label || r.lab) && !r.i) n = 0;
+            else return 0;
+        }
+        else n = v->i == r.i;
+        v->label = NULL;
+        v->lab = 0;
+        v->i = e->op == N_EQ ? n : !n;
+        return 1;
+    case N_LNOT:
+        if(!c1_static_value(c, e->a, v)) return 0;
+        n = !static_truth(v);
+        v->label = NULL;
+        v->lab = 0;
+        v->is_fp = 0;
+        v->i = n;
+        return 1;
+    case N_LAND: case N_LOR:
+        if(!c1_static_value(c, e->a, v) || !c1_static_value(c, e->b, &r)) return 0;
+        n = e->op == N_LAND ? static_truth(v) && static_truth(&r) : static_truth(v) || static_truth(&r);
+        v->label = NULL;
+        v->lab = 0;
+        v->is_fp = 0;
+        v->i = n;
+        return 1;
+    case N_COND:
+        if(!c1_static_value(c, e->c, v)) return 0;
+        return c1_static_value(c, static_truth(v) ? e->a : e->b, v);
     default:
         return 0;
     }
@@ -159,7 +228,7 @@ static int piece_size(struct init *i) {
     int size = c1_size(i->ty);
 
     if(i->bf) return i->bf->unit;
-    if(i->e->op == N_STR && i->ty->kind == TY_ARRAY && i->e->s->len < size) return i->e->s->len;
+    if(i->e && i->e->op == N_STR && i->ty->kind == TY_ARRAY && i->e->s->len < size) return i->e->s->len;
     return size < 0 ? 0 : size;
 }
 
@@ -172,6 +241,11 @@ static void fill_piece(struct cc *c, struct image *im, struct init *i) {
     int n = piece_size(i), k;
 
     if(i->off < 0 || (i64)i->off + n > im->len) return;        /* refused where it was read */
+    if(!i->e) {                                 /* a later initialiser takes this subobject over: zeroes again */
+        if(i->off < im->high) drop_relocs(im, i->off, n);
+        if(n) memset(im->p + i->off, 0, (size_t)n);
+        return;
+    }
     if(i->e->op == N_STR && t->kind == TY_ARRAY) {
         if(i->off < im->high) drop_relocs(im, i->off, n);
         if(n) memcpy(im->p + i->off, i->e->s->p, (size_t)n);
@@ -288,6 +362,10 @@ void c1_emit_object(struct cc *c, struct sym *s, struct init *init) {
     for(i = init; i; i = i->next)
         if((i64)i->off + piece_size(i) > need) need = (i64)i->off + piece_size(i);
     if(need > size) need = size;
+    if(need > IMAGE_MAX) {
+        c1_error(c, "an initialised object of more than %d MB is not supported", IMAGE_MAX >> 20);
+        return;
+    }
     im.len = (int)need;
     im.relocs = im.last = NULL;
     im.high = 0;

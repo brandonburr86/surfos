@@ -302,14 +302,16 @@ static void lex_number(struct cc *c, struct tok *t) {
         if(is_hex ? (buf[i] == 'p' || buf[i] == 'P') : (buf[i] == 'e' || buf[i] == 'E')) is_float = 1;
     }
     if(is_float) {
-        int prec = PREC_DOUBLE, kind = TY_DOUBLE;
+        int kind = TY_DOUBLE;
 
+        /* its type by its suffix, its value in the x87's precision: a constant is worked out as every other
+           floating value is (FLT_EVAL_METHOD 2) and rounded to its type where a value is: expr.c */
         last = buf[len - 1];
-        if(last == 'f' || last == 'F') { prec = PREC_FLOAT; kind = TY_FLOAT; len--; }
-        else if(last == 'l' || last == 'L') { prec = PREC_LDOUBLE; kind = TY_LDOUBLE; len--; }
+        if(last == 'f' || last == 'F') { kind = TY_FLOAT; len--; }
+        else if(last == 'l' || last == 'L') { kind = TY_LDOUBLE; len--; }
         t->kind = T_FLOAT;
         t->ty = c->basic[kind];
-        if(c1_fp_parse(buf, len, prec, &t->fval)) {
+        if(c1_fp_parse(buf, len, PREC_LDOUBLE, &t->fval)) {
             error_here(c, "a floating constant that is malformed");
             memset(&t->fval, 0, sizeof(t->fval));
         }

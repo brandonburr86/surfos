@@ -125,11 +125,27 @@ static void ro_long(struct cc *c, unsigned v) {
     tc_buf_printf(&c->ro, "\t.long\t%u\n", v & 0xffffffffu);
 }
 
-static int fp_const(struct cc *c, struct type *t, const struct fpv *v) {
+static int fp_same(const struct fpv *a, const struct fpv *b) {
+    return a->kind == b->kind && a->neg == b->neg && (a->kind != FP_NUM || (a->exp == b->exp && a->man == b->man));
+}
+
+/* 1 when v is a value the floating type t holds exactly */
+static int fp_fits(const struct fpv *v, struct type *t) {
+    struct fpv r;
+
+    c1_fp_round(&r, v, c1_prec(t));
+    return fp_same(&r, v);
+}
+
+/* A constant's value is in the x87's precision whatever its type: it is written in the smallest of the three
+   formats that holds it exactly, and *as is that format's type, to load it by. */
+static int fp_const(struct cc *c, const struct fpv *v, struct type **as) {
+    struct type *t = c->basic[fp_fits(v, c->basic[TY_FLOAT]) ? TY_FLOAT : fp_fits(v, c->basic[TY_DOUBLE]) ? TY_DOUBLE : TY_LDOUBLE];
     int lab = c1_new_label(c);
     unsigned se;
     u64 bits;
 
+    *as = t;
     tc_buf_printf(&c->ro, "\t.section\t.rodata\n\t.balign\t4\n.LC%d:\n", lab);
     if(t->kind == TY_FLOAT) ro_long(c, c1_fp_float_bits(v));
     else if(t->kind == TY_DOUBLE) {
@@ -238,34 +254,77 @@ static unsigned field_mask(struct member *m) {
     return m->bits >= 32 ? 0xffffffffu : (1u << m->bits) - 1;
 }
 
-/* a bit-field out of its unit, extended as its declared type says */
-static void extract_field(struct cc *c, struct member *m) {
+/* the bits of a field that start at bit shift of %eax, extended as the field's declared type says */
+static void extract_bits(struct cc *c, struct member *m, int shift) {
     if(!c1_is_unsigned(m->ty)) {
-        if(32 - m->shift - m->bits) o(c, "shll\t$%d,%%eax", 32 - m->shift - m->bits);
+        if(32 - shift - m->bits) o(c, "shll\t$%d,%%eax", 32 - shift - m->bits);
         if(32 - m->bits) o(c, "sarl\t$%d,%%eax", 32 - m->bits);
     }
     else {
-        if(m->shift) o(c, "shrl\t$%d,%%eax", m->shift);
+        if(shift) o(c, "shrl\t$%d,%%eax", shift);
         if(m->bits < 32) o(c, "andl\t$%d,%%eax", imm32(field_mask(m)));
     }
 }
 
+/* A bit-field is read through its unit: 1, 2 or 4 bytes, or, only in a packed structure, the 3 or 5 that a
+   field can span there. Those are read in two parts, the upper one first since a may be (%eax). */
 static void load_field(struct cc *c, struct member *m, const struct ea *a) {
-    oe(c, m->unit == 1 ? "movzbl\t" : m->unit == 2 ? "movzwl\t" : "movl\t", a, 0, ",%eax");
-    extract_field(c, m);
+    if(m->unit == 3) {
+        oe(c, "movzbl\t", a, 2, ",%edx");
+        oe(c, "movzwl\t", a, 0, ",%eax");
+        o(c, "shll\t$16,%%edx");
+        o(c, "orl\t%%edx,%%eax");
+    }
+    else if(m->unit == 5) {
+        oe(c, "movzbl\t", a, 4, ",%edx");
+        oe(c, "movl\t", a, 0, ",%eax");
+        o(c, "shrdl\t$%d,%%edx,%%eax", m->shift);
+        extract_bits(c, m, 0);
+        return;
+    }
+    else oe(c, m->unit == 1 ? "movzbl\t" : m->unit == 2 ? "movzwl\t" : "movl\t", a, 0, ",%eax");
+    extract_bits(c, m, m->shift);
+}
+
+/* "op $imm,a": an instruction on memory with a constant */
+static void oi(struct cc *c, const char *op, int imm, const struct ea *a, int extra) {
+    tc_buf_printf(c->out, "\t%s\t$%d,", op, imm);
+    put_ea(c, a, extra);
+    tc_buf_putc(c->out, '\n');
 }
 
 /* %eax into the bit-field; afterwards %eax is the field's new value. a must not use %eax or %edx. */
 static void store_field(struct cc *c, struct member *m, const struct ea *a) {
     unsigned mask = field_mask(m);
+    u64 placed = (u64)mask << m->shift;         /* the field's bits within its unit */
 
     if(m->bits < 32) o(c, "andl\t$%d,%%eax", imm32(mask));
+    if(m->unit == 3 || m->unit == 5) {
+        /* a packed field's three or five bytes: in place, the low two or four bytes and then the one above */
+        o(c, "movl\t%%eax,%%edx");
+        if(m->shift) o(c, "shll\t$%d,%%edx", m->shift);
+        if(m->unit == 3) {
+            oi(c, "andw", (int)(~placed & 0xffff), a, 0);
+            oe(c, "orw\t%dx,", a, 0, "");
+            o(c, "shrl\t$16,%%edx");
+        }
+        else {
+            oi(c, "andl", imm32((i64)~placed), a, 0);
+            oe(c, "orl\t%edx,", a, 0, "");
+            o(c, "movl\t%%eax,%%edx");
+            o(c, "shrl\t$%d,%%edx", 32 - m->shift);     /* five bytes: the field does not start on one */
+        }
+        oi(c, "andb", (int)(~(placed >> (m->unit == 3 ? 16 : 32)) & 0xff), a, m->unit - 1);
+        oe(c, "orb\t%dl,", a, m->unit - 1, "");
+        extract_bits(c, m, 0);
+        return;
+    }
     if(m->shift) o(c, "shll\t$%d,%%eax", m->shift);
     oe(c, m->unit == 1 ? "movzbl\t" : m->unit == 2 ? "movzwl\t" : "movl\t", a, 0, ",%edx");
-    o(c, "andl\t$%d,%%edx", imm32(~((u64)mask << m->shift)));
+    o(c, "andl\t$%d,%%edx", imm32((i64)~placed));
     o(c, "orl\t%%eax,%%edx");
     oe(c, m->unit == 1 ? "movb\t%dl," : m->unit == 2 ? "movw\t%dx," : "movl\t%edx,", a, 0, "");
-    extract_field(c, m);
+    extract_bits(c, m, m->shift);
 }
 
 static struct member *field_of(struct node *n) {
@@ -421,7 +480,8 @@ static void cast_code(struct cc *c, struct type *from, struct type *to) {
         return;
     }
     if(tc == C_I64) {
-        if(fc == C_I32) o(c, c1_is_unsigned(from) ? "xorl\t%%edx,%%edx" : "cltd");
+        /* a pointer widens as a signed number does: GCC's choice, and its objects are what this is linked with */
+        if(fc == C_I32) o(c, c1_is_unsigned(from) && from->kind != TY_PTR ? "xorl\t%%edx,%%edx" : "cltd");
         else if(fc == C_FP) {
             if(to->kind == TY_LLONG) fp_to_int(c, 1);
             else {
@@ -478,10 +538,47 @@ static void cast_code(struct cc *c, struct type *from, struct type *to) {
             o(c, "jns\t.L%d", l1);
             oe(c, "fadds\t", &a, 0, "");
             label(c, l1);
-            fp_round(c, to);
         }
     }
-    else if(c1_prec(to) < c1_prec(from)) fp_round(c, to);
+    else {
+        if(c1_prec(to) < c1_prec(from)) fp_round(c, to);
+        return;
+    }
+    /* From an integer the value is its type's at once, asked for or not (as GCC has it): fild read every bit,
+       so a type with fewer than the integer has is rounded to. */
+    if(c1_size(from) * 8 > c1_prec(to)) fp_round(c, to);
+}
+
+/* 1 when n's value is known to have no more precision than the floating type t holds, so that rounding it to
+   t would change nothing. A floating value is worked out in the x87's 80 bits whatever its type (C99's
+   FLT_EVAL_METHOD 2); what comes out of an object, a call, an assignment or a written cast has its type's. */
+static int is_rounded(struct node *n, struct type *t) {
+    int p = c1_prec(t);
+
+    for(;;) {
+        switch(n->op) {
+        case N_FCON:
+            return fp_fits(n->f, t);
+        case N_VAR: case N_DEREF: case N_MEMBER: case N_COMPOUND: case N_ASSIGN: case N_ASSIGNOP: case N_POSTINC:
+        case N_CALL:
+            return c1_prec(n->ty) <= p;
+        case N_CAST:
+            if(!c1_is_fp(n->a->ty))             /* from an integer: rounded to its type, or exact in the integer's bits */
+                return c1_prec(n->ty) <= p || c1_size(n->a->ty) * 8 <= p;
+            if(n->explicit_cast || c1_prec(n->ty) < c1_prec(n->a->ty)) return c1_prec(n->ty) <= p;
+            n = n->a;                           /* widened without being asked: as precise as it was */
+            break;
+        case N_COMMA:
+            n = n->b;
+            break;
+        case N_COND:
+            if(!is_rounded(n->a, t)) return 0;  /* as deep as the tree is high */
+            n = n->b;
+            break;
+        default:
+            return 0;
+        }
+    }
 }
 
 /* --- operations --------------------------------------------------------------------------- */
@@ -1031,6 +1128,7 @@ static void gen_value_of_branch(struct cc *c, struct node *n) {
 
 static void gen_expr(struct cc *c, struct node *n) {
     struct member *bf;
+    struct type *t;
     struct ea a;
     int l1, l2, k;
 
@@ -1047,8 +1145,8 @@ static void gen_expr(struct cc *c, struct node *n) {
             a.label = NULL;
             a.reg = NULL;
             a.disp = 0;
-            a.lab = fp_const(c, n->ty, n->f);
-            load(c, n->ty, &a);
+            a.lab = fp_const(c, n->f, &t);
+            load(c, t, &a);
         }
         break;
     case N_VAR: case N_DEREF: case N_MEMBER: case N_COMPOUND: case N_STR:
@@ -1073,6 +1171,10 @@ static void gen_expr(struct cc *c, struct node *n) {
         else {
             gen_expr(c, n->a);
             cast_code(c, n->a->ty, n->ty);
+            /* a cast that was written rounds to its type; cast_code() has done it where the type narrows */
+            if(n->explicit_cast && c1_is_fp(n->ty) && c1_is_fp(n->a->ty) && c1_prec(n->ty) >= c1_prec(n->a->ty)
+               && !is_rounded(n->a, n->ty))
+                fp_round(c, n->ty);
         }
         break;
     case N_NEG:
@@ -1208,8 +1310,11 @@ static void gen_discard(struct cc *c, struct node *n) {
         gen_discard(c, n->a);
         gen_discard(c, n->b);
         return;
-    case N_ICON: case N_FCON: case N_VAR: case N_STR:
+    case N_ICON: case N_FCON: case N_STR:
         return;
+    case N_VAR:
+        if(!(n->ty->qual & Q_VOLATILE)) return;
+        break;                                  /* reading it is what the statement is for */
     default:
         break;
     }
@@ -1311,6 +1416,10 @@ static void init_piece(struct cc *c, struct sym *s, struct init *i) {
     a.lab = 0;
     a.reg = "%ebp";
     a.disp = s->offset + i->off;
+    if(!i->e) {                                 /* a later initialiser takes this subobject over: zeroes first */
+        if(c1_size(i->ty) > 0) zero_fill(c, &a, c1_size(i->ty));
+        return;
+    }
     if(i->e->op == N_STR && i->ty->kind == TY_ARRAY) {
         size = c1_size(i->ty);
         if(i->e->s->len < size) size = i->e->s->len;
@@ -1334,7 +1443,7 @@ static void object_init(struct cc *c, struct sym *s, struct init *init) {
     struct ea a;
     int size = c1_size(s->ty), whole;
 
-    whole = init && !init->next && !init->off && !init->bf && c1_size(init->ty) == size
+    whole = init && !init->next && init->e && !init->off && !init->bf && c1_size(init->ty) == size
             && !(init->e->op == N_STR && init->e->s->len < size);
     if(!whole && size > 0) {
         a.label = NULL;
@@ -1400,6 +1509,7 @@ static void gen_return(struct cc *c, struct stmt *s) {
         if(ret->kind == TY_VOID) gen_discard(c, s->e);
         else {
             gen_expr(c, s->e);
+            if(cls(ret) == C_FP && !is_rounded(s->e, ret)) fp_round(c, ret);     /* a result has its type's precision */
             if(cls(ret) == C_AGG) {
                 o(c, "movl\t8(%%ebp),%%ecx");   /* where the caller wants the result */
                 copy(c, c1_size(ret));

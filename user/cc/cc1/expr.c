@@ -84,7 +84,7 @@ static struct node *fcon(struct cc *c, struct type *ty, const struct fpv *v) {
     struct node *n = c1_node(c, N_FCON, ty, NULL, NULL);
 
     n->f = c1_talloc(c, sizeof(*n->f));
-    c1_fp_round(n->f, v, c1_prec(ty));
+    *n->f = *v;                                 /* in the x87's 64 bits of mantissa, whatever ty is: see c1_cast() */
     return n;
 }
 
@@ -107,6 +107,17 @@ int c1_is_null(struct node *n) {
 
 static int is_bitfield(struct node *n) {
     return n->op == N_MEMBER && n->m->bits >= 0;
+}
+
+/* The bit-field whose value n is, if it is one's: the member itself, and (as GCC has it, where the standard
+   does not say) what an assignment to it, its ++ or --, or a comma ending in any of these yields. */
+static struct member *field_value(struct node *n) {
+    for(;;) {
+        if(n->op == N_MEMBER) return n->m->bits >= 0 ? n->m : NULL;
+        if(n->op == N_ASSIGN || n->op == N_ASSIGNOP || n->op == N_POSTINC) n = n->a;
+        else if(n->op == N_COMMA) n = n->b;
+        else return NULL;
+    }
 }
 
 /* The address of n as a node of type ty. The address of a member of what a constant points to is a constant:
@@ -137,6 +148,13 @@ static int same_type(struct type *a, struct type *b) {
     return c1_compat(a, b);
 }
 
+/* The integer v of type from as one of type to, before to's own wrapping: a pointer widens as a signed
+   number does, which is what GCC documents for it. */
+i64 c1_int_to_int(struct type *from, struct type *to, i64 v) {
+    if(from->kind == TY_PTR && c1_is_64(to) && (v & 0x80000000u)) return v | ~(i64)0xffffffffu;
+    return v;
+}
+
 struct node *c1_cast(struct cc *c, struct type *ty, struct node *n, int explicit_cast) {
     struct type *from = n->ty;
     struct node *r;
@@ -149,17 +167,25 @@ struct node *c1_cast(struct cc *c, struct type *ty, struct node *n, int explicit
         return r;
     }
     if(!explicit_cast && same_type(ty, from)) return n;
+    /* A floating value is worked out in the x87's 80 bits whatever its type (C99's FLT_EVAL_METHOD 2), constants
+       too, and is rounded to its type by a cast, an assignment, an argument and a return. So only a cast that
+       was written rounds a floating constant here; c1_convert_assign() does it for the other three. An integer
+       made floating is rounded to its type always: that is GCC's reading, and GCC is the reference. */
     if(n->op == N_ICON) {
-        if(c1_is_int(ty) || ty->kind == TY_PTR) return c1_icon(c, ty, n->i);
+        if(c1_is_int(ty) || ty->kind == TY_PTR) return c1_icon(c, ty, c1_int_to_int(from, ty, n->i));
         if(c1_is_fp(ty)) {
-            c1_fp_from_int(&v, n->i, c1_is_unsigned(from), c1_prec(ty));
+            c1_fp_from_int(&v, n->i, c1_is_unsigned(from), c1_prec(ty));        /* an integer becomes its new type exactly */
             return fcon(c, ty, &v);
         }
     }
     if(n->op == N_FCON) {
         if(ty->kind == TY_BOOL) return c1_icon(c, ty, n->f->kind != FP_ZERO);
         if(c1_is_int(ty)) return c1_icon(c, ty, c1_fp_to_int(n->f, ty->kind == TY_ULLONG));
-        if(c1_is_fp(ty)) return fcon(c, ty, n->f);
+        if(c1_is_fp(ty)) {
+            if(explicit_cast) c1_fp_round(&v, n->f, c1_prec(ty));
+            else v = *n->f;
+            return fcon(c, ty, &v);
+        }
     }
     r = c1_node(c, N_CAST, ty, n, NULL);
     if(r->op != N_ERR) r->explicit_cast = (unsigned char)explicit_cast;
@@ -168,8 +194,11 @@ struct node *c1_cast(struct cc *c, struct type *ty, struct node *n, int explicit
 
 /* The integer promotions; a bit-field narrower than int is an int whatever it was declared as. */
 static struct node *int_promote(struct cc *c, struct node *n) {
+    struct member *m;
+
     if(!c1_is_int(n->ty)) return n;
-    if(is_bitfield(n) && (n->m->bits < 32 || !c1_is_unsigned(n->ty))) return c1_cast(c, c->basic[TY_INT], n, 0);
+    m = field_value(n);
+    if(m && (m->bits < 32 || !c1_is_unsigned(n->ty))) return c1_cast(c, c->basic[TY_INT], n, 0);
     return c1_cast(c, c1_promote(c, n->ty), n, 0);
 }
 
@@ -189,7 +218,16 @@ struct node *c1_convert_assign(struct cc *c, struct type *ty, struct node *n, co
     n = c1_rvalue(c, n);
     if(n->op == N_ERR) return n;
     from = n->ty;
-    if(c1_is_arith(ty) && c1_is_arith(from)) return c1_cast(c, ty, n, 0);
+    if(c1_is_arith(ty) && c1_is_arith(from)) {
+        n = c1_cast(c, ty, n, 0);
+        if(n->op == N_FCON && c1_is_fp(ty)) {   /* as if by assignment: to the type's own precision */
+            struct fpv v;
+
+            c1_fp_round(&v, n->f, c1_prec(ty));
+            if(v.kind != n->f->kind || v.exp != n->f->exp || v.man != n->f->man) n = fcon(c, ty, &v);
+        }
+        return n;
+    }
     if(ty->kind == TY_BOOL && from->kind == TY_PTR) return c1_cast(c, ty, n, 0);
     if(ty->kind == TY_PTR) {
         if(c1_is_null(n)) return c1_cast(c, ty, n, 0);
@@ -220,7 +258,7 @@ struct node *c1_convert_assign(struct cc *c, struct type *ty, struct node *n, co
 
 /* --- folding ------------------------------------------------------------------------------ */
 
-static int fold_int(struct type *t, int op, i64 x, i64 y, i64 *r) {
+int c1_fold_int(struct type *t, int op, i64 x, i64 y, i64 *r) {
     int uns = c1_is_unsigned(t), sh = (int)(y & (c1_is_64(t) ? 63 : 31));
     u64 ux = (u64)x, uy = (u64)y, ur;
 
@@ -260,7 +298,7 @@ static int is_compare(int op) {
 
 static struct node *fold_fp(struct cc *c, struct type *t, int op, struct node *l, struct node *r) {
     struct fpv v;
-    int cmp, prec = c1_prec(t);
+    int cmp, prec = PREC_LDOUBLE;               /* as the x87 will work it out, whatever t is */
 
     switch(op) {
     case N_ADD: c1_fp_add(&v, l->f, r->f, prec); break;
@@ -315,7 +353,7 @@ static struct node *arith_op(struct cc *c, int op, struct node *l, struct node *
     l = c1_cast(c, t, l, 0);
     r = c1_cast(c, t, r, 0);
     if((op == N_DIV || op == N_MOD) && r->op == N_ICON && !r->i) c1_warn(c, "division by zero");
-    else if(l->op == N_ICON && r->op == N_ICON && fold_int(t, op, l->i, r->i, &v))
+    else if(l->op == N_ICON && r->op == N_ICON && c1_fold_int(t, op, l->i, r->i, &v))
         return c1_icon(c, is_compare(op) ? c->basic[TY_INT] : t, v);
     if(l->op == N_FCON && r->op == N_FCON) return fold_fp(c, t, op, l, r);
     n = c1_node(c, op, is_compare(op) ? c->basic[TY_INT] : t, l, r);
@@ -348,7 +386,7 @@ static struct node *ptr_add(struct cc *c, int op, struct node *p, struct node *i
     i64 v;
 
     i = scale(c, i, step_of(c, p->ty));
-    if(p->op == N_ICON && i->op == N_ICON && fold_int(c->basic[TY_UINT], op, p->i, i->i, &v)) return c1_icon(c, t, v);
+    if(p->op == N_ICON && i->op == N_ICON && c1_fold_int(c->basic[TY_UINT], op, p->i, i->i, &v)) return c1_icon(c, t, v);
     return c1_node(c, op, t, p, i);
 }
 
@@ -372,7 +410,7 @@ static struct node *shift(struct cc *c, int op, struct node *l, struct node *r) 
 
     l = int_promote(c, l);
     r = c1_cast(c, c->basic[TY_INT], int_promote(c, r), 0);     /* only the count's low bits ever matter */
-    if(l->op == N_ICON && r->op == N_ICON && fold_int(l->ty, op, l->i, r->i, &v)) return c1_icon(c, l->ty, v);
+    if(l->op == N_ICON && r->op == N_ICON && c1_fold_int(l->ty, op, l->i, r->i, &v)) return c1_icon(c, l->ty, v);
     return c1_node(c, op, l->ty, l, r);
 }
 
@@ -398,7 +436,7 @@ static struct node *compare(struct cc *c, int op, struct node *l, struct node *r
         c1_error(c, "these operands cannot be compared with '%s'", op_name(op));
         return c->err;
     }
-    if(l->op == N_ICON && r->op == N_ICON && fold_int(c->basic[TY_UINT], op, l->i, r->i, &v))
+    if(l->op == N_ICON && r->op == N_ICON && c1_fold_int(c->basic[TY_UINT], op, l->i, r->i, &v))
         return c1_icon(c, c->basic[TY_INT], v);
     n = c1_node(c, op, c->basic[TY_INT], l, r);
     return n;
@@ -644,6 +682,7 @@ static struct node *call(struct cc *c, struct node *fn) {
     struct type *ft, *ret;
     struct node *n, *args = NULL, *a;
     int count = 0, bad = 0, height = 0, nparams;
+    i64 bytes = 0;
 
     if(fn->ty->kind == TY_FUNC) ft = fn->ty;
     else {
@@ -672,6 +711,16 @@ static struct node *call(struct cc *c, struct node *fn) {
             a->next = args;                     /* the last one first: the order they are pushed in */
             args = a;
             if(a->height > height) height = a->height;
+            if(c1_is_agg(a->ty) && c1_align(a->ty) > 4) {
+                c1_error(c, "an argument of a type aligned more strictly than 4 bytes is not supported");
+                bad = 1;
+            }
+            bytes += ((i64)c1_size(a->ty) + 3) / 4 * 4;
+            if(bytes > MAX_OBJECT / 2) {
+                c1_error(c, "the arguments of the call are too large together");
+                bytes = 0;
+                bad = 1;
+            }
         }
         count++;
         if(!c1_accept(c, ',')) break;
@@ -774,7 +823,7 @@ static struct node *va_arg_expr(struct cc *c) {
     c1_expect(c, ')');
     size = c1_size(ty);
     if(ap->op == N_ERR) return ap;
-    if(size < 0 || ty->kind == TY_ARRAY || ty->kind == TY_FUNC) {
+    if(size < 0 || ty->kind == TY_ARRAY || ty->kind == TY_FUNC || c1_align(ty) > 4) {
         c1_error(c, "va_arg of a type that is never passed");
         return c->err;
     }
@@ -846,7 +895,17 @@ static struct node *offset_of(struct cc *c) {
                 c1_error(c, "offsetof: an index into something that is not an array");
                 break;
             }
-            if(c1_const_int(c, &v)) total += v * c1_size(ty->base);
+            if(c1_const_int(c, &v)) {
+                if(v < 0 || v > MAX_OBJECT) {
+                    c1_error(c, "offsetof: an index no object has");
+                    v = 0;
+                }
+                total += v * c1_size(ty->base);
+                if(total > MAX_OBJECT) {
+                    c1_error(c, "offsetof: an offset no object has");
+                    total = 0;
+                }
+            }
             c1_expect(c, ']');
             ty = ty->base;
         }
@@ -878,6 +937,7 @@ static struct node *compound_literal(struct cc *c, struct type *ty) {
     n->sym = s;
     n->init = init;
     for(i = init; i; i = i->next) {
+        if(!i->e) continue;                     /* "zeroes again": nothing to work out */
         if(i->e->fpneed > need) need = i->e->fpneed;
         if(i->e->height > height) height = i->e->height;
     }
@@ -899,8 +959,14 @@ static struct node *primary(struct cc *c) {
 
             c1_next(c);
             if(c->tok.kind == '(') {
+                int level = c->level;
+
                 c1_warn(c, "'%s' is called without being declared: taken as a function that returns int", id->name);
+                /* declared for the rest of the file, as int f(): a definition that comes later and does not go with
+                   that (a float or a char parameter, which these calls pass promoted) is then refused */
+                c->level = 0;
                 s = c1_declare(c, id, SK_FUNC, c1_func(c, c->basic[TY_INT]));
+                c->level = level;
                 s->ty->oldstyle = 1;
                 s->label = id->name;
                 s->linkage = LINK_EXTERNAL;
@@ -1102,7 +1168,10 @@ static struct node *unary(struct cc *c) {
             return c->err;
         }
         n = int_promote(c, n);
-        if(kind == '+') return c1_cast(c, n->ty, n, 1);         /* the same value, and no lvalue */
+        if(kind == '+') {                                       /* the same value, and no lvalue */
+            if(n->op == N_ICON || n->op == N_FCON) return n;
+            return c1_node(c, N_CAST, n->ty, n, NULL);          /* not a written cast: it rounds nothing */
+        }
         if(n->op == N_ICON) return c1_icon(c, n->ty, kind == '-' ? (i64)((u64)0 - (u64)n->i) : ~n->i);
         if(n->op == N_FCON) {
             struct fpv v = *n->f;
