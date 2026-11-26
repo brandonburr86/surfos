@@ -1,0 +1,9 @@
+Under -n a target whose commands would have run counts as made for the rules after it.
+@file Makefile
+%: %.sh
+	@echo any $@; touch $@
+%.out: %.gen
+	@echo out $@
+@touch x.gen.sh
+@run -r -n x.gen x.out
+@run -r x.gen x.out

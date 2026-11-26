@@ -1,0 +1,26 @@
+Rules that make names longer and longer (%.a: %.a.a) end by themselves: no rule twice in a chain.
+@file Makefile
+all: x.c x.a
+%.a: %.d
+	@echo r0 $@ from $^
+%.a: %.a.a
+	@echo r1 $@ from $^
+%.d: %.d.a
+	@echo r2 $@ from $^
+%.b: %.b
+	@echo r3 $@ from $^
+%.a: %.c common
+	@echo r4 $@ from $^
+%.a: %.a.d
+	@echo r5 $@ from $^
+%.d: %.a
+	@echo r6 $@ from $^
+%.b: %.b.a
+	@echo r7 $@ from $^
+%.c: %.a %.c
+	@echo r8 $@ from $^
+%.c: %.b
+	@echo r9 $@ from $^
+@touch x.b y.d px.a px.a.d px.b px.b.d x common
+@run x.c x.a
+@run -n x.a x.c

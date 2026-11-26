@@ -203,8 +203,10 @@ static int flag_letter(struct mk_cmdline *c, int ch, struct tc_diag *d) {
    makefile added to that, or what another make left in the environment.
 
    - A word with no - in front and an = in it is a macro, wherever it stands.
-   - The first word, when it has neither, is letters, but only when every one of them is a letter
-     this make writes there (or t, which is refused): "Oline" is nobody's dry run.
+   - The first word, when it has neither, is a word of flags when every character of it is a
+     letter GNU make writes there for an option that takes no argument (GNU 3.81 writes "Rrn" for
+     -nR): then each letter that is this make's sets its flag, t is refused, and the others are
+     passed over one by one. A word with any other character ("Oline") is no word of flags.
    - A word with one - is letters, up to the first that takes an argument in GNU make (-I -O -l
      -o -W -j -f -C -E): what follows that letter in the word is its argument, or the next word
      is when nothing follows, and both are passed over whole, since "-Oline" is no -n and
@@ -212,17 +214,19 @@ static int flag_letter(struct mk_cmdline *c, int ch, struct tc_diag *d) {
    - A word with -- is one of this make's long names, --touch (refused), or nobody's.
    - -- alone is only where the macros begin, as this make writes it: a makefile's
      "MAKEFLAGS += -k" lands after it when the command line had a macro, and is an option all the
-     same. */
+     same. A macro of the command line whose name begins with - (make -- -n=1) is written with a
+     \ before it, and a word that begins with a \ is never an option. */
 int mk_flags_parse(struct mk_cmdline *c, const char *s, struct tc_diag *d) {
     struct tc_buf w;
     const char *o;
-    int first = 1, skip = 0, r = 0;
+    int first = 1, skip = 0, plain, r = 0;
 
     tc_buf_init(&w);
     while(*s && !r) {
         while(*s == ' ') s++;
         if(!*s) break;
         w.len = 0;
+        plain = *s == '\\';                     /* a \ before the first character: the word is no option, whatever it begins with */
         for(; *s && *s != ' '; s++) {
             if(*s == '\\' && s[1]) s++;
             tc_buf_putc(&w, *s);
@@ -231,9 +235,9 @@ int mk_flags_parse(struct mk_cmdline *c, const char *s, struct tc_diag *d) {
             tc_say(d, TC_FATAL, NULL, 0, "*** out of memory.  Stop.");
             r = 2;
         } else if(skip) skip = 0;               /* the argument of the letter before it */
-        else if(w.p[0] != '-') {
+        else if(w.p[0] != '-' || plain) {
             if(is_macro(w.p)) r = list_add(&c->defs, w.p, w.len, d) ? 2 : 0;
-            else if(first && strspn(w.p, "nskBqirewt") == w.len) for(o = w.p; *o && !r; o++) r = flag_letter(c, *o, d);
+            else if(first && strspn(w.p, "bBdehikLmnpqrRsStvw") == w.len) for(o = w.p; *o && !r; o++) r = flag_letter(c, *o, d);
         } else if(w.p[1] != '-') {
             for(o = w.p + 1; *o && !r; o++) {
                 if(strchr("IOlWojfCE", *o)) {
@@ -266,9 +270,10 @@ int mk_flags_reread(struct mk *m, struct mk_cmdline *c) {
     mk_cmdline_init(&now);
     now.o = c->o;
     now.print_dir = c->print_dir;
-    if(v->recursive ? mk_expand(m, v->value, strlen(v->value), &b) : tc_buf_puts(&b, v->value)) r = 2;
-    else if(tc_buf_terminate(&b)) { mk_nomem(m); r = 2; }
-    else r = mk_flags_parse(&now, b.p, m->diag);
+    if(v->recursive) r = mk_expand(m, v->value, strlen(v->value), &b) ? 2 : 0;
+    else tc_buf_puts(&b, v->value);
+    if(tc_buf_terminate(&b)) { mk_nomem(m); r = 2; }
+    if(!r) r = mk_flags_parse(&now, b.p, m->diag);
     if(!r) {
         now.o.env_overrides = c->o.env_overrides;
         c->o = now.o;
@@ -302,7 +307,7 @@ int mk_flags_text(const struct mk_cmdline *c, struct tc_buf *out) {
     for(i = 0; i < c->defs.n; i++) {
         tc_buf_putc(out, ' ');
         for(s = c->defs.v[i]; *s; s++) {
-            if(*s == ' ' || *s == '\\') tc_buf_putc(out, '\\');
+            if(*s == ' ' || *s == '\\' || (*s == '-' && s == c->defs.v[i])) tc_buf_putc(out, '\\');
             tc_buf_putc(out, *s);
         }
     }

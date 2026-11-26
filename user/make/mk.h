@@ -50,8 +50,8 @@ This source is in the language SurfOS's own compiler takes (the brief, "It compi
 #define MK_INCLUDE_DEPTH 16
 #define MK_COND_DEPTH    64                     /* conditionals inside conditionals */
 #define MK_GRAPH_DEPTH   200                    /* a target's prerequisite's prerequisite's ... */
-#define MK_CHAIN_DEPTH   8                      /* implicit rules one after another */
-#define MK_SEARCH_MAX    1000000L               /* rules looked at in the search for one target's rule */
+#define MK_SEARCH_MAX    5000000L               /* steps of the search for one target's implicit rule: a net, never a decision */
+#define MK_CHAIN_NET     2000                   /* implicit rules one after another: the stack's net, likewise */
 #define MK_GLOB_MAX      4096                   /* names one wildcard gives */
 #define MK_CALL_ARGS     32                     /* $(call)'s arguments, and or's and and's */
 #define MK_STEP          2                      /* seconds: FAT's step for a file's time */
@@ -78,6 +78,10 @@ struct mk_host {
     /* For the commands: name gets the value, or with NULL leaves the environment. 0 or negative. */
     int (*setenv)(void *ctx, const char *name, const char *value);
     int (*remove)(void *ctx, const char *path);                 /* .DELETE_ON_ERROR: 0 or negative */
+    /* The file system finds a file whatever the case of its name (FAT): then an implicit rule's source is
+       taken by the spelling its folder has, read through list, so that x.S is never the .s rule's. 0 on a
+       host where the other makes go by the name the rule asked for. */
+    int folds_case;
 };
 
 struct mk_opts {
@@ -186,7 +190,6 @@ struct mk_dep {
 };
 
 enum { MK_NEW, MK_BUSY, MK_DONE };
-enum { MK_UNASKED, MK_CAN, MK_CANNOT };
 
 struct mk_file {
     struct mk_file *hnext;
@@ -198,27 +201,32 @@ struct mk_file {
     unsigned long mtime;
     unsigned long mark;         /* against a name twice in $^ */
     unsigned char is_target;    /* a rule names it at the left */
-    unsigned char mentioned;    /* a rule names it at all: it "ought to exist" */
+    unsigned char mentioned;    /* it "ought to exist": a makefile's rule names it, it is a goal, or a rule in force needs it */
     unsigned char phony, silent, ignore;
     unsigned char precious;     /* .PRECIOUS: never deleted, whatever .DELETE_ON_ERROR says */
     unsigned char state;        /* MK_NEW, MK_BUSY, MK_DONE */
     unsigned char failed;
     unsigned char stat_done, exists;
     unsigned char newest;       /* remade just now, as far as anything that depends on it goes */
-    unsigned char searched;     /* the implicit rule search was made */
-    unsigned char can;          /* as a rule's missing prerequisite: MK_CAN be made by a rule, MK_CANNOT, or not asked yet */
-    unsigned char looking;      /* that is being worked out now */
+    unsigned char searched;     /* the implicit rule search was made (or a search for a target above gave it its rule) */
+    unsigned char spelled;      /* on a host that folds case: the folder has the name in exactly this spelling */
+    unsigned char impossible;   /* its search as a rule's missing prerequisite failed once: never made by an implicit rule in this run */
     unsigned char suffix_rule;  /* ".c.o": a rule's name, no file */
     unsigned char is_goal;
 };
 
 struct mk_prule {               /* a pattern rule: one target with a % in it */
-    struct mk_prule *next;
+    struct mk_prule *next;      /* in the makefiles' order */
     char *target;
     struct mk_pdep *deps;
     struct mk_cmd *cmd;
     unsigned char any;          /* the target is % alone */
     unsigned char in_use;       /* in the chain being tried: not twice */
+    /* set when the last makefile is read (mk_rules_index()): */
+    unsigned long seq;          /* its place in that order */
+    const char *post;           /* the target's text after the %, post_len bytes */
+    size_t post_len;
+    struct mk_prule *chain;     /* the next rule in its bucket of by_post, or of the others */
 };
 
 struct mk_pdep {
@@ -239,6 +247,8 @@ struct mk {
     struct mk_macro *macros[MK_HASH], *macro_first, *macro_last;
     struct mk_file *files[MK_HASH], *file_first, *file_last;
     struct mk_prule *prules, *prules_tail;
+    struct mk_prule **by_post;                  /* MK_HASH buckets: the rules "%suffix", by the suffix */
+    struct mk_prule *others;                    /* the rest: a prefix before the %, a / in it, or % alone */
     struct mk_cmd *default_cmd;                 /* .DEFAULT's */
     struct tc_buf suffixes;                     /* .SUFFIXES: each followed by a 0 */
     struct mk_file *goal;                       /* the first target of the makefiles */
@@ -263,9 +273,10 @@ struct mk {
     struct mk_file *cur;                        /* the target whose recipe is expanded: $@ and the rest */
 
     /* building */
-    long search_steps;                          /* rules looked at for the target being searched for */
+    long search_steps;                          /* steps of the search for the target being searched for */
+    long search_max;                            /* its net, MK_SEARCH_MAX (a test sets a smaller one) */
     long search_total;                          /* and in the whole run (a test reads it) */
-    int search_over, chain_cut;                 /* that search passed MK_SEARCH_MAX; it was cut at MK_CHAIN_DEPTH */
+    int search_over, search_deep;               /* that search passed MK_SEARCH_MAX, or MK_CHAIN_NET */
     long ncmds;                                 /* commands run, or said under -n */
     int question_hit;
     int future_said;

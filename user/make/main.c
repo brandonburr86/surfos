@@ -155,9 +155,17 @@ static int host_remove(void *ctx, const char *path) {
     return remove(path) < 0 ? -1 : 0;
 }
 
+/* SurfOS's volumes are FAT, which finds a file whatever the case of its name: a rule's source goes by the spelling its
+   folder has (mk.h). The host tool goes by the name the rule asked for, as the other makes there do. */
+#ifdef MK_HOST_POSIX
+#define MK_FOLDS_CASE 0
+#else
+#define MK_FOLDS_CASE 1
+#endif
+
 static const struct mk_host host = {
     NULL, host_load, host_mtime, host_now, host_wait, host_run, host_shell, host_list, host_print, host_setenv,
-    host_remove
+    host_remove, MK_FOLDS_CASE
 };
 
 static const char help[] =

@@ -1,0 +1,31 @@
+The rule chosen for a target does not depend on which goal is asked for first.
+@file Makefile
+.SECONDARY:
+%.a: %.s1
+	@echo $@ from $<
+%.a: %.alt
+	@echo $@ from $<
+%.alt: %.src
+	@echo $@ from $<
+%.s1: %.s2
+	@echo $@ from $<
+%.s2: %.s3
+	@echo $@ from $<
+%.s3: %.s4
+	@echo $@ from $<
+%.s4: %.s5
+	@echo $@ from $<
+%.s5: %.s6
+	@echo $@ from $<
+%.s6: %.s7
+	@echo $@ from $<
+%.s7: %.s8
+	@echo $@ from $<
+%.s8: %.s9
+	@echo $@ from $<
+%.s9: %.s10
+	@echo $@ from $<
+@touch y.s10 y.src
+@run -r -n y.a y.s3
+@run -r -n y.s3 y.a
+@run -r y.s3 y.a

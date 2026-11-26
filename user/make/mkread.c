@@ -618,7 +618,10 @@ static int special(struct reader *r, const char *t, const struct tc_buf *deps) {
                for every target made by an implicit rule with that target pattern (mk_implicit() marks them).
                With no names it says nothing (unlike .SILENT and .IGNORE). */
             if(precious && strchr(s, '%')) {
-                if(tc_buf_put(&m->precious, s, strlen(s) + 1)) { mk_nomem(m); break; }
+                const char *pat = s;
+
+                while(pat[0] == '.' && pat[1] == '/') pat += 2;         /* "./%.o" is "%.o", as for any name */
+                if(tc_buf_put(&m->precious, pat, strlen(pat) + 1)) { mk_nomem(m); break; }
                 continue;
             }
             f = mk_file_get(m, s, strlen(s), 1);

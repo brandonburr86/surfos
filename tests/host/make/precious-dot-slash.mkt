@@ -1,0 +1,9 @@
+./%.o in .PRECIOUS is %.o.
+@file Makefile
+.DELETE_ON_ERROR:
+.PRECIOUS: ./%.o
+all: a.o
+%.o: %.c
+	echo data > $@; false
+@touch a.c
+@run

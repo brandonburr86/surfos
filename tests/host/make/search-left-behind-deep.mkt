@@ -1,0 +1,30 @@
+The same three rules deep: x.d and x.h stay (x.g and x.i take them), x.a does not.
+@file Makefile
+.SECONDARY:
+%.e: %.a common
+	@echo $@ from $^; touch $@
+%.a: %.d
+	@echo $@ from $^; touch $@
+%.d: %.h
+	@echo $@ from $^; touch $@
+%.h: %.src
+	@echo $@ from $^; touch $@
+%.e: %.k
+	@echo $@ from $^; touch $@
+%.k: %.src
+	@echo $@ from $^; touch $@
+%.f: %.a
+	@echo $@ from $^; touch $@
+%.f: %.src
+	@echo $@ from $^; touch $@
+%.g: %.d
+	@echo $@ from $^; touch $@
+%.g: %.src
+	@echo $@ from $^; touch $@
+%.i: %.h
+	@echo $@ from $^; touch $@
+%.i: %.src
+	@echo $@ from $^; touch $@
+@touch x.src
+@run -r -n x.e x.f x.g x.i
+@run -r x.e x.f x.g x.i

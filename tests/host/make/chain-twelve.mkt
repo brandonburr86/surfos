@@ -1,0 +1,33 @@
+Twelve such rules with a file in the middle there: what is above it is made.
+@file Makefile
+.SECONDARY:
+all: x.s1
+%.s1: %.s2
+	cp $< $@
+%.s2: %.s3
+	cp $< $@
+%.s3: %.s4
+	cp $< $@
+%.s4: %.s5
+	cp $< $@
+%.s5: %.s6
+	cp $< $@
+%.s6: %.s7
+	cp $< $@
+%.s7: %.s8
+	cp $< $@
+%.s8: %.s9
+	cp $< $@
+%.s9: %.s10
+	cp $< $@
+%.s10: %.s11
+	cp $< $@
+%.s11: %.s12
+	cp $< $@
+%.s12: %.s13
+	cp $< $@
+@file x.s5
+s
+@run -r -n
+@run -r
+@run -r

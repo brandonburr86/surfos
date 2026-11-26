@@ -19,7 +19,11 @@ What is here is what GNU make cannot be asked (tests/test_make.py asks it the re
     memory", nothing crashes), and nothing left allocated after any run, good or bad;
   - makefiles damaged at random, from the corpus in tests/host/make/ (pass its folder): no run
     may crash, hang or leave memory behind;
-  - the command line and MAKEFLAGS.
+  - the command line and MAKEFLAGS;
+  - the rule search where a test needs a file system or a count of its own: the search's steps for
+    the shapes that must be quick, its two nets, a file system that folds case; and its written-out
+    cases with GNU make's answers, so that they are checked where no GNU make is (the many
+    generated makefiles are tests/test_make.py's, against GNU make itself).
 
     test_make [corpus-folder [long]]
 
@@ -155,12 +159,26 @@ static int h_load(void *ctx, const char *path, struct tc_buf *b) {
     return tc_buf_put(b, f->text, strlen(f->text)) ? -ENOMEM : 0;
 }
 
+static int fs_folds;            /* the file system finds a name in any case */
+
+static int same_folded(const char *a, const char *b) {
+    for(; *a && *b; a++, b++) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+
+        if(x >= 'A' && x <= 'Z') x += 'a' - 'A';
+        if(y >= 'A' && y <= 'Z') y += 'a' - 'A';
+        if(x != y) return 0;
+    }
+    return !*a && !*b;
+}
+
 static int h_mtime(void *ctx, const char *path, unsigned long *t) {
     struct ffile *f = fs_find(path);
     size_t n = strlen(path);
     int i;
 
     (void)ctx;
+    for(i = 0; !f && fs_folds && i < nfiles; i++) if(same_folded(files[i].name, path)) f = &files[i];
     if(f) {
         *t = f->mtime;
         return 1;
@@ -256,7 +274,13 @@ static int h_remove(void *ctx, const char *path) {
     return 0;
 }
 
-static const struct mk_host host = { NULL, h_load, h_mtime, h_now, h_wait, h_run, h_shell, h_list, h_print, h_setenv, h_remove };
+static const struct mk_host host = { NULL, h_load, h_mtime, h_now, h_wait, h_run, h_shell, h_list, h_print, h_setenv, h_remove, 0 };
+/* the same world on a file system that finds a file whatever the case of its name (fs_folds), told to make or not */
+static const struct mk_host folding_host = { NULL, h_load, h_mtime, h_now, h_wait, h_run, h_shell, h_list, h_print, h_setenv, h_remove, 1 };
+static const struct mk_host *the_host = &host;
+static long search_max;         /* not 0: the rule search's net for the runs that follow, to reach it */
+static int rereads;             /* make() also reads MAKEFLAGS back after the makefile, as main does */
+static long last_steps;         /* the rule search's steps in the last run */
 
 static void h_say(void *ctx, int kind, const char *file, int line, const char *text) {
     static const char *const word[] = { "", "warning: ", "error: ", "error: " };
@@ -276,6 +300,7 @@ static void reset_texts(void) {
    all back afterwards, or the run counts as failed. */
 static int make(const struct mk_opts *opts, const char *goals, const char *defs) {
     static const struct mk_opts none;
+    struct mk_cmdline cl;
     struct tc_diag d;
     struct mk *m;
     char *g = copy(goals ? goals : ""), *df = copy(defs ? defs : ""), *argv[32], *w, *eq;
@@ -287,16 +312,25 @@ static int make(const struct mk_opts *opts, const char *goals, const char *defs)
     memset(&d, 0, sizeof(d));
     d.say = h_say;
     d.max_errors = 1000000;
-    m = mk_new(&host, &d, opts ? opts : &none);
+    m = mk_new(the_host, &d, opts ? opts : &none);
     if(m) {
+        if(search_max) m->search_max = search_max;
         for(w = strtok(df, " "); w; w = strtok(NULL, " ")) {
             eq = strchr(w, '=');
             *eq = 0;
             mk_define(m, w, eq + 1, MK_O_CMDLINE, 1);
         }
         for(w = strtok(g, " "); w && n < 32; w = strtok(NULL, " ")) argv[n++] = w;
+        if(rereads) mk_define(m, "MAKEFLAGS", "", MK_O_DEFAULT, 1);
         status = mk_read(m, "Makefile", 0);
+        if(!status && rereads) {
+            mk_cmdline_init(&cl);
+            if(opts) cl.o = *opts;
+            status = mk_flags_reread(m, &cl);
+            mk_cmdline_free(&cl);
+        }
         if(!status) status = mk_build(m, (const char *const *)argv, n);
+        last_steps = m->search_total;
         mk_free(m);
     }
     if(tc_alloc_live != before) {
@@ -1056,7 +1090,6 @@ static void test_review2(void) {
     struct mk *m;
     char name[400];
     long steps = 0;
-    int i;
 
     memset(&o, 0, sizeof(o));
     memset(&d, 0, sizeof(d));
@@ -1106,34 +1139,7 @@ static void test_review2(void) {
     fs_put("x.a.in", "", 10);
     CHECK(make(&o, NULL, NULL) == 2);
     ERR("make: *** No rule to make target 'x.b', needed by 'all'.  Stop.\n");
-    /* a limit that is reached is a mistake with the target's name, whether the target is missing or only stale */
-    world();
-    b.len = 0;
-    tc_buf_puts(&b, ".PHONY: all\nall: a.o\n");
-    for(i = 0; i < 1100; i++) tc_buf_printf(&b, "%%.o: %%.s%d\n\tsay %d\n", i, i);
-    tc_buf_terminate(&b);
-    fs_put("Makefile", b.p, 1);
-    CHECK(make(&o, NULL, NULL) == 2);
-    CMDS("");
-    ERR("make: *** the search for a rule that makes 'a.o' took more than 1000000 steps.  Stop.\n");
-    fs_put("a.o", "", 100);
-    CHECK(make(&o, NULL, NULL) == 2);
-    OUT("");
-    ERR("make: *** the search for a rule that makes 'a.o' took more than 1000000 steps.  Stop.\n");
-    /* eight rules one after another are a chain; a ninth is said, not passed off as no rule */
-    world();
-    b.len = 0;
-    for(i = 0; i < 9; i++) tc_buf_printf(&b, "%%.a%d: %%.a%d\n\tsay a%d\n", i, i + 1, i);
-    tc_buf_terminate(&b);
-    fs_put("Makefile", b.p, 1);
-    fs_put("x.a9", "", 10);
-    CHECK(make(&o, "x.a1", NULL) == 0);
-    CMDS("say a8\nsay a7\nsay a6\nsay a5\nsay a4\nsay a3\nsay a2\nsay a1\n");
-    CHECK(make(&o, "x.a0", NULL) == 2);
-    ERR("make: *** a rule for 'x.a0' may need more than 8 implicit rules one after another.  Stop.\n");
-    fs_put("x.a0", "", 5);
-    CHECK(make(&o, "x.a0", NULL) == 2);
-    OUT("");
+    /* (the limits of that round are gone in the third: test_review3() has the nets that took their place) */
 
     /* N2: .PRECIOUS with a pattern keeps what a rule with that target pattern made, a suffix rule's too */
     world();
@@ -1201,7 +1207,7 @@ static void test_review2(void) {
     mk_cmdline_free(&c);
     mk_cmdline_init(&c);
     CHECK(mk_flags_parse(&c, "Oline", &d) == 0 && !c.o.dry_run && !c.o.ignore_errors && !c.o.env_overrides);
-    CHECK(mk_flags_parse(&c, "kRd", &d) == 0 && !c.o.keep_going);       /* not all this make's letters: none taken */
+    CHECK(mk_flags_parse(&c, "k/d", &d) == 0 && !c.o.keep_going);       /* no word of flags: none taken */
     CHECK(mk_flags_parse(&c, "ks", &d) == 0 && c.o.keep_going && c.o.silent);
     CHECK(mk_flags_parse(&c, "--touch", &d) == 2 && mk_flags_parse(&c, "nt", &d) == 2);
     CHECK(mk_flags_parse(&c, "n -- V=1 -s --frob=1 W=2", &d) == 0 && c.o.silent && c.defs.n == 2);
@@ -1214,13 +1220,428 @@ static void test_review2(void) {
     memset(name, 'n', 300);
     name[300] = 0;
     b.len = 0;
-    tc_buf_printf(&b, "X := $(shell nulend)\n@ = x\n-include %s\n$(info [$(X)] [$(call firstword)] [$(call subst,a)])\n"
+    tc_buf_printf(&b, "X := $(shell nulend)\n@ = x\n-include %s\n$(info [$(X)] [$(call firstword)] [$(call dir)])\n"
                       "all: ; say $(origin @) $@\n", name);
     tc_buf_terminate(&b);
     fs_put("Makefile", b.p, 1);
     CHECK(make(&o, NULL, NULL) == 0);
     OUT("[x] [] []\nsay automatic all\n");
     ERR("");
+    tc_buf_free(&b);
+}
+
+/* --- the third review: the rule search ---------------------------------------------------- */
+
+static int parse(struct mk_cmdline *c, const char *line);
+
+static void test_review3(void) {
+    struct mk_cmdline c;
+    struct tc_diag d;
+    struct tc_buf b;
+    struct mk_opts o;
+    long steps;
+    int i, k, mode;
+
+    memset(&o, 0, sizeof(o));
+    memset(&d, 0, sizeof(d));
+    d.say = h_say;
+    o.no_wait = 1;
+    tc_buf_init(&b);
+
+    /* 2: the rule found for a file in the middle of a chain is the one it is built by. Found from the top again,
+       px.d and x.d would take "%.d: %.f", whose x.f is made from x.d: a circle. */
+    world();
+    tick = 1;
+    o.no_builtin = 1;
+    fs_put("Makefile", "all: px.b\n%.d: %.f\n\tsay d-f $@\n\ttouch $@\n%.f: %.d\n\tsay f-d $@\n\ttouch $@\n"
+                       "%.d: %.e %.d.f\n\tsay d-e $@\n\ttouch $@\np%.e:\n\tsay e $@\n\ttouch $@\n"
+                       "p%.f: %\n\tsay pf $@ $<\n\ttouch $@\n%.b: %.f\n\tsay b $@\n\ttouch $@\n", 1);
+    fs_put("x.f", "", 10);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say e px.e\ntouch px.e\nsay d-f x.d\ntouch x.d\nsay pf px.d.f x.d\ntouch px.d.f\nsay d-e px.d\ntouch px.d\n"
+         "say f-d px.f\ntouch px.f\nsay b px.b\ntouch px.b\n");
+    ERR("make: Circular x.f <- x.d dependency dropped.\n");      /* x.f is there and has a rule from x.d: GNU says this too */
+    world();
+    tick = 1;
+    o.no_builtin = 0;
+    fs_put("Makefile", "all: x.b\n%.d: %.f\n\tsay d-f\n\ttouch $@\n%.f: %.d\n\tsay f-d\n\ttouch $@\n%.d: %.e\n\tsay d-e\n\ttouch $@\n"
+                       "%.e: %.src\n\tsay e\n\ttouch $@\n%.b: %.f\n\tsay b\n\ttouch $@\n", 1);
+    fs_put("x.src", "", 10);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say e\ntouch x.e\nsay d-e\ntouch x.d\nsay f-d\ntouch x.f\nsay b\ntouch x.b\n");
+    ERR("");
+
+    /* What GNU make does and its manual does not say (mkrule.c; GNU make 3.81 and 4.3 gave each of these outputs).
+       A rule that fails leaves behind what was found below its prerequisites: x.e's "%.e: %.a common" finds x.a
+       (from x.d, from x.src) and fails on "common"; x.a is forgotten, x.d stays a name that ought to exist, with
+       its rule. So x.g takes "%.g: %.d" and x.f does not take "%.f: %.a"; asked for before x.e, both take x.src. */
+    world();
+    tick = 1;
+    o.no_builtin = 1;
+    o.dry_run = 1;
+    fs_put("Makefile", "%.e: %.a common\n\tsay $@ from $^\n%.a: %.d\n\tsay $@ from $^\n%.d: %.src\n\tsay $@ from $^\n"
+                       "%.e: %.k\n\tsay $@ from $^\n%.k: %.src\n\tsay $@ from $^\n%.f: %.a\n\tsay $@ from $^\n"
+                       "%.f: %.src\n\tsay $@ from $^\n%.g: %.d\n\tsay $@ from $^\n%.g: %.src\n\tsay $@ from $^\n", 1);
+    fs_put("x.src", "", 10);
+    CHECK(make(&o, "x.e x.f x.g", NULL) == 0);
+    OUT("say x.k from x.src\nsay x.e from x.k\nsay x.f from x.src\nsay x.d from x.src\nsay x.g from x.d\n");
+    CHECK(make(&o, "x.f x.g x.e", NULL) == 0);
+    OUT("say x.f from x.src\nsay x.g from x.src\nsay x.k from x.src\nsay x.e from x.k\n");
+    ERR("");
+    /* A name that could not be made once cannot be made again: x.a fails as x.c's prerequisite while its only
+       rule, "%.a: %.c", is in use; then x.c is found another way and x.a with it; then x.b needs x.a as its own
+       missing prerequisite, and x.a is not searched for again. GNU make says "No rule" for x.e; the manual's
+       algorithm would build it. y.e is built: its y.b has a rule of its own. */
+    world();
+    tick = 1;
+    fs_put("Makefile", "all: y.e x.e\n%.d: %.a %.d\n\tsay r0 $@ from $^\n%.d: %.e\n\tsay r1 $@ from $^\n%.e: %.a %.b\n\tsay r2 $@ from $^\n"
+                       "%.c: %.a %.d\n\tsay r3 $@ from $^\n%.c: %.d\n\tsay r4 $@ from $^\n%.a: %.c\n\tsay r5 $@ from $^\n"
+                       "%.b: %.c %.a\n\tsay r6 $@ from $^\n%.b: %\n\tsay r7 $@ from $^\n%.d: %.e %.d\n\tsay r8 $@ from $^\n"
+                       "y.b:\n\tsay explicit $@\n", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    OUT("say r1 y.d from \nsay r4 y.c from y.d\nsay r5 y.a from y.c\nsay explicit y.b\nsay r2 y.e from y.a y.b\n");
+    ERR("make: Circular y.d <- y.e dependency dropped.\nmake: *** No rule to make target 'x.e', needed by 'all'.  Stop.\n");
+    /* A rule taken for a name replaces one that a search further down left for the same name: all.a is found
+       "%.a: %.b" while it is all.c's prerequisite, and then gets "%.a: %.c", by which it was being searched for. */
+    world();
+    tick = 1;
+    fs_put("Makefile", "all:\n%: %.a\n\tsay r1 $@ from $^\n%.c: %.a\n\tsay r2 $@ from $^\n"
+                       "%.a: %.c\n\tsay r3 $@ from $^\n%.b: %\n\tsay r4 $@ from $^\n%.b: %.a %.c\n\tsay r5 $@ from $^\n"
+                       "%.a: %.b\n\tsay r6 $@ from $^\n", 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    OUT("say r2 all.c from \nsay r3 all.a from all.c\nsay r1 all from all.a\n");
+    ERR("make: Circular all.c <- all.a dependency dropped.\n");
+    /* seed 124971 of the test of generated makefiles this round began with: x.a is found "%.a: %.d" for
+       "%.e: %.a common", which fails; x.d stays, and x.b's "%.b: %.a" finds x.a made from x.d again, although
+       x.c ought to exist by then and "%.a: %.c" would do. */
+    world();
+    tick = 1;
+    o.keep_going = 1;
+    fs_put("Makefile", "all: px.e x.e\n%.c: %.b\n\tsay r0 $@ from $^\n%.e: %.a common\n\tsay r1 $@ from $^\n"
+                       "%.d: %.b %.e\n\tsay r2 $@ from $^\n%.a: %.d\n\tsay r3 $@ from $^\n%.a: %.a\n\tsay r4 $@ from $^\n"
+                       "%.b: %.a\n\tsay r5 $@ from $^\n%.b: %.d common\n\tsay r6 $@ from $^\np%.c:\n\tsay r7 $@ from $^\n"
+                       "%.a: %.c\n\tsay r8 $@ from $^\n%.e: %.c\n\tsay r9 $@ from $^\n", 1);
+    fs_put("x.b", "", 305);
+    fs_put("x.b.d", "", 236);
+    fs_put("px.b", "", 454);
+    fs_put("x", "", 359);
+    CHECK(make(&o, "px.e x.e", NULL) == 0);
+    OUT("say r7 px.c from \nsay r9 px.e from px.c\nsay r2 x.d from \nsay r3 x.a from x.d\nsay r5 x.b from x.a\nsay r0 x.c from x.b\n"
+        "say r9 x.e from x.c\n");
+    ERR("make: Circular x.d <- x.b dependency dropped.\nmake: Circular x.d <- x.e dependency dropped.\n");
+    o.keep_going = 0;
+    /* seed 1357866: rules that make names longer ("%.a: %.a.a") end by themselves, in few steps */
+    world();
+    tick = 1;
+    o.no_builtin = 0;
+    fs_put("Makefile", "all: x.c x.a\n%.a: %.d\n\tsay r0 $@ from $^\n%.a: %.a.a\n\tsay r1 $@ from $^\n"
+                       "%.d: %.d.a\n\tsay r2 $@ from $^\n%.b: %.b\n\tsay r3 $@ from $^\n%.a: %.c common\n\tsay r4 $@ from $^\n"
+                       "%.a: %.a.d\n\tsay r5 $@ from $^\n%.d: %.a\n\tsay r6 $@ from $^\n%.b: %.b.a\n\tsay r7 $@ from $^\n"
+                       "%.c: %.a %.c\n\tsay r8 $@ from $^\n%.c: %.b\n\tsay r9 $@ from $^\n", 1);
+    fs_put("x.b", "", 199);
+    fs_put("y.d", "", 168);
+    fs_put("px.a", "", 313);
+    fs_put("px.a.d", "", 420);
+    fs_put("px.b", "", 193);
+    fs_put("px.b.d", "", 116);
+    fs_put("x", "", 466);
+    fs_put("common", "", 108);
+    CHECK(make(&o, "x.c x.a", NULL) == 0);
+    OUT("say r4 x.a from common\nsay r8 x.c from x.a\nmake: 'x.a' is up to date.\n");
+    ERR("make: Circular x.a <- x.c dependency dropped.\nmake: Circular x.c <- x.c dependency dropped.\n");
+    printf("test_make: rules that make names longer: %ld steps of the rule search\n", last_steps);
+    CHECK(last_steps < 100000);
+    o.dry_run = 0;
+
+    /* 3: no length is too long for a chain; what needs no making is not searched into trouble */
+    world();
+    b.len = 0;
+    tc_buf_puts(&b, "all: x.s1\n");
+    for(i = 1; i <= 12; i++) tc_buf_printf(&b, "%%.s%d: %%.s%d\n\tsay s%d\n", i, i + 1, i);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    fs_put("x.s13", "", 10);
+    o.no_builtin = 1;
+    o.dry_run = 1;
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+    OUT("say s12\nsay s11\nsay s10\nsay s9\nsay s8\nsay s7\nsay s6\nsay s5\nsay s4\nsay s3\nsay s2\nsay s1\n");
+    fs_remove("x.s13");
+    fs_put("x.s1", "", 10);
+    CHECK(make(&o, NULL, NULL) == 0);
+    OUT("make: Nothing to be done for 'all'.\n");
+    ERR("");
+    fs_remove("x.s1");
+    fs_put("x.s5", "", 10);
+    CHECK(make(&o, NULL, NULL) == 0);
+    OUT("say s4\nsay s3\nsay s2\nsay s1\n");
+    o.no_builtin = 0;
+    world();
+    fs_put("Makefile", "all: prog.c\nclean: ; say cleaning\n%.c: %.g1\n\tsay c\n%.g1: %.g2\n\tsay g1\n%.g2: %.g3\n\tsay g2\n"
+                       "%.g3: %.g4\n\tsay g3\n%.g4: %.g5\n\tsay g4\n%.g5: %.g6\n\tsay g5\n", 1);
+    fs_put("prog.g6", "", 10);
+    CHECK(make(&o, NULL, NULL) == 0);
+    OUT("say g5\nsay g4\nsay g3\nsay g2\nsay g1\nsay c\n");
+    ERR("");
+
+    /* 4: the rule chosen for a target is the same whichever goal is asked for first */
+    world();
+    b.len = 0;
+    tc_buf_puts(&b, "%.a: %.s1\n\tsay a from $<\n%.a: %.alt\n\tsay a from $<\n%.alt: %.src\n\tsay alt\n");
+    for(i = 1; i <= 9; i++) tc_buf_printf(&b, "%%.s%d: %%.s%d\n\tsay s%d\n", i, i + 1, i);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    fs_put("y.s10", "", 10);
+    fs_put("y.src", "", 10);
+    o.no_builtin = 1;
+    CHECK(make(&o, "y.a y.s3", NULL) == 0);
+    OUT("say s9\nsay s8\nsay s7\nsay s6\nsay s5\nsay s4\nsay s3\nsay s2\nsay s1\nsay a from y.s1\nmake: 'y.s3' is up to date.\n");
+    CHECK(make(&o, "y.s3 y.a", NULL) == 0);
+    OUT("say s9\nsay s8\nsay s7\nsay s6\nsay s5\nsay s4\nsay s3\nsay s2\nsay s1\nsay a from y.s1\n");
+
+    /* 5: under -n a target whose commands would have run is there for the rules after it */
+    world();
+    fs_put("Makefile", "%: %.sh\n\tsay any $@\n\ttouch $@\n%.out: %.gen\n\tsay out $@\n", 1);
+    fs_put("x.gen.sh", "", 10);
+    CHECK(make(&o, "x.gen x.out", NULL) == 0);
+    OUT("say any x.gen\ntouch x.gen\nsay out x.out\n");
+    o.dry_run = 0;
+    CHECK(make(&o, "x.gen x.out", NULL) == 0);
+    CMDS("say any x.gen\ntouch x.gen\nsay out x.out\n");
+    o.no_builtin = 0;
+
+    /* the shapes GNU make does at once are nowhere near the net (5,000,000 steps for one target): 2,000 pairs of
+       rules with only the last one's source there, with the built-in rules and without; 56 rules among 8 suffixes
+       and no source at all; the same with one source */
+    for(mode = 0; mode < 2; mode++) {
+        world();
+        b.len = 0;
+        tc_buf_puts(&b, "all: a.o\n");
+        for(i = 0; i < 2000; i++) tc_buf_printf(&b, "%%.o: %%.s%d\n\tsay from s%d\n%%.s%d: %%.t%d\n\tsay gen s%d\n", i, i, i, i, i);
+        tc_buf_terminate(&b);
+        fs_put("Makefile", b.p, 1);
+        fs_put("a.t1999", "", 500);
+        fs_put("a.o", "", 100);
+        o.no_builtin = mode;
+        CHECK(make(&o, NULL, NULL) == 0);
+        CMDS("say gen s1999\nsay from s1999\n");
+        ERR("");
+        steps = last_steps;
+        printf("test_make: 2,000 pairs of rules%s: %ld steps of the rule search in the whole run\n", mode ? " with -r" : "", steps);
+        CHECK(steps > 0 && steps < 500000);
+    }
+    o.no_builtin = 0;
+    world();
+    b.len = 0;
+    tc_buf_puts(&b, "all: x.a\n");
+    for(i = 0; i < 8; i++) for(k = 0; k < 8; k++) if(i != k) tc_buf_printf(&b, "%%.%c: %%.%c\n\tsay %c from %c\n", 'a' + i, 'a' + k, 'a' + i, 'a' + k);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    /* (x.a is named by "all", so it ought to exist, and x.b can be made from it: GNU makes of this what follows) */
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say b from a\nsay a from b\n");
+    ERR("make: Circular x.b <- x.a dependency dropped.\n");
+    printf("test_make: 56 rules among 8 suffixes and no source: %ld steps\n", last_steps);
+    CHECK(last_steps < 20000);
+    fs_put("Makefile", strchr(b.p, '\n') + 1, 1);      /* without "all": a target in the middle that nothing names */
+    tc_buf_puts(&b, "q%.z: %.a\n\tsay z\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", strchr(b.p, '\n') + 1, 1);
+    CHECK(make(&o, "qx.z", NULL) == 2);
+    ERR("make: *** No rule to make target 'qx.z'.  Stop.\n");
+    CHECK(last_steps < 20000);
+    fs_put("x.h", "", 10);
+    CHECK(make(&o, "qx.z", NULL) == 0);
+    CMDS("say a from h\nsay z\n");
+    CHECK(last_steps < 20000);
+    /* 1,980 rules among 45 suffixes and no source, which GNU make 3.81 answers too. The search goes as deep as GNU
+       make's (a name is searched for again and again until one of its searches has failed): with 80 suffixes it
+       is past the net of 2,000 levels, and says so (GNU make 3.81 dies of a signal there, 4.3 in the devenv at 45). */
+    for(mode = 45; mode <= 80; mode += 35) {
+        world();
+        b.len = 0;
+        tc_buf_puts(&b, "q%.z: %.s0\n\tsay z\n");
+        for(i = 0; i < mode; i++) for(k = 0; k < mode; k++) if(i != k) tc_buf_printf(&b, "%%.s%d: %%.s%d\n\tsay %d from %d\n", i, k, i, k);
+        tc_buf_terminate(&b);
+        fs_put("Makefile", b.p, 1);
+        o.no_builtin = 1;
+        CHECK(make(&o, "qx.z", NULL) == 2);
+        if(mode == 45) ERR("make: *** No rule to make target 'qx.z'.  Stop.\n");
+        else ERR("make: *** the rules that could make 'qx.z' follow one another more than 2000 deep.  Stop.\n");
+        printf("test_make: %d rules among %d suffixes and no source: %ld steps\n", mode * (mode - 1), mode, last_steps);
+        CHECK(last_steps < 2000000);
+        fs_put("x.s44", "", 10);
+        CHECK(make(&o, "qx.z", NULL) == 0);
+        CMDS("say 0 from 44\nsay z\n");
+        CHECK(last_steps < 2000000);
+    }
+    o.no_builtin = 0;
+
+    /* the nets, reached on purpose. The search's steps, with a net of 100 for the test: it ends with the target's
+       name and status 2, whether the target is missing or only stale; never with "no rule", never with "nothing
+       to be done". */
+    world();
+    b.len = 0;
+    for(i = 0; i < 7; i++) for(k = 0; k < 7; k++) if(i != k) tc_buf_printf(&b, "%%.%c: %%.%c\n\tsay x\n", 'a' + i, 'a' + k);
+    tc_buf_puts(&b, "q%.z: %.a\n\tsay z\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    o.no_builtin = 1;
+    CHECK(make(&o, "qx.z", NULL) == 2);
+    ERR("make: *** No rule to make target 'qx.z'.  Stop.\n");
+    CHECK(last_steps > 100);
+    search_max = 100;
+    CHECK(make(&o, "qx.z", NULL) == 2);
+    CMDS("");
+    ERR("make: *** the search for a rule that makes 'qx.z' took more than 100 steps.  Stop.\n");
+    fs_put("qx.z", "", 5);
+    CHECK(make(&o, "qx.z", NULL) == 2);
+    OUT("");
+    ERR("make: *** the search for a rule that makes 'qx.z' took more than 100 steps.  Stop.\n");
+    search_max = 0;
+    /* and the stack's. 150 rules one after another are a chain like any other. The search finds a chain of 1,500
+       too; building it is the other recursion, over prerequisites, whose net is 200 levels (MK_GRAPH_DEPTH, there
+       since the first round). 2,100 rules in one chain are past the search's own net. Each is said with a name. */
+    world();
+    b.len = 0;
+    for(i = 0; i < 2100; i++) tc_buf_printf(&b, "%%.c%d: %%.c%d\n\tsay c%d\n", i, i + 1, i);
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    fs_put("x.c2100", "", 10);
+    o.dry_run = 1;
+    CHECK(make(&o, "x.c1950", NULL) == 0);
+    ERR("");
+    CHECK(strstr(out.p, "say c2099\nsay c2098\n") == out.p && strstr(out.p, "\nsay c1951\nsay c1950\n"));
+    CHECK(make(&o, "x.c600", NULL) == 2);
+    ERR("make: *** the prerequisites of 'x.c801' are more than 200 deep.  Stop.\n");
+    CHECK(make(&o, "x.c0", NULL) == 2);
+    OUT("");
+    ERR("make: *** the rules that could make 'x.c0' follow one another more than 2000 deep.  Stop.\n");
+    o.dry_run = 0;
+    o.no_builtin = 0;
+
+    /* 1: MAKEFLAGS as GNU make 3.81 writes it: the first word holds its letters, not only this make's */
+    reset_texts();
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, "Rrn", &d) == 0 && c.o.dry_run && c.o.no_builtin && !c.o.keep_going);
+    mk_cmdline_free(&c);
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, "nd", &d) == 0 && c.o.dry_run);
+    CHECK(mk_flags_parse(&c, "pn", &d) == 0 && c.o.print_db);
+    mk_cmdline_free(&c);
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, "nL", &d) == 0 && c.o.dry_run);
+    CHECK(mk_flags_parse(&c, "kRd", &d) == 0 && c.o.keep_going);
+    mk_cmdline_free(&c);
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, "Oline", &d) == 0 && !c.o.dry_run && !c.o.ignore_errors && !c.o.env_overrides);    /* O is no such letter */
+    CHECK(mk_flags_parse(&c, "n=1", &d) == 0 && !c.o.dry_run && c.defs.n == 1);
+    CHECK(mk_flags_parse(&c, "bmt", &d) == 2);         /* a touch that is asked for is refused */
+    mk_cmdline_free(&c);
+
+    /* 7: a macro of the command line whose name begins with - goes down, and comes back, as a macro */
+    CHECK(parse(&c, "-- -n=1 V=2") == 0 && c.defs.n == 2 && !c.o.dry_run);
+    b.len = 0;
+    CHECK(mk_flags_text(&c, &b) == 0);
+    same("MAKEFLAGS", __LINE__, b.p, " -- \\-n=1 V=2");
+    mk_cmdline_free(&c);
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, b.p, &d) == 0 && !c.o.dry_run && c.defs.n == 2 && !strcmp(c.defs.v[0], "-n=1"));
+    mk_cmdline_free(&c);
+    reset_texts();
+
+    /* 6: call of a built-in with too few arguments is the mistake it is when written out; with none at all, a
+       function of one argument gives nothing */
+    world();
+    fs_put("Makefile", "$(info [$(call firstword)] [$(call dir)] [$(call strip)] [$(call origin)] [$(call words)])\nall: ;\n", 1);
+    CHECK(make(NULL, NULL, NULL) == 0);
+    OUT("[] [] [] [] []\nmake: 'all' is up to date.\n");
+    {
+        static const char *const few[] = { "$(call subst,a)", "$(call word)", "$(call if)", "$(call foreach,x)", "$(call filter,a)",
+                                           "$(call patsubst,a,b)", "$(call or)", "$(call addprefix)" };
+        for(i = 0; i < (int)(sizeof(few) / sizeof(few[0])); i++) {
+            b.len = 0;
+            tc_buf_printf(&b, "\nX := %s\n", few[i]);
+            tc_buf_terminate(&b);
+            fs_put("Makefile", b.p, 1);
+            CHECK(make(NULL, NULL, NULL) == 2);
+            SAYS("Makefile:2: error: the function ");
+            SAYS(" argument");
+        }
+    }
+
+    /* 8: -p after a makefile put -r into MAKEFLAGS does not list the built-in rules as if they were in force */
+    world();
+    fs_put("Makefile", "MAKEFLAGS += -r\nall: ;\n.c.o:\n\tsay own\n", 1);
+    o.print_db = 1;
+    rereads = 1;
+    CHECK(make(&o, NULL, NULL) == 0);
+    CHECK(!strstr(out.p, "$(LINK.o)") && !strstr(out.p, "$(COMPILE.c)") && strstr(out.p, "\n.c.o:\n\tsay own\n") && strstr(out.p, "\n.SUFFIXES:\n"));
+    fs_put("Makefile", "all: ;\n", 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CHECK(strstr(out.p, "\n%.o: %.c\n\t$(COMPILE.c) $(OUTPUT_OPTION) $<\n") != NULL);
+    o.print_db = 0;
+    /* 9: with MAKEFLAGS read back, every allocation refused in turn still says what happened */
+    fs_put("Makefile", "MAKEFLAGS += -k $(X) --no-print-directory\nX = -s\nall: a\na: ; say a\n", 1);
+    starve(&o, NULL);
+    rereads = 0;
+    /* 9: ./%.o in .PRECIOUS is %.o */
+    world();
+    fs_put("Makefile", ".DELETE_ON_ERROR:\n.PRECIOUS: ./%.o\na.o: a.c\n%.o: %.c\n\ttouch $@\n\tfalse\n", 1);
+    fs_put("a.c", "", 10);
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("touch a.o\nfalse\n");
+
+    /* A file system that finds a file whatever the case of its name (FAT). The rules for .s and .S are two rules:
+       the source is the one whose spelling the folder has, and the recipe gets that spelling. */
+    world();
+    fs_folds = 1;
+    the_host = &folding_host;
+    o.dry_run = 1;
+    fs_put("Makefile", "", 1);
+    fs_put("x.S", "", 10);
+    CHECK(make(&o, "x.o", NULL) == 0);
+    OUT("cc   -c -o x.o x.S\n");                /* through cc, which preprocesses it: not as, which x.s would mean */
+    fs_remove("x.S");
+    fs_put("x.s", "", 10);
+    CHECK(make(&o, "x.o", NULL) == 0);
+    OUT("as   -o x.o x.s\n");
+    fs_remove("x.s");
+    fs_put("X.S", "", 10);                      /* the stem in another case: still the .S rule, and the folder's name */
+    CHECK(make(&o, "x.o", NULL) == 0);
+    OUT("cc   -c -o x.o X.S\n");
+    fs_remove("X.S");
+    fs_put("sub/Y.s", "", 10);
+    CHECK(make(&o, "sub/y.o", NULL) == 0);
+    OUT("as   -o sub/y.o sub/Y.s\n");
+    fs_put("x.C", "", 10);                      /* there is no rule for .C (C++ in other makes): it is not taken for .c */
+    CHECK(make(&o, "x.o", NULL) == 2);
+    ERR("make: *** No rule to make target 'x.o'.  Stop.\n");
+    fs_remove("x.C");
+    fs_put("x.c", "", 10);
+    CHECK(make(&o, "x.o x", NULL) == 0);
+    OUT("cc    -c -o x.o x.c\ncc   x.o   -o x\n");
+    /* a makefile's own pattern rules and suffix rules go by the folder's spelling too */
+    fs_put("Makefile", ".SUFFIXES: .q .Q .z\n.q.z:\n\tsay small $<\n.Q.z:\n\tsay big $<\n%.out: %.in\n\tsay in $<\n%.out: %.IN\n\tsay IN $<\n", 1);
+    fs_put("a.Q", "", 10);
+    fs_put("b.IN", "", 10);
+    fs_put("c.q", "", 10);
+    CHECK(make(&o, "a.z b.out c.z", NULL) == 0);
+    OUT("say big a.Q\nsay IN b.IN\nsay small c.q\n");
+    /* told nothing (the host tool on a Mac, whose folders fold case too): the first rule whose name answers, as
+       the makes there have it */
+    the_host = &host;
+    CHECK(make(&o, "a.z b.out", NULL) == 0);
+    OUT("say small a.q\nsay in b.in\n");
+    /* and where case counts, the spelling is all there is */
+    fs_folds = 0;
+    CHECK(make(&o, "a.z b.out", NULL) == 0);
+    OUT("say big a.Q\nsay IN b.IN\n");
+    the_host = &folding_host;                   /* told to look, on a file system that does not fold: nothing changes */
+    fs_put("a.q", "", 10);
+    CHECK(make(&o, "a.z b.out", NULL) == 0);
+    OUT("say small a.q\nsay IN b.IN\n");
+    the_host = &host;
     tc_buf_free(&b);
 }
 
@@ -1514,6 +1935,7 @@ int main(int argc, char **argv) {
     test_review();
     test_review2();
     test_args();
+    test_review3();
     if(argc > 1) test_damaged(argv[1], argc > 2 ? 2000 : 100);
     fs_clear();
     free(out.p); free(err.p); free(cmds.p); free(envlog.p);

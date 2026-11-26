@@ -37,7 +37,9 @@ and end of a struct mk with the built-in macros and rules.
 
 /* The names and the commands are GNU's (as its -p prints them), so that a makefile written for
    it finds what it expects. The suffix rules make "%: %.o", "%: %.c" and "%.o: %.c" and the two
-   for assembly; .SUFFIXES with no names takes them all away. */
+   for assembly; .SUFFIXES with no names takes them all away. One is not GNU's: a .S file goes
+   through cc with CPPFLAGS and CFLAGS (SurfOS's cc preprocesses it itself and has no ASFLAGS),
+   where GNU's COMPILE.S has ASFLAGS and TARGET_MACH. */
 static const char builtin_macros[] =
     "CC = cc\n"
     "AS = as\n"
@@ -50,7 +52,7 @@ static const char builtin_macros[] =
     "LINK.c = $(CC) $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) $(TARGET_ARCH)\n"
     "LINK.o = $(CC) $(LDFLAGS) $(TARGET_ARCH)\n"
     "COMPILE.s = $(AS) $(ASFLAGS) $(TARGET_MACH)\n"
-    "COMPILE.S = $(CC) $(ASFLAGS) $(CPPFLAGS) $(TARGET_MACH) -c\n";
+    "COMPILE.S = $(CC) $(CPPFLAGS) $(CFLAGS) -c\n";
 
 static const char builtin_rules[] =
     ".SUFFIXES: .o .c .s .S\n"
@@ -71,6 +73,7 @@ struct mk *mk_new(const struct mk_host *h, struct tc_diag *d, const struct mk_op
     m->host = h;
     m->diag = d;
     m->o = *o;
+    m->search_max = MK_SEARCH_MAX;
     tc_buf_init(&m->suffixes);
     tc_buf_init(&m->precious);
     tc_buf_init(&m->own_suffixes);
@@ -419,6 +422,7 @@ int mk_print_db(struct mk *m) {
     print(m, "\n# rules\n");
     for(f = m->file_first; f; f = f->next) {
         if(!f->is_target || f->suffix_rule) continue;
+        if(m->o.no_builtin && f->cmd && f->cmd->builtin) continue;      /* -r, wherever it came from: they are not in force */
         print(m, f->name);
         print(m, ":");
         bar = 0;
@@ -484,6 +488,10 @@ int mk_build(struct mk *m, const char *const *goals, int ngoals) {
         goals = &one;
         ngoals = one ? 1 : 0;
         if(!one) status = 2;
+    }
+    for(i = 0; i < ngoals && !m->stop; i++) {      /* every goal is a name that ought to exist, from the start, as in GNU's (mkrule.c) */
+        f = mk_file_get(m, goals[i], strlen(goals[i]), 1);
+        if(f) f->mentioned = 1;
     }
     for(i = 0; i < ngoals && !m->stop; i++) {
         f = mk_file_get(m, goals[i], strlen(goals[i]), 1);

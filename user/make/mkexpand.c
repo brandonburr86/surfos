@@ -512,7 +512,7 @@ static int fn_or(struct mk *m, struct call *c, struct tc_buf *out) {
 
 struct function;
 static const struct function *function_named(const char *s, size_t n);
-static int function_min(const struct function *f);
+static int function_max(const struct function *f);
 static int function_call(struct mk *m, const struct function *f, struct call *c, struct tc_buf *out);
 
 static int fn_call(struct mk *m, struct call *c, struct tc_buf *out) {
@@ -530,7 +530,9 @@ static int fn_call(struct mk *m, struct call *c, struct tc_buf *out) {
         inner = *c;
         for(i = 0; i < MK_CALL_ARGS; i++) inner.a[i] = c->a[i + 1];
         inner.n = c->n - 1;
-        if(inner.n < function_min(f)) return 0;        /* too few for it: nothing, as in GNU's, where $(subst a) is a mistake */
+        /* with no argument at all, a function of one argument gives nothing, as in GNU's (its minimum there is
+           none); any other with too few is the mistake it is when written out */
+        if(!inner.n && function_max(f) == 1) return 0;
         return function_call(m, f, &inner, out);
     }
     /* every number a call could have set is set, so that $(3) inside is never an outer call's */
@@ -689,8 +691,8 @@ static const struct function *function_of(const char *body, size_t n, size_t *ar
     return f;
 }
 
-static int function_min(const struct function *f) {
-    return f->min;
+static int function_max(const struct function *f) {
+    return f->max;
 }
 
 /* the function on arguments that are expanded already (or its own to expand) */

@@ -1,0 +1,7 @@
+A rule whose prerequisite is its own target applies to a name that ought to exist, and the circle is dropped.
+@file Makefile
+all: x.b
+%.b: %.b
+	@echo b from itself
+@run -r
+@run -r -n

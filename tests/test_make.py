@@ -4,7 +4,7 @@ the same makefiles, the same files with the same times, the same command line; t
 in their order, what they print, make's own lines), the same status and the same files afterwards. 11/22/26, the C
 toolchain, track make.
 
-    tests/test_make.py build/O0/host/tc/make [-v] [--oracle make] [--list] [name...]
+    tests/test_make.py build/O0/host/tc/make [-v] [--oracle make] [--generated N] [--first SEED] [--list] [name...]
 
 The oracle is the make on PATH when it is GNU's: 4.3 in the devenv (make unittest), 3.81 on the Mac. With none it says so
 and passes. A case whose first lines say "@needs 4" is skipped under an older one.
@@ -29,7 +29,9 @@ itself, the wait and the clock are tests/host/test_make.c's, on a clock of its o
 Not compared: standard error (the wording is each make's own; SurfOS's must say something whenever its status is not 0),
 and -p. After the corpus come a few checks of the program alone, which no other make can be asked: $(MAKE) when make was
 started by a relative path or from a folder with a blank in its name, and MAKEFLAGS as another make, or a hand, would
-have left it."""
+have left it. And last, makefiles of pattern rules made from numbers (--generated, 250 unless said), each run without
+its commands and with them: the rule search is GNU make's, also where its manual says otherwise (user/make/mkrule.c),
+so every target GNU make makes must be made here by the same rule from the same prerequisites, with the same status."""
 
 import os
 import re
@@ -51,6 +53,13 @@ ORACLE = 'make'
 if '--oracle' in args:
     ORACLE = args[args.index('--oracle') + 1]
     del args[args.index('--oracle'):args.index('--oracle') + 2]
+GENERATED, FIRST = 250, 1                       # generated makefiles, from this number on
+if '--generated' in args:
+    GENERATED = int(args[args.index('--generated') + 1])
+    del args[args.index('--generated'):args.index('--generated') + 2]
+if '--first' in args:
+    FIRST = int(args[args.index('--first') + 1])
+    del args[args.index('--first'):args.index('--first') + 2]
 args = [a for a in args if a not in ('-v', '--list')]
 if not args:
     sys.exit(__doc__)
@@ -58,7 +67,8 @@ OURS = os.path.abspath(args[0])
 ONLY = set(args[1:])
 
 checks = failures = skipped = 0
-OWN = 15                                        # own_checks()'s
+chain_only = 0                                  # generated runs in which this make made a file GNU make left alone
+OWN = 25                                        # own_checks()'s
 BIN = OURS
 
 
@@ -354,6 +364,23 @@ def own_checks():
         gone('flags/out.txt')
         rc, out = run([OURS, '--no-wait'], 'flags', MAKEFLAGS='-L -n')
         own('MAKEFLAGS="-L -n" is a dry run', rc == 0 and not os.path.exists(os.path.join(root, 'flags/out.txt')), out)
+        # (the third review) GNU make's own first word, which holds letters this make has no option for: 3.81 writes
+        # Rrn for -nR, nd for -nd, pn for -np. Each is a dry run here; and GNU make -nR over a line that runs this
+        # make (+) must not build anything through it
+        for flags in ('Rrn', 'nd', 'pn', 'nL', 'nwB', 'ikn'):
+            gone('flags/out.txt')
+            rc, out = run([OURS, '--no-wait'], 'flags', MAKEFLAGS=flags)
+            own(f'MAKEFLAGS={flags} is a dry run', rc == 0 and not os.path.exists(os.path.join(root, 'flags/out.txt')), out)
+        gone('flags/out.txt')
+        rc, out = run([OURS, '--no-wait'], 'flags', MAKEFLAGS='Rr')
+        own('MAKEFLAGS=Rr builds', rc == 0 and os.path.exists(os.path.join(root, 'flags/out.txt')), out)
+        put('outer/Makefile', f'all:\n\t+@{BIN} --no-wait -f sub.mk\n')
+        put('outer/sub.mk', 'all:\n\t@echo built > out.txt\n')
+        for args, built in ((['-nR'], False), (['-n', '-d'], False), (['-R'], True)):
+            gone('outer/out.txt')
+            rc, out = run([ORACLE_PATH] + args, 'outer')
+            own(f'GNU make {" ".join(args)} over this make: {"built" if built else "a dry run"}',
+                rc == 0 and os.path.exists(os.path.join(root, 'outer/out.txt')) == built, out[-2000:])
         # $(MAKE) when the folder make was started in has a blank and a quote in its name: one word for the shell
         odd = "sp ace'q $x"
         os.makedirs(os.path.join(root, odd, 'bin'))
@@ -365,6 +392,122 @@ def own_checks():
             own(f'$(MAKE) from a folder with a blank in its name ({argv[0][:8]})', rc == 0 and out == b'in sub\nagain in sub\n', out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
+
+
+def generated(seed):
+    """a makefile of pattern rules from a number, the files that are there, the goals: chains, circles between rules,
+    several rules for one pattern, rules for any name, a suffix inside a suffix, prefixes (under GNU make 4, which
+    like SurfOS's make tries the rule whose % matches least first; 3.81 goes by the makefile's order alone)"""
+    state = [(seed * 2654435761 + 12345) & 0xffffffff or 1]
+
+    def gen(n):
+        x = state[0]
+        x ^= (x << 13) & 0xffffffff
+        x ^= x >> 17
+        x ^= (x << 5) & 0xffffffff
+        state[0] = x
+        return x % n
+
+    stems = ('x', 'y', 'px')
+    suf = 'abcdef'[:3 + gen(4)]
+    pick = lambda: suf[gen(len(suf))]
+    goals = [f'{stems[gen(3)]}.{pick()}' for _ in range(1 + gen(3))]
+    lines = ['all: ' + ' '.join(goals)]
+    for i in range(2 + gen(9)):
+        a, c, k = pick(), pick(), gen(20)
+        if k < 12:
+            head = f'%.{a}: %.{c}'
+        elif k < 14:
+            head = f'%.{a}: %.{c} %.{pick()}'
+        elif k == 14:
+            head = f'%.{a}: %.{c} common'
+        elif k == 15 and VERSION[0] >= 4:
+            head = f'p%.{a}: %.{c}'
+        elif k == 16 and VERSION[0] >= 4:
+            head = f'p%.{a}:'
+        elif k == 17:
+            head = f'%: %.{c}'
+        elif k == 18:
+            head = f'%.{a}: %.{a}.{c}'
+        else:
+            head = f'%.{a}: %'
+        lines += [head, f'\t@echo r{i} $@ from $^; touch $@']
+    if not gen(6):
+        lines.append(f'x.{pick()}: y.{pick()}')
+    if not gen(8):
+        lines += [f'y.{pick()}:', '\t@echo explicit $@; touch $@']
+    files = []
+    for stem in stems:
+        for c in suf:
+            if not gen(4):
+                files.append(f'{stem}.{c}')
+                if not gen(5):
+                    files.append(f'{stem}.{c}.{pick()}')
+    if gen(2):
+        files.append('x')
+    if gen(2):
+        files.append('common')
+    return '\n'.join(lines) + '\n', files, goals if gen(2) else goals[::-1]
+
+
+def generated_checks(count, first=1):
+    """Generated makefiles through both makes, without the commands (-n) and with them (files appear as the run goes):
+    the same status; every target GNU make makes, this make makes, by the same rule from the same prerequisites.
+    (Not the reverse: a file in the middle of a chain that is missing while what is made from it is up to date is
+    made again here and not by GNU make, the account's "chain files".)"""
+    global checks, failures, chain_only
+
+    def run(prog, extra, text, files, args):
+        d = tempfile.mkdtemp(prefix='mkgen')
+        try:
+            with open(os.path.join(d, 'Makefile'), 'w', encoding='utf-8') as f:
+                f.write(text)
+            t = time.time() - 86400
+            for i, name in enumerate(files + ['Makefile']):
+                if name != 'Makefile':
+                    open(os.path.join(d, name), 'w').close()
+                os.utime(os.path.join(d, name), (t + 10 * i, t + 10 * i))
+            p = subprocess.run([prog] + extra + args, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LC_ALL': 'C'},
+                               timeout=TIMEOUT)
+            return p.returncode, p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')
+        except subprocess.TimeoutExpired:
+            return -1, '(it did not end)', ''
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def chosen(out):
+        made = {}
+        for line in out.splitlines():
+            m = re.match(r'(?:echo )?(r\d+|explicit) (\S+)(?: from ([^;]*))?', line)
+            if m:
+                made[m.group(2)] = (m.group(1), (m.group(3) or '').strip())
+        return made
+
+    for seed in range(first, first + count):
+        text, files, goals = generated(seed)
+        for real in (False, True):
+            args = ['-r'] + ([] if real else ['-n']) + goals
+            g = run(ORACLE_PATH, [], text, files, args)
+            o = run(BIN, ['--no-wait'], text, files, args)
+            checks += 1
+            if g[0] < 0:
+                continue                                # the oracle gave no answer: nothing to compare with
+            a, b = chosen(g[1]), chosen(o[1])
+            if any(t not in a for t in b):
+                chain_only += 1
+            bad = [f'{t}: GNU {a[t]}, SurfOS {b.get(t, "does not make it")}' for t in a if a[t] != b.get(t)]
+            if g[0] != o[0]:
+                bad.append(f'status: GNU {g[0]}, SurfOS {o[0]}')
+            if 'Sanitizer' in o[2] or 'runtime error' in o[2]:
+                bad.append('a sanitizer spoke')
+            if bad:
+                failures += 1
+                print(f'FAIL generated makefile {seed}: make {" ".join(args)}: ' + '; '.join(bad))
+                print('      files: ' + ' '.join(files))
+                for label, body in (('Makefile', text), ('GNU', g[1] + g[2]), ('SurfOS', o[1] + o[2])):
+                    for line in body.splitlines():
+                        print(f'        {label:8} | {line}')
 
 
 def main():
@@ -388,10 +531,15 @@ def main():
             run_case(c)
         if not ONLY:
             own_checks()
+            generated_checks(GENERATED, FIRST)
     finally:
         shutil.rmtree(bindir, ignore_errors=True)
-    print(f'test_make.py: {checks} checks: {len(cases)} cases against GNU make {VERSION[0]}.{VERSION[1]}, run by run, and '
-          f'{OWN} of the program itself: {failures} failed, {skipped} cases skipped')
+    print(f'test_make.py: {checks} checks: {len(cases)} cases against GNU make {VERSION[0]}.{VERSION[1]}, run by run, '
+          f'{0 if ONLY else OWN} of the program itself, {0 if ONLY else GENERATED} generated makefiles rule for rule (twice each): '
+          f'{failures} failed, {skipped} cases skipped')
+    if chain_only:
+        print(f'test_make.py: in {chain_only} of the generated runs this make also made a file in the middle of a chain '
+              'that GNU make left alone (the account, "chain files")')
     return 1 if failures else 0
 
 
