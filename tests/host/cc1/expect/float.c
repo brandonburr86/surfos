@@ -16,3 +16,10 @@ void compound(double *p, float *q, int *i) { *p += 1.5; *q *= *p; *i += *q; (*p)
 double constants(void) { return 0.0 + 1.0 + 0.1 + 1e300 + 0x1p-3; }
 int classes(double a) { return __builtin_isnan(a) + __builtin_isinf(a) + __builtin_isfinite(a); }
 double negate(double a) { return -a; }
+double result(double a, double b) { return a * b; }
+float fresult(float a, float b) { return a + b; }
+long double lresult(double a, double b) { return a * b; }
+double written(double a, double b) { return (double)(a + b) - a; }
+double kept(double a, double b) { return (a + b) + g(a) - a; }
+double wide_const(double a) { return a * 0.1 + 0.5f; }
+float rounded_int(int i, long long l) { return (float)i + l; }

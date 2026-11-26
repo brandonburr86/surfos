@@ -350,3 +350,67 @@ local:
 	ret
 .L9:
 	.size	local,.L9-local
+	.text
+	.globl	promoted
+	.type	promoted,@function
+promoted:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	movl	8(%ebp),%eax
+	pushl	%eax
+	movl	$3,%eax
+	popl	%ecx
+	andl	$4095,%eax
+	shll	$8,%eax
+	movl	(%ecx),%edx
+	andl	$-1048321,%edx
+	orl	%eax,%edx
+	movl	%edx,(%ecx)
+	shrl	$8,%eax
+	andl	$4095,%eax
+	subl	$10,%eax
+	cmpl	$0,%eax
+	setl	%al
+	movzbl	%al,%eax
+	pushl	%eax
+	movl	8(%ebp),%eax
+	movl	%eax,%ecx
+	movl	(%ecx),%eax
+	shrl	$8,%eax
+	andl	$4095,%eax
+	pushl	%eax
+	addl	$1,%eax
+	andl	$4095,%eax
+	shll	$8,%eax
+	movl	(%ecx),%edx
+	andl	$-1048321,%edx
+	orl	%eax,%edx
+	movl	%edx,(%ecx)
+	shrl	$8,%eax
+	andl	$4095,%eax
+	popl	%eax
+	subl	$10,%eax
+	cmpl	$0,%eax
+	setl	%al
+	movzbl	%al,%eax
+	movl	%eax,%ecx
+	popl	%eax
+	addl	%ecx,%eax
+	pushl	%eax
+	movl	8(%ebp),%eax
+	movl	(%eax),%eax
+	shrl	$8,%eax
+	andl	$4095,%eax
+	subl	$10,%eax
+	cmpl	$0,%eax
+	setl	%al
+	movzbl	%al,%eax
+	movl	%eax,%ecx
+	popl	%eax
+	addl	%ecx,%eax
+.L12:
+	leave
+	ret
+.L11:
+	.size	promoted,.L11-promoted

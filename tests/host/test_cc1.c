@@ -14,8 +14,10 @@ The compiler as a library, driven from memory. What runs everywhere (the Mac too
     each, and the assembly for the oracle's programs has the digest kept in digests.txt, so a
     64-bit Mac and a 32-bit Linux host are seen to write the same bytes
     (test_cc1 DIR --update writes them anew: read the difference before committing it);
-  - memory: every allocation of a run refused in turn, nothing left allocated after any run;
-  - limits: nesting, expression height, error counts, each ending with a message;
+  - memory: every allocation of a run refused in turn, nothing left allocated after any run, and how far
+    into its reserve a run goes after memory has run out;
+  - limits: nesting, expression height, error counts, each ending with a message; the work on a deeply
+    derived type, counted in steps and held to its depth;
   - damaged input: sources cut and changed at random (seeded), which must end, not crash.
 
 The programs are run, against GCC's, by tests/host/cc1/oracle.sh, where the host runs i386 code.
@@ -289,6 +291,94 @@ static void test_fp(void) {
     CHECK(c1_fp_parse("1.5x", 4, PREC_DOUBLE, &v) == -1 && c1_fp_parse(".", 1, PREC_DOUBLE, &v) == -1);
 }
 
+/* The bytes of the object "TYPE x = TEXT;", most significant first as hexadecimal digits: read back from the
+   directives the compiler wrote for it. NULL when it did not compile quietly. */
+static const char *object_bytes(const char *type, const char *text, int n) {
+    static char hex[2 * 16 + 1];
+    unsigned char bytes[16];
+    struct tc_buf out;
+    struct said said;
+    char src[300];
+    const char *p;
+    int have = 0, i;
+
+    snprintf(src, sizeof(src), "%s x = %s;\n", type, text);
+    if(compile(src, &out, &said) != 0 || said.n || !out.p) {
+        tc_buf_free(&out);
+        return NULL;
+    }
+    tc_buf_putc(&out, 0);
+    for(p = out.p; p && have < n; p = strchr(p, '\n'), p = p ? p + 1 : p) {
+        unsigned long v;
+
+        if(!strncmp(p, "\t.long\t", 7)) {
+            v = strtoul(p + 7, NULL, 10);
+            for(i = 0; i < 4 && have < 16; i++) bytes[have++] = (unsigned char)(v >> (8 * i));
+        }
+        else if(!strncmp(p, "\t.byte\t", 7)) bytes[have++] = (unsigned char)strtoul(p + 7, NULL, 10);
+        else if(!strncmp(p, "\t.zero\t", 7)) for(v = strtoul(p + 7, NULL, 10); v && have < 16; v--) bytes[have++] = 0;
+    }
+    tc_buf_free(&out);
+    if(have < n) return NULL;
+    for(i = 0; i < n; i++) snprintf(hex + 2 * i, 3, "%02x", bytes[n - 1 - i]);
+    return hex;
+}
+
+/* Constants as they are written in a source, suffixes and all, against bits worked out by hand (and which
+   GCC writes too: tests/host/cc1/run/fpconst.c is the same list, run). A hexadecimal constant is read
+   exactly, as <float.h> needs for its limits; and a constant that is an operand has the 80 bits of its text,
+   whatever its suffix, until a cast, an initialiser, an argument or a return rounds it. */
+static void test_written(void) {
+    static const struct { const char *type, *text, *bytes; } t[] = {
+        { "float", "0x1.fffffep127F", "7f7fffff" }, { "float", "0x1.fffffep+127f", "7f7fffff" },
+        { "float", "0x1p-23F", "34000000" }, { "float", "0x1p-126F", "00800000" }, { "float", "0x1p-149f", "00000001" },
+        { "float", "0x1p-150f", "00000000" }, { "float", "0x1.8p-150f", "00000001" }, { "float", "0x.8p1f", "3f800000" },
+        { "float", "0X1P0F", "3f800000" }, { "float", "0xAp-1f", "40a00000" }, { "float", "0x1.fp1f", "40780000" },
+        { "float", "0xfp0f", "41700000" }, { "float", "0x.fp-1F", "3ef00000" }, { "float", "0x1.ep+1f", "40700000" },
+        { "float", "0x1.000001p0f", "3f800000" }, { "float", "0x1.000003p0f", "3f800002" },
+        { "float", "0x1.0000010000000001p0f", "3f800000" },             /* 80 bits first, then the tie goes to even */
+        { "double", "0x1.fffffffffffffp1023", "7fefffffffffffff" }, { "double", "0x1p-52", "3cb0000000000000" },
+        { "double", "0x1p-1022", "0010000000000000" }, { "double", "0x1p-1074", "0000000000000001" },
+        { "double", "0x1p-1075", "0000000000000000" }, { "double", "0x1.8p-1075", "0000000000000001" },
+        { "double", "0x1.00000000000008p0", "3ff0000000000000" }, { "double", "0x1.000000000000081p0", "3ff0000000000001" },
+        { "double", "0x1.00000000000018p0", "3ff0000000000002" }, { "double", "0x1.ep+1", "400e000000000000" },
+        { "double", "0x1.00000000000008000001p0", "3ff0000000000000" }, /* rounded twice, as GCC does */
+        { "double", "1.00000000000000011102230246251565404236316680908203126", "3ff0000000000000" },
+        { "double", "0x1p-1f", "3fe0000000000000" }, { "double", "0x1p-1L", "3fe0000000000000" },
+        { "double", "0.1f", "3fb999999999999a" }, { "double", "(float)0.1f", "3fb99999a0000000" },
+        { "long double", "0xf.fffffffffffffffp16380L", "7ffeffffffffffffffff" },
+        { "long double", "0x1.fffffffffffffffep+16383l", "7ffeffffffffffffffff" },
+        { "long double", "0x1p-63L", "3fc08000000000000000" }, { "long double", "0x1p-16382L", "00018000000000000000" },
+        { "long double", "0x8p-16385L", "00018000000000000000" }, { "long double", "0x1p-16445L", "00000000000000000001" },
+        { "long double", "0x1p-16446L", "00000000000000000000" }, { "long double", "0x1.8p-16446L", "00000000000000000001" },
+        { "long double", "0x1.0000000000000001p0L", "3fff8000000000000000" },
+        { "long double", "0x1.00000000000000018p0L", "3fff8000000000000001" },
+        { "long double", "0x1.0000000000000003p0L", "3fff8000000000000002" }, { "long double", "0xfp0l", "4002f000000000000000" },
+        { "long double", "0.1L", "3ffbcccccccccccccccd" }, { "long double", "0.1", "3ffbcccccccccccccccd" },
+        { "long double", "0.1f", "3ffbcccccccccccccccd" }, { "long double", "(double)0.1", "3ffbccccccccccccd000" },
+        { "int", "sizeof(0x1p0f)", "00000004" }, { "int", "sizeof(0x1p0F)", "00000004" }, { "int", "sizeof(0x1p0)", "00000008" },
+        { "int", "sizeof(0x1p0l)", "0000000c" }, { "int", "sizeof(0x1p0L)", "0000000c" },
+        { "int", "0.1f == 0.1", "00000001" }, { "int", "0.1f == 0.1L", "00000001" }, { "int", "(double)0.1 == 0.1", "00000000" },
+        { "int", "(float)0.1f == 0.1f", "00000000" }, { "int", "(float)0.1 == (float)0.1f", "00000001" },
+        { "int", "0.5f == 0.5", "00000001" }, { "int", "-0.1f == -0.1", "00000001" }, { "int", "+0.1f == 0.1", "00000001" },
+        { "int", "0.1f + 0.2f == 0.1 + 0.2", "00000001" }, { "int", "0x1.0000000000000002p0 == 1.0", "00000000" },
+        { "int", "(double)0x1.0000000000000002p0 == 1.0", "00000001" }, { "int", "0x1.0000000000000002p0f == 1.0f", "00000000" },
+        { "int", "0x1.fffffep127F * 2 > 0x1.fffffep127F", "00000001" }, { "int", "(int)(4.35f * 100)", "000001b3" },
+        { "int", "(int)((float)4.35f * 100)", "000001b2" }
+    };
+    unsigned i;
+
+    for(i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        const char *got = object_bytes(t[i].type, t[i].text, (int)strlen(t[i].bytes) / 2);
+
+        checks++;
+        if(!got || strcmp(got, t[i].bytes)) {
+            failures++;
+            printf("FAIL written: %s x = %s; is %s, not %s\n", t[i].type, t[i].text, got ? got : "not compiled", t[i].bytes);
+        }
+    }
+}
+
 /* --- sources that must be refused, and sources that must not ------------------------------ */
 
 struct bad {
@@ -393,6 +483,46 @@ static const struct bad bad[] = {
     { "void f(void) { va_start; }", 1, "'va_start' is not declared" },
     { "void f(int a) { __builtin_va_list ap; __builtin_va_start(ap, a); }", 1, "takes no variable arguments" },
     { "int a[0x7fffffff][2];", 1, "too large" },
+    /* the first review's findings: what must be refused (the rest of them are in tests/host/cc1/run/review.c) */
+    { "struct F { int n; int d[]; } f = { 1, { 2, 3 } };", 1, "flexible array member" },
+    { "struct F { int n; int d[]; };\nvoid g(void) { struct F l = { 1, { 2, 3, 4, 5 } }; }", 2, "flexible array member" },
+    { "struct F { int n; int d[]; } f = { 1, 2 };", 1, "flexible array member" },
+    { "struct F { int n; int d[]; } f = { .d[1] = 2 };", 1, "flexible array member" },
+    { "struct F { int n; int d[]; } f = { .d = { 2 } };", 1, "flexible array member" },
+    { "struct F { int n; char s[]; } f = { 1, \"ab\" };", 1, "flexible array member" },
+    { "enum E { A = 0xffffffff, B = -1 };", 1, "'A' does not fit an int" },
+    { "enum E { A = 0x80000000 };", 1, "does not fit an int" },
+    { "enum E { A = 0x7fffffff, B };", 1, "'B' does not fit an int" },
+    { "enum P { X, Y } __attribute__((packed));", 1, "'packed' is not supported on an enum" },
+    { "enum __attribute__((aligned(8))) P { X, Y };", 1, "'aligned' is not supported on an enum" },
+    /* packed and aligned on a member and aligned on a typedef are obeyed; what is still refused of them */
+    { "struct s { int b : 3 __attribute__((aligned(4))); };", 1, "'aligned' is not supported on a bit-field" },
+    { "typedef int T1 __attribute__((aligned(1)));", 1, "lowers a type's alignment" },
+    { "typedef void V __attribute__((aligned(8)));", 1, "has no objects" },
+    { "typedef int T8 __attribute__((aligned(8)));\nT8 a[2];", 2, "aligned more strictly than their size" },
+    { "typedef int T8 __attribute__((aligned(8)));\nvoid f(T8 x);", 2, "a parameter of a type aligned more strictly" },
+    { "typedef int T8 __attribute__((aligned(8)));\nint f(x) T8 x; { return x; }", 2, "a parameter of a type aligned more strictly" },
+    { "struct S { int a; } __attribute__((aligned(8))) s; void g(int, ...);\nvoid f(void) { g(1, s); }", 2, "an argument of a type aligned more strictly" },
+    { "struct S { int a; } __attribute__((aligned(8)));\nint f(__builtin_va_list ap) { return __builtin_va_arg(ap, struct S).a; }", 2, "never passed" },
+    { "typedef int *T8 __attribute__((packed));", 1, "'packed' is not supported on a typedef" },
+    { "void f(int x __attribute__((aligned(8))));", 1, "'aligned' is not supported on a parameter" },
+    { "int f(void) __attribute__((aligned(16)));", 1, "'aligned' is not supported on a function" },
+    { "__attribute__((aligned(16))) int f(void) { return 0; }", 1, "'aligned' is not supported on a function" },
+    { "struct s { int a; } v __attribute__((packed));", 1, "'packed' is not supported on an object" },
+    { "int x = sizeof(__attribute__((aligned(8))) int);", 1, "'aligned' is not supported on a type name" },
+    { "int f();\nint g(void) { return f(1.5f); }\nint f(float x) { return (int)x; }", 3, "declared again as something else" },
+    { "int f();\nint f(char c);", 2, "declared again as something else" },
+    { "int f(short s);\nint f();", 2, "declared again as something else" },
+    { "int f();\nint f(int a, ...);", 2, "declared again as something else" },
+    { "struct S { int a[4]; }; int x = __builtin_offsetof(struct S, a[0x7fffffffffffffff]);", 1, "offsetof: an index no object has" },
+    { "struct S { int a[4]; }; int x = __builtin_offsetof(struct S, a[0x7fffffff]);", 1, "offsetof: an offset no object has" },
+    { "char a[] = { [0x7ffffffe] = 1, 2, 3 };", 1, "an array too large" },
+    { "char a[] = { [0x7ffffffe] = 1 };", 1, "256 MB" },
+    { "int a[] = { [0x7ffffffe] = 1 };", 1, "an index outside the array" },
+    { "struct G { char c[0x7ffffff0]; };\nvoid f(struct G a, struct G b, struct G c) { }", 2, "too large together" },
+    { "struct G { char c[0x7ffffff0]; } g;\nvoid h(struct G a, ...);\nvoid k(void) { h(g, g, g); }", 3, "too large together" },
+    { "struct s { int f(void); };", 1, "cannot be a function" },
+    { "struct s { void a[3]; };", 1, "size is not known" },
     { "char a[0x7fffffff]; char b[0x7fffffff]; int f(void) { char c[0x7fffffff]; return 0; }", 1, "too large" },
 };
 
@@ -403,6 +533,7 @@ struct warned {
 
 static const struct warned warned[] = {
     { "int f(void) { return g(1); }", "called without being declared" },
+    { "int f(void) { return g(1) + g(2); }\nint h(void) { return g(3); }\nint g(int a) { return a; }", "called without being declared" },
     { "int f(int *p) { char *q = p; return *q; }", "incompatible pointer type" },
     { "int f(int a) { char *q = a; return *q; }", "pointer from an integer" },
     { "int f(char *p) { int a = p; return a; }", "integer from a pointer" },
@@ -463,6 +594,21 @@ static const char *const good[] = {
     "extern int a[]; int f(void) { return a[1]; } int a[4];",
     "int f(void); int (*p)(void) = f; int (*q)(void) = &f; int f(void) { return p == q && (*p)() && (**q)() && p(); }",
     "void f(void) { ; ; { } { ; } }  ;",
+    /* the first review's findings, where a constant expression can hold the fix */
+    "typedef void VOID; int f(VOID) { return 0; } int g(VOID); int h(void) { return f() + g(); }",
+    "int m[][2] = { 1, 2, 3, 4 }; struct P { int x, y; } ps[] = { { 1, 2 }, 3, 4, 5, 6 }, pd[] = { [2].x = 1 }; char cs[][4] = { [1][0] = 'a' }; int md[][2] = { { 1, 2 }, 3, 4, 5, 6 }; _Static_assert(sizeof m == 16 && sizeof ps == 24 && sizeof pd == 24 && sizeof cs == 8 && sizeof md == 24, \"sizes\");",
+    "int f(void) { int guard = 7; int n[][2] = { 1, 2, 3, 4, 5, 6, 7, 8 }; _Static_assert(sizeof n == 32, \"n\"); return guard + n[3][1]; }",
+    "_Static_assert(!(-1L < 1u) && sizeof(1L + 1u) == 4 && (-1L) / 2u == 2147483647 && (1 ? -1L : 1u) > 0 && -1LL < 1u, \"long meets unsigned int in unsigned long\");",
+    "struct K { char a:5; char b:5; char c:5; int t; } __attribute__((packed)); struct L { char a:3; int b:30; int t; } __attribute__((packed)); struct M { int a:20; } __attribute__((packed)); struct N { char a:3; int :0; char b:3; } __attribute__((packed)); _Static_assert(sizeof(struct K) == 6 && sizeof(struct L) == 9 && sizeof(struct M) == 3 && sizeof(struct N) == 5, \"packed as GCC packs\");",
+    "_Static_assert((long long)(char *)0x80000000u < 0 && (unsigned long long)(char *)0x80000000u == 0xffffffff80000000ULL && (long long)(char *)0x7fffffff > 0, \"a pointer widens as a signed number\");",
+    "int a[4], x; int d = &a[3] - &a[1], n = &x != 0, z = &x == 0, t = &x ? 1 : 2, l = !&x, both = &x && a, same = &a[1] == a + 1; _Bool b = &x;",
+    "int f(); int f(int a, double b, char *c) { return a + (int)b + *c; }",
+    "int f(int a, double b); int g(void) { return f(1, 2.0); } int f(int a, double b) { return a + (int)b; }",
+    "int f(a, b) char a; float b; { return a + (int)b; } int f(); int g(void) { return f(1, 2.0); }",
+    "struct S { struct { int b, d; } in; int t; } s = { .in.b = 5, .in = { .d = 6 }, 7 }; union U { int a; char b; } u = { .a = 1, .b = 5 };",
+    "volatile int v; int f(void) { v; return 0; }",
+    /* packed and aligned on one member, aligned on a typedef: GCC's layout */
+    "struct A { char c; int x __attribute__((packed)); }; struct B { char c; int y __attribute__((aligned(8))); }; struct C { char c; __attribute__((packed, aligned(2))) int z; char d; }; typedef int T8 __attribute__((aligned(8))); struct A8 { char c; T8 x; }; struct S { char a; short b; }; typedef struct S S16 __attribute__((aligned(16))); struct D { char c; S16 s; char e; }; struct E { char c; int f : 20 __attribute__((packed)); char d; }; struct F { char c; long long l __attribute__((aligned(1))); } __attribute__((packed)); struct G { char c; int i __attribute__((aligned(4))); } __attribute__((packed)); _Static_assert(sizeof(struct A) == 5 && __builtin_offsetof(struct A, x) == 1 && sizeof(struct B) == 16 && __builtin_offsetof(struct B, y) == 8, \"AB\"); _Static_assert(sizeof(struct C) == 8 && __builtin_offsetof(struct C, z) == 2 && sizeof(struct A8) == 16 && sizeof(T8) == 4, \"C8\"); _Static_assert(sizeof(struct D) == 32 && __builtin_offsetof(struct D, s) == 16 && sizeof(S16) == 4 && sizeof(struct E) == 5, \"DE\"); _Static_assert(sizeof(struct F) == 9 && sizeof(struct G) == 8 && __builtin_offsetof(struct G, i) == 4, \"FG\"); T8 g8 = 5; S16 gs = { 1, 2 }; int f(void) { T8 l = 3; S16 m = { 4, 5 }; struct E e = { 1, -3, 2 }; return l + m.b + e.f; }",
 };
 
 static void test_parser(void) {
@@ -509,6 +655,11 @@ static void test_parser(void) {
     tc_buf_free(&out);
     st = compile("int a;\n#line 100\nint b = c;\n", &out, &said);
     CHECK(st == 1 && said.first_line == 100 && strstr(said.all, "t.c:100:"));
+    tc_buf_free(&out);
+    /* a function called before anything declares it is int f() for the rest of the file: the definition that
+       does not go with that is refused (the call passed a double where it reads a float) */
+    st = compile("int g(void) { return f(1.5f); }\nint f(float x) { return (int)x; }\n", &out, &said);
+    CHECK(st == 1 && said.warnings == 1 && strstr(said.all, "t.c:2: 'f' is declared again as something else"));
     tc_buf_free(&out);
     /* at most 20 errors, then it stops */
     {
@@ -567,7 +718,7 @@ static const char *const allowed[] = {
     ".text", ".data", ".bss", ".section", ".globl", ".local", ".comm", ".balign", ".byte", ".long", ".zero", ".ascii",
     ".type", ".size",
     "movl", "movw", "movb", "movzbl", "movzwl", "movsbl", "movswl", "leal", "pushl", "popl",
-    "addl", "adcl", "subl", "sbbl", "andl", "andb", "orl", "orb", "xorl", "cmpl", "testl", "testb", "negl", "notl",
+    "addl", "adcl", "subl", "sbbl", "andl", "andw", "andb", "orl", "orw", "orb", "xorl", "cmpl", "testl", "testb", "negl", "notl",
     "imull", "mull", "divl", "idivl", "cltd", "shll", "shrl", "sarl", "shldl", "shrdl", "jmp", "call", "ret", "leave",
     "je", "jne", "jl", "jle", "jg", "jge", "jb", "jbe", "ja", "jae", "jp", "jns",
     "sete", "setne", "setl", "setle", "setg", "setge", "setb", "setbe", "seta", "setae", "setp", "setnp",
@@ -606,9 +757,11 @@ static void check_listed(const char *name, const char *p, size_t n) {
 }
 
 static const char *const expect_names[] = {
-    "arith", "call", "control", "data", "float", "longlong", "struct", "bitfield", "switch", "strings"
+    "arith", "call", "control", "data", "float", "longlong", "struct", "bitfield", "switch", "strings", "init", "packed"
 };
-static const char *const digest_names[] = { "basic", "ints", "control", "pointers", "init", "ll", "fp", "misc", "algos", "more" };
+static const char *const digest_names[] = {
+    "basic", "ints", "control", "pointers", "init", "ll", "fp", "misc", "algos", "more", "review", "fpwide", "fpconst"
+};
 
 static void test_expect(void) {
     struct tc_buf src, want, out, again, digests;
@@ -735,6 +888,118 @@ static void test_memory(void) {
     }
 }
 
+/* How far into its reserve a run goes once memory has run out. The reserve is 128 KB; past that it would be
+   handed out again and two objects would share bytes. Sources nested as deep as the parser goes, with every
+   allocation refused in turn: the most any run takes must stay far below it. */
+static void test_reserve(void) {
+    struct tc_buf src, out;
+    struct said said;
+    long n;
+    int st, k, done, shape;
+
+    c1_reserve_peak = 0;
+    for(shape = 0; shape < 4; shape++) {
+        tc_buf_init(&src);
+        if(shape == 0) {
+            tc_buf_puts(&src, "int f(int a) { return ");
+            for(k = 0; k < 140; k++) tc_buf_puts(&src, "(a + ");
+            tc_buf_puts(&src, "a");
+            for(k = 0; k < 140; k++) tc_buf_puts(&src, ")");
+            tc_buf_puts(&src, "; }\n");
+        }
+        else if(shape == 1) {
+            tc_buf_puts(&src, "int f(int a) { ");
+            for(k = 0; k < 140; k++) tc_buf_puts(&src, "if(a) { a++; ");
+            for(k = 0; k < 140; k++) tc_buf_puts(&src, "}");
+            tc_buf_puts(&src, " return a; }\n");
+        }
+        else if(shape == 2) {
+            for(k = 0; k < 140; k++) tc_buf_printf(&src, "struct s%d { int a%d; ", k, k);
+            tc_buf_puts(&src, "int z;");
+            for(k = 0; k < 140; k++) tc_buf_printf(&src, " } m%d;", k);
+            tc_buf_puts(&src, "\n");
+        }
+        else {
+            tc_buf_puts(&src, "int x[2] = ");
+            for(k = 0; k < 140; k++) tc_buf_puts(&src, "{");
+            tc_buf_puts(&src, "1");
+            for(k = 0; k < 140; k++) tc_buf_puts(&src, "}");
+            tc_buf_puts(&src, "; int g(int a, ...); int h(int a) { return ");
+            for(k = 0; k < 100; k++) tc_buf_puts(&src, "g(a, ");
+            tc_buf_puts(&src, "a");
+            for(k = 0; k < 100; k++) tc_buf_puts(&src, ")");
+            tc_buf_puts(&src, "; }\n");
+        }
+        done = 0;
+        for(n = 1; n < 400 && !done; n++) {
+            tc_alloc_fail_at = n;
+            st = compile_n(src.p, src.len, &out, &said);
+            tc_alloc_fail_at = 0;
+            checks++;
+            if(st != 2) done = 1;               /* the run got through (shape 3 ends with status 1: its braces) */
+            tc_buf_free(&out);
+        }
+        CHECK(done);
+        tc_buf_free(&src);
+    }
+    CHECK(c1_reserve_peak > 0 && c1_reserve_peak < RESERVE / 4);
+    printf("test_cc1: after memory runs out a run takes at most %ld bytes of its %d reserve\n", c1_reserve_peak, RESERVE);
+    CHECK(tc_alloc_live == 0);
+}
+
+/* The work on a deeply derived type is in proportion to its depth: counted in types looked at (c1_steps), not
+   in seconds. A declarator in parentheses used to hide its depth, and each size was worked out again at every
+   level: 3,000 such typedefs took 70 seconds. */
+static long steps_for(const char *step, int depth, int uses, int *status) {
+    struct tc_buf src, out;
+    struct said said;
+    int k;
+
+    tc_buf_init(&src);
+    tc_buf_puts(&src, "typedef int T0;\n");
+    for(k = 1; k <= depth; k++) {
+        tc_buf_printf(&src, "typedef T%d ", k - 1);
+        tc_buf_printf(&src, step, k);
+        tc_buf_puts(&src, ";\n");
+    }
+    for(k = 0; k < uses; k++) tc_buf_printf(&src, "T%d v%d; int s%d = sizeof(v%d) + sizeof(T%d);\n", depth, k, k, k, depth);
+    c1_steps = 0;
+    *status = compile_n(src.p, src.len, &out, &said);
+    tc_buf_free(&out);
+    tc_buf_free(&src);
+    return c1_steps;
+}
+
+static void test_steps(void) {
+    static const char *const steps[] = { "(T%d[1])", "(*T%d)", "T%d[1]", "*T%d", "(*(T%d))[1]" };
+    unsigned i;
+    long a, b, c;
+    int st;
+
+    for(i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        int per = i == 4 ? 2 : 1;               /* the last shape adds two levels a typedef */
+
+        a = steps_for(steps[i], 35 / per, 200, &st);
+        CHECK(st == 0);
+        b = steps_for(steps[i], 70 / per, 200, &st);
+        CHECK(st == 0);
+        c = steps_for(steps[i], 140 / per, 200, &st);
+        CHECK(st == 0);
+        checks++;
+        /* twice as deep, about twice the work: the square would be four times, the cube eight */
+        if(!(b < 3 * a && c < 3 * b && c < 200L * 140 * 40)) {
+            failures++;
+            printf("FAIL steps: \"typedef T0 %s\" at depths 35, 70, 140 takes %ld, %ld, %ld steps\n", steps[i], a, b, c);
+        }
+        /* deeper than a type may be: refused, however it is written, and at once */
+        a = steps_for(steps[i], 400, 0, &st);
+        CHECK(st == 1 && a < 2000000);
+        a = steps_for(steps[i], 6000, 0, &st);
+        CHECK(st == 1 && a < 2000000);
+    }
+    CHECK(tc_alloc_live == 0);
+}
+
 /* --- limits ------------------------------------------------------------------------------- */
 
 static void repeat(struct tc_buf *b, const char *s, int n) {
@@ -808,6 +1073,18 @@ static void test_limits(void) {
     tc_buf_puts(&src, "};\n");
     st = compile_n(src.p, src.len, &out, &said);
     CHECK(st == 0 && !said.n);
+    tc_buf_free(&out);
+    tc_buf_free(&src);
+    /* a very large function: 40,000 statements over 2,000 locals */
+    tc_buf_init(&src);
+    tc_buf_puts(&src, "int f(int a) {\n");
+    for(k = 0; k < 2000; k++) tc_buf_printf(&src, "  int v%d = a + %d;\n", k, k);
+    for(k = 0; k < 40000; k++)
+        tc_buf_printf(&src, "  if(v%d > %d) v%d += v%d * %d; else v%d ^= v%d >> %d;\n", k % 2000, k, (k * 7) % 2000, (k * 13) % 2000, k % 97,
+                      (k * 3) % 2000, (k * 11) % 2000, k % 31);
+    tc_buf_puts(&src, "  return v0 + v1999;\n}\n");
+    st = compile_n(src.p, src.len, &out, &said);
+    CHECK(st == 0 && !said.n && out.len > 4000000);
     tc_buf_free(&out);
     tc_buf_free(&src);
     /* an identifier, a number and a string of any length */
@@ -932,16 +1209,19 @@ int main(int argc, char **argv) {
         return failures != 0;
     }
     test_fp();
+    test_written();
     printf("test_cc1: floating constants %d", checks);
     n = checks;
     test_parser();
     printf(", the parser and type checker %d", checks - n);
     n = checks;
     test_expect();
-    printf(", kept expectations %d", checks - n);
+    printf(", kept expectations %d\n", checks - n);
     n = checks;
     test_memory();
-    printf(", memory %d", checks - n);
+    test_reserve();
+    test_steps();
+    printf("test_cc1: floating constants, the parser, kept expectations: see above; memory and steps %d", checks - n);
     n = checks;
     test_limits();
     printf(", limits %d", checks - n);

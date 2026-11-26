@@ -96,7 +96,7 @@ floats:
 	subl	$12,%esp
 	fstpt	(%esp)
 	subl	$12,%esp
-	fldt	.LC7
+	flds	.LC7
 	subl	$12,%esp
 	fstpt	(%esp)
 	flds	.LC8
@@ -110,6 +110,10 @@ floats:
 	fldt	(%esp)
 	addl	$12,%esp
 	faddp	%st,%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
 .L6:
 	leave
 	ret
@@ -118,9 +122,7 @@ floats:
 	.section	.rodata
 	.balign	4
 .LC7:
-	.long	0
-	.long	3221225472
-	.long	16384
+	.long	1077936128
 	.section	.rodata
 	.balign	4
 .LC8:
@@ -271,7 +273,7 @@ variadic:
 	movl	4(%eax),%edx
 	movl	%edx,4(%ecx)
 	movl	%ecx,%eax
-	fldl	.LC15
+	flds	.LC15
 	subl	$8,%esp
 	fstpl	(%esp)
 	movl	$.LC16,%eax
@@ -299,8 +301,7 @@ variadic:
 	.section	.rodata
 	.balign	4
 .LC15:
-	.long	0
-	.long	1073217536
+	.long	1069547520
 	.section	.rodata
 .LC16:
 	.ascii	"str\000"

@@ -6,3 +6,4 @@ void write(struct flags *p, int v) { p->a = v; p->b = v; p->c = v; p->d = v; p->
 void change(struct flags *p) { p->a++; p->b -= 3; p->c <<= 1; --p->f; p->d ^= 1; }
 int value(struct flags *p, int v) { return (p->b = v) + (p->c += v) + p->a++; }
 int local(void) { struct flags f = { 1, 2, 3, 0, 'x', 4 }; f.c = f.a + f.b; return f.c; }
+int promoted(struct flags *p) { return ((p->c = 3) - 10 < 0) + ((p->c++) - 10 < 0) + ((0, p->c) - 10 < 0); }

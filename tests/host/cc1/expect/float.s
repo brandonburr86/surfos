@@ -18,6 +18,10 @@ arith:
 	fmulp	%st,%st(1)
 	fdivr	%st(1),%st
 	fstp	%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
 .L2:
 	leave
 	ret
@@ -35,6 +39,10 @@ single:
 	fmulp	%st,%st(1)
 	flds	.LC5
 	faddp	%st,%st(1)
+	subl	$8,%esp
+	fstps	(%esp)
+	flds	(%esp)
+	addl	$8,%esp
 .L4:
 	leave
 	ret
@@ -52,7 +60,7 @@ extended:
 	movl	%esp,%ebp
 	subl	$8,%esp
 	fldt	8(%ebp)
-	fldt	.LC8
+	flds	.LC8
 	fmulp	%st,%st(1)
 	fld1
 	fsubr	%st(1),%st
@@ -65,9 +73,7 @@ extended:
 	.section	.rodata
 	.balign	4
 .LC8:
-	.long	0
-	.long	2147483648
-	.long	16384
+	.long	1073741824
 	.text
 	.globl	compare
 	.type	compare,@function
@@ -213,6 +219,10 @@ with_call:
 	fldt	(%esp)
 	addl	$12,%esp
 	faddp	%st,%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
 .L20:
 	leave
 	ret
@@ -377,6 +387,10 @@ from_int:
 	pushl	%eax
 	fildll	(%esp)
 	addl	$8,%esp
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
 	faddp	%st,%st(1)
 	movl	28(%ebp),%edx
 	movl	24(%ebp),%eax
@@ -393,6 +407,10 @@ from_int:
 	fldl	(%esp)
 	addl	$8,%esp
 	faddp	%st,%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
 .L33:
 	leave
 	ret
@@ -431,7 +449,7 @@ compound:
 	fldl	(%eax)
 	subl	$12,%esp
 	fstpt	(%esp)
-	fldl	.LC40
+	flds	.LC40
 	fldt	(%esp)
 	addl	$12,%esp
 	faddp	%st,%st(1)
@@ -459,6 +477,10 @@ compound:
 	pushl	%eax
 	fildl	(%esp)
 	addl	$4,%esp
+	subl	$8,%esp
+	fstps	(%esp)
+	flds	(%esp)
+	addl	$8,%esp
 	subl	$12,%esp
 	fstpt	(%esp)
 	movl	12(%ebp),%eax
@@ -504,8 +526,7 @@ compound:
 	.section	.rodata
 	.balign	4
 .LC40:
-	.long	0
-	.long	1073217536
+	.long	1069547520
 	.text
 	.globl	constants
 	.type	constants,@function
@@ -581,8 +602,190 @@ negate:
 	subl	$8,%esp
 	fldl	8(%ebp)
 	fchs
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
 .L48:
 	leave
 	ret
 .L47:
 	.size	negate,.L47-negate
+	.text
+	.globl	result
+	.type	result,@function
+result:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	fldl	8(%ebp)
+	fldl	16(%ebp)
+	fmulp	%st,%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
+.L50:
+	leave
+	ret
+.L49:
+	.size	result,.L49-result
+	.text
+	.globl	fresult
+	.type	fresult,@function
+fresult:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	flds	8(%ebp)
+	flds	12(%ebp)
+	faddp	%st,%st(1)
+	subl	$8,%esp
+	fstps	(%esp)
+	flds	(%esp)
+	addl	$8,%esp
+.L52:
+	leave
+	ret
+.L51:
+	.size	fresult,.L51-fresult
+	.text
+	.globl	lresult
+	.type	lresult,@function
+lresult:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	fldl	8(%ebp)
+	fldl	16(%ebp)
+	fmulp	%st,%st(1)
+.L54:
+	leave
+	ret
+.L53:
+	.size	lresult,.L53-lresult
+	.text
+	.globl	written
+	.type	written,@function
+written:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	fldl	8(%ebp)
+	fldl	16(%ebp)
+	faddp	%st,%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
+	fldl	8(%ebp)
+	fsubr	%st(1),%st
+	fstp	%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
+.L56:
+	leave
+	ret
+.L55:
+	.size	written,.L55-written
+	.text
+	.globl	kept
+	.type	kept,@function
+kept:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	fldl	8(%ebp)
+	fldl	16(%ebp)
+	faddp	%st,%st(1)
+	subl	$12,%esp
+	fstpt	(%esp)
+	subl	$12,%esp
+	fldl	8(%ebp)
+	subl	$8,%esp
+	fstpl	(%esp)
+	call	g
+	addl	$20,%esp
+	fldt	(%esp)
+	addl	$12,%esp
+	faddp	%st,%st(1)
+	fldl	8(%ebp)
+	fsubr	%st(1),%st
+	fstp	%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
+.L58:
+	leave
+	ret
+.L57:
+	.size	kept,.L57-kept
+	.text
+	.globl	wide_const
+	.type	wide_const,@function
+wide_const:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	fldl	8(%ebp)
+	fldt	.LC61
+	fmulp	%st,%st(1)
+	flds	.LC62
+	faddp	%st,%st(1)
+	subl	$8,%esp
+	fstpl	(%esp)
+	fldl	(%esp)
+	addl	$8,%esp
+.L60:
+	leave
+	ret
+.L59:
+	.size	wide_const,.L59-wide_const
+	.section	.rodata
+	.balign	4
+.LC61:
+	.long	3435973837
+	.long	3435973836
+	.long	16379
+	.section	.rodata
+	.balign	4
+.LC62:
+	.long	1056964608
+	.text
+	.globl	rounded_int
+	.type	rounded_int,@function
+rounded_int:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	movl	8(%ebp),%eax
+	pushl	%eax
+	fildl	(%esp)
+	addl	$4,%esp
+	subl	$8,%esp
+	fstps	(%esp)
+	flds	(%esp)
+	addl	$8,%esp
+	movl	16(%ebp),%edx
+	movl	12(%ebp),%eax
+	pushl	%edx
+	pushl	%eax
+	fildll	(%esp)
+	addl	$8,%esp
+	subl	$8,%esp
+	fstps	(%esp)
+	flds	(%esp)
+	addl	$8,%esp
+	faddp	%st,%st(1)
+	subl	$8,%esp
+	fstps	(%esp)
+	flds	(%esp)
+	addl	$8,%esp
+.L64:
+	leave
+	ret
+.L63:
+	.size	rounded_int,.L63-rounded_int

@@ -450,3 +450,81 @@ pointer:
 	ret
 .L34:
 	.size	pointer,.L34-pointer
+	.text
+	.globl	mixed
+	.type	mixed,@function
+mixed:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	movl	8(%ebp),%eax
+	pushl	%eax
+	movl	12(%ebp),%eax
+	movl	%eax,%ecx
+	popl	%eax
+	cmpl	%ecx,%eax
+	setb	%al
+	movzbl	%al,%eax
+	pushl	%eax
+	movl	8(%ebp),%eax
+	pushl	%eax
+	movl	12(%ebp),%eax
+	movl	%eax,%ecx
+	popl	%eax
+	xorl	%edx,%edx
+	divl	%ecx
+	movl	%eax,%ecx
+	popl	%eax
+	addl	%ecx,%eax
+	pushl	%eax
+	movl	8(%ebp),%eax
+	pushl	%eax
+	movl	12(%ebp),%eax
+	movl	%eax,%ecx
+	popl	%eax
+	sarl	%cl,%eax
+	movl	%eax,%ecx
+	popl	%eax
+	addl	%ecx,%eax
+.L37:
+	leave
+	ret
+.L36:
+	.size	mixed,.L36-mixed
+	.text
+	.globl	reads
+	.type	reads,@function
+reads:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$24,%esp
+	movl	$1,%eax
+	movl	%eax,-4(%ebp)
+	movl	-4(%ebp),%eax
+	movl	-4(%ebp),%eax
+.L39:
+	leave
+	ret
+.L38:
+	.size	reads,.L38-reads
+	.text
+	.globl	widened
+	.type	widened,@function
+widened:
+	pushl	%ebp
+	movl	%esp,%ebp
+	subl	$8,%esp
+	movl	8(%ebp),%eax
+	cltd
+	pushl	%edx
+	pushl	%eax
+	movl	12(%ebp),%eax
+	xorl	%edx,%edx
+	addl	(%esp),%eax
+	adcl	4(%esp),%edx
+	addl	$8,%esp
+.L41:
+	leave
+	ret
+.L40:
+	.size	widened,.L40-widened

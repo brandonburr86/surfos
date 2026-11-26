@@ -9,7 +9,7 @@ typedef struct item item;
 struct item { word w; item *next; };
 typedef int (*binop)(int, int);
 enum { ZERO, ONE, TWO, TEN = 10, ELEVEN, NEG = -5, AFTER };
-enum big { TOP = 0x80000000u, MID = 5 };
+enum big { TOP = 0x7fffffff, MID = 5 };
 enum sign { MINUS = -1, PLUS = 1 };
 
 static int counter(void) { static int n; return ++n; }

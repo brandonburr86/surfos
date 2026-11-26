@@ -306,7 +306,7 @@ local:
 	movb	4(%eax),%dl
 	movb	%dl,4(%ecx)
 	movl	%ecx,%eax
-	fldl	.LC24
+	flds	.LC24
 	fstpl	-8(%ebp)
 	pushl	%edi
 	leal	-60(%ebp),%edi
@@ -352,8 +352,7 @@ local:
 	.section	.rodata
 	.balign	4
 .LC24:
-	.long	0
-	.long	1071644672
+	.long	1056964608
 	.section	.rodata
 	.balign	4
 .LC25:
