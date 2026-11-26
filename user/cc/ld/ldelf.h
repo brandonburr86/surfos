@@ -118,12 +118,17 @@ void elf_sym(const struct elf_view *v, u32 i, struct elf_sym *s);               
 const char *elf_reloc_name(u32 type, char *buf);
 
 /* Names from a file (a symbol, a section, an archive's member) are bytes from anywhere, and what ld, ar and nm
-   print goes to a terminal: a control character in one is never passed on. It is written as \xNN (an escape
-   that clears the screen is seen as text), by each of these:
+   print goes to a terminal: a control character in one is never passed on. SurfOS's console draws UTF-8, so a
+   well-formed UTF-8 sequence of a character that is no control goes through as it is; a C0 control, DEL, a C1
+   control (as a byte, or as U+0080 to U+009F in UTF-8: U+009B is an escape sequence's start in one character)
+   and every byte that is no part of a well-formed sequence is written as \xNN (an escape that clears the screen
+   is seen as text), by each of these:
      elf_put_name()  len bytes of a name onto a buffer
-     elf_escape()    the same into out, at most size bytes with the 0 that ends it; what does not fit is cut
-     elf_vsay()      a message through d, as tc_vsay() gives it, with every control character in its file name
-                     and in its text written so: the names a message holds need no care where it is made */
+     elf_escape()    the same into out, at most size bytes with the 0 that ends it; what does not fit is cut,
+                     between characters
+     elf_vsay()      a message through d, as tc_vsay() gives it, with its file name and its text written so:
+                     the names a message holds need no care where it is made */
+int elf_name_plain(const char *name, size_t len);       /* 1 when nothing in it would be written \xNN */
 void elf_put_name(struct tc_buf *b, const char *name, size_t len);
 size_t elf_escape(char *out, size_t size, const char *name, size_t len);
 void elf_vsay(struct tc_diag *d, int kind, const char *file, const char *fmt, va_list ap);
@@ -132,6 +137,10 @@ void elf_say(struct tc_diag *d, int kind, const char *file, const char *fmt, ...
 /* The text of what elf_open() would say about a file that it refuses, in text (size bytes): for a caller that
    passes such a file over and only warns. 0 when the file is sound ("" then), 1 when not. */
 int elf_why_not(const void *data, size_t len, char *text, size_t size);
+
+/* 1 when the file's first 20 bytes say it is a relocatable object for the i386, 32-bit and little-endian,
+   whatever follows them: a file that says so and that elf_open() refuses is a damaged object, not a foreign one. */
+int elf_says_i386_object(const void *data, size_t len);
 
 /* For tests: the number of steps the linker's searches have taken (comparisons of names in its table of symbols
    and its libraries' indexes, symbols passed over by the map) since a test last set it to 0. A table that a

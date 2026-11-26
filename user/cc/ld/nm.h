@@ -15,7 +15,8 @@ A capital is a symbol other files see, a small letter a local one. Symbols that 
 section or a source file are left out. A common symbol is listed with its size, as GNU's nm
 lists it. The order is by name, or with numeric by value and then name (the undefined ones
 first); symbols that still tie keep the order of the file, so the same file gives the same text
-on every host. A control character in a name is written as \xNN (ldelf.h).
+on every host. A control character in a name, and a byte that is no UTF-8, is written as \xNN
+(ldelf.h).
 */
 
 #ifndef _LD_NM_H

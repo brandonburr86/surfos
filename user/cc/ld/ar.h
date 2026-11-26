@@ -63,7 +63,8 @@ int ar_next(struct ar_reader *r, struct ar_member *m, struct tc_diag *d);
 /* 1 when m's name is name (0-ended) */
 int ar_name_is(const struct ar_member *m, const char *name);
 /* 1 when a file of that name may be made here by ar x: not empty, not "." or "..", no "/" or "\" in it,
-   no control character. FAT refuses more, and says so itself. */
+   no control character (C1 too) and no byte that is not UTF-8: a name that is printed as it is (ldelf.h). FAT
+   refuses more, and says so itself. */
 int ar_name_safe(const char *name, size_t len);
 /* the part of a path after its last "/": the name a file has as a member */
 const char *ar_base_name(const char *path);

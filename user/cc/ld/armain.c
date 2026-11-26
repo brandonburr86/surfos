@@ -58,7 +58,8 @@ static int extract(const char *archive, const struct tc_buf *old, const char *co
         memcpy(name, m.name, m.name_len);
         name[m.name_len] = 0;
         if(!ar_name_safe(m.name, m.name_len)) {             /* said without the control characters it may have */
-            elf_say(d, TC_ERROR, archive, "member '%s' is not written: its name is a path or has a control character", name);
+            elf_say(d, TC_ERROR, archive, "member '%s' is not written: its name is a path, or has a control character "
+                    "or bytes that are no UTF-8", name);
             status = 1;
             continue;
         }

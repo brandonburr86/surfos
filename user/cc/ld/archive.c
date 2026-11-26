@@ -188,7 +188,7 @@ int ar_name_safe(const char *name, size_t len) {
 
         if(c < 32 || c == 127 || c == '/' || c == '\\') return 0;
     }
-    return 1;
+    return elf_name_plain(name, len);                   /* no C1 control either, and nothing that is not UTF-8 */
 }
 
 const char *ar_base_name(const char *path) {

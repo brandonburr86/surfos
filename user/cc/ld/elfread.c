@@ -23,6 +23,12 @@ int elf_is_elf(const void *data, size_t len) {
     return len >= 4 && !memcmp(data, "\177ELF", 4);
 }
 
+int elf_says_i386_object(const void *data, size_t len) {
+    const unsigned char *p = data;
+
+    return len >= 20 && !memcmp(p, "\177ELF\1\1", 6) && tc_get16(p + 16) == ET_REL && tc_get16(p + 18) == EM_386;
+}
+
 static int bad(struct tc_diag *d, const char *name, const char *fmt, ...) TC_PRINTF(3, 4);
 
 static int bad(struct tc_diag *d, const char *name, const char *fmt, ...) {
@@ -40,46 +46,87 @@ static int bad(struct tc_diag *d, const char *name, const char *fmt, ...) {
 
 unsigned long ld_steps;
 
-static int unsafe(unsigned char c) {
-    return c < 32 || c == 127;
+/* How many bytes at p (left of them) go to a terminal as they are: 1 for a printable ASCII character, 2 to 4
+   for a well-formed UTF-8 sequence of a character that is no control (SurfOS's console draws UTF-8), and 0 when
+   the byte at p is to be written \xNN: a C0 control or DEL, a C1 control (U+0080 to U+009F: U+009B alone starts
+   an escape sequence, as ESC [ does) however it is written, and any byte that is no part of a well-formed
+   sequence: a stray continuation byte, a lead byte without what must follow, an overlong form, a surrogate,
+   anything past U+10FFFF. The well-formed sequences are the Unicode Standard's (its table of well-formed UTF-8
+   byte sequences, chapter 3): the second byte's range depends on the first. */
+static size_t passes(const unsigned char *p, size_t left) {
+    unsigned char c = p[0], lo = 0x80, hi = 0xbf;
+    size_t n, i;
+
+    if(c < 0x80) return c >= 32 && c != 127;
+    if(c >= 0xc2 && c <= 0xdf) n = 2;
+    else if(c >= 0xe0 && c <= 0xef) n = 3;
+    else if(c >= 0xf0 && c <= 0xf4) n = 4;
+    else return 0;
+    if(c == 0xe0) lo = 0xa0;                            /* nothing overlong */
+    if(c == 0xed) hi = 0x9f;                            /* no surrogates */
+    if(c == 0xf0) lo = 0x90;
+    if(c == 0xf4) hi = 0x8f;                            /* nothing past U+10FFFF */
+    if(left < n || p[1] < lo || p[1] > hi) return 0;
+    for(i = 2; i < n; i++) if(p[i] < 0x80 || p[i] > 0xbf) return 0;
+    if(c == 0xc2 && p[1] <= 0x9f) return 0;             /* U+0080 to U+009F */
+    return n;
+}
+
+int elf_name_plain(const char *name, size_t len) {
+    const unsigned char *p = (const unsigned char *)name;
+    size_t i = 0, n;
+
+    while(i < len) {
+        n = passes(p + i, len - i);
+        if(!n) return 0;
+        i += n;
+    }
+    return 1;
 }
 
 void elf_put_name(struct tc_buf *b, const char *name, size_t len) {
     static const char hex[] = "0123456789abcdef";
-    size_t i, from = 0;
+    const unsigned char *p = (const unsigned char *)name;
+    size_t i = 0, from = 0, n;
     char e[4];
 
-    for(i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)name[i];
-
-        if(!unsafe(c)) continue;
+    while(i < len) {
+        n = passes(p + i, len - i);
+        if(n) {
+            i += n;
+            continue;
+        }
         tc_buf_put(b, name + from, i - from);
         e[0] = '\\';
         e[1] = 'x';
-        e[2] = hex[c >> 4];
-        e[3] = hex[c & 15];
+        e[2] = hex[p[i] >> 4];
+        e[3] = hex[p[i] & 15];
         tc_buf_put(b, e, 4);
-        from = i + 1;
+        from = ++i;
     }
     tc_buf_put(b, name + from, len - from);
 }
 
 size_t elf_escape(char *out, size_t size, const char *name, size_t len) {
     static const char hex[] = "0123456789abcdef";
-    size_t i, n = 0;
+    const unsigned char *p = (const unsigned char *)name;
+    size_t i = 0, n = 0, k;
 
     if(!size) return 0;
-    for(i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)name[i];
-
-        if(n + (unsafe(c) ? 4 : 1) >= size) break;
-        if(unsafe(c)) {
-            out[n++] = '\\';
-            out[n++] = 'x';
-            out[n++] = hex[c >> 4];
-            out[n++] = hex[c & 15];
+    while(i < len) {
+        k = passes(p + i, len - i);
+        if(n + (k ? k : 4) >= size) break;              /* a character whole, or not at all */
+        if(k) {
+            memcpy(out + n, p + i, k);
+            n += k;
+            i += k;
+            continue;
         }
-        else out[n++] = (char)c;
+        out[n++] = '\\';
+        out[n++] = 'x';
+        out[n++] = hex[p[i] >> 4];
+        out[n++] = hex[p[i] & 15];
+        i++;
     }
     out[n] = 0;
     return n;
