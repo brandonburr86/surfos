@@ -12,6 +12,7 @@ Written from the format's description in the System V and BSD manuals (ar(4), ar
 GNU's ar writes, looked at with od. No other tool's source was read for it.
 */
 
+#include <stdio.h>
 #include <string.h>
 #include "ar.h"
 
@@ -28,7 +29,7 @@ static void say(struct tc_diag *d, const char *file, const char *fmt, ...) {
 
     if(!d) return;
     va_start(ap, fmt);
-    tc_vsay(d, TC_ERROR, file, 0, fmt, ap);
+    elf_vsay(d, TC_ERROR, file, fmt, ap);               /* a member's name in it is written without its controls */
     va_end(ap);
 }
 
@@ -276,6 +277,15 @@ int ar_write(const struct ar_item *items, size_t n, struct tc_buf *out, struct t
             return 1;
         }
         if(it->name_len > 15) longbytes += (u32)it->name_len + 2;
+        if(d && elf_is_elf(it->data, it->size) && !indexed_object(it, &v)) {
+            /* an ELF file that the index will not have: said, since a linker will not find its symbols */
+            char why[160], name[AR_NAME_MAX + 1];
+
+            memcpy(name, it->name, it->name_len);
+            name[it->name_len] = 0;
+            if(!elf_why_not(it->data, it->size, why, sizeof(why))) snprintf(why, sizeof(why), "not an object (a program, or a shared library)");
+            elf_say(d, TC_WARNING, name, "left out of the index: %s", why);
+        }
         if(indexed_object(it, &v)) {
             for(i = 1; i < v.nsym; i++) {
                 elf_sym(&v, i, &s);
@@ -366,6 +376,12 @@ int ar_write(const struct ar_item *items, size_t n, struct tc_buf *out, struct t
 
 /* --- what ar does ------------------------------------------------------------------------- */
 
+static void said_line(struct tc_buf *said, const char *what, const char *name) {
+    tc_buf_puts(said, what);
+    elf_put_name(said, name, strlen(name));
+    tc_buf_putc(said, '\n');
+}
+
 static int same_name(const struct ar_item *it, const char *name) {
     size_t n = strlen(name);
 
@@ -422,7 +438,7 @@ int ar_update(int op, const char *file, const void *old, size_t old_len, const s
             }
             memmove(&v[k], &v[k + 1], (n - k - 1) * sizeof(*v));
             n--;
-            if(verbose && said) tc_buf_printf(said, "d - %s\n", name);
+            if(verbose && said) said_line(said, "d - ", name);
             continue;
         }
         if(op != AR_OP_REPLACE) continue;
@@ -439,9 +455,9 @@ int ar_update(int op, const char *file, const void *old, size_t old_len, const s
                 v = grown;
             }
             n++;
-            if(verbose && said) tc_buf_printf(said, "a - %s\n", name);
+            if(verbose && said) said_line(said, "a - ", name);
         }
-        else if(verbose && said) tc_buf_printf(said, "r - %s\n", name);
+        else if(verbose && said) said_line(said, "r - ", name);
         v[k].name = name;
         v[k].name_len = strlen(name);
         v[k].data = files[i].data;
@@ -541,7 +557,7 @@ int ar_list(const char *file, const void *data, size_t len, const char *const *n
             put_date(out, m.date);
             tc_buf_putc(out, ' ');
         }
-        tc_buf_put(out, m.name, m.name_len);
+        elf_put_name(out, m.name, m.name_len);
         tc_buf_putc(out, '\n');
     }
     if(got < 0) {
@@ -570,7 +586,7 @@ int ar_print(const char *file, const void *data, size_t len, const char *const *
         if(!ar_pick_take(&p, &m)) continue;
         if(verbose) {
             tc_buf_put(out, "\n<", 2);
-            tc_buf_put(out, m.name, m.name_len);
+            elf_put_name(out, m.name, m.name_len);
             tc_buf_put(out, ">\n\n", 3);
         }
         tc_buf_put(out, m.data, m.size);

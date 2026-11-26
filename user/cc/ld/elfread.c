@@ -11,6 +11,7 @@ Written from the ELF specification (Tool Interface Standard, version 1.2) and th
 i386 supplement. No other tool's source was read for it.
 */
 
+#include <stdio.h>
 #include <string.h>
 #include "ldelf.h"
 
@@ -29,10 +30,113 @@ static int bad(struct tc_diag *d, const char *name, const char *fmt, ...) {
 
     if(d) {
         va_start(ap, fmt);
-        tc_vsay(d, TC_ERROR, name, 0, fmt, ap);
+        elf_vsay(d, TC_ERROR, name, fmt, ap);
         va_end(ap);
     }
     return 1;
+}
+
+/* --- names from a file, on their way to a terminal ---------------------------------------- */
+
+unsigned long ld_steps;
+
+static int unsafe(unsigned char c) {
+    return c < 32 || c == 127;
+}
+
+void elf_put_name(struct tc_buf *b, const char *name, size_t len) {
+    static const char hex[] = "0123456789abcdef";
+    size_t i, from = 0;
+    char e[4];
+
+    for(i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+
+        if(!unsafe(c)) continue;
+        tc_buf_put(b, name + from, i - from);
+        e[0] = '\\';
+        e[1] = 'x';
+        e[2] = hex[c >> 4];
+        e[3] = hex[c & 15];
+        tc_buf_put(b, e, 4);
+        from = i + 1;
+    }
+    tc_buf_put(b, name + from, len - from);
+}
+
+size_t elf_escape(char *out, size_t size, const char *name, size_t len) {
+    static const char hex[] = "0123456789abcdef";
+    size_t i, n = 0;
+
+    if(!size) return 0;
+    for(i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+
+        if(n + (unsafe(c) ? 4 : 1) >= size) break;
+        if(unsafe(c)) {
+            out[n++] = '\\';
+            out[n++] = 'x';
+            out[n++] = hex[c >> 4];
+            out[n++] = hex[c & 15];
+        }
+        else out[n++] = (char)c;
+    }
+    out[n] = 0;
+    return n;
+}
+
+void elf_vsay(struct tc_diag *d, int kind, const char *file, const char *fmt, va_list ap) {
+    char raw[512], text[2100], where[600];
+    int n;
+
+    if(!d) return;
+    n = vsnprintf(raw, sizeof(raw), fmt, ap);
+    if(n < 0) n = 0;
+    if((size_t)n >= sizeof(raw)) n = (int)sizeof(raw) - 1;
+    elf_escape(text, sizeof(text), raw, (size_t)n);
+    if(file) elf_escape(where, sizeof(where), file, strlen(file));
+    tc_say(d, kind, file ? where : NULL, 0, "%s", text);
+}
+
+void elf_say(struct tc_diag *d, int kind, const char *file, const char *fmt, ...) {
+    va_list ap;
+
+    va_start(ap, fmt);
+    elf_vsay(d, kind, file, fmt, ap);
+    va_end(ap);
+}
+
+/* a sink that keeps the first message it is given */
+struct kept_text {
+    char *text;
+    size_t size;
+};
+
+static void keep_text(void *ctx, int kind, const char *file, int line, const char *text) {
+    struct kept_text *k = ctx;
+    size_t n = strlen(text);
+
+    (void)kind;
+    (void)file;
+    (void)line;
+    if(!k->size || k->text[0]) return;
+    if(n >= k->size) n = k->size - 1;
+    memcpy(k->text, text, n);
+    k->text[n] = 0;
+}
+
+int elf_why_not(const void *data, size_t len, char *text, size_t size) {
+    struct elf_view v;
+    struct kept_text k;
+    struct tc_diag d;
+
+    memset(&d, 0, sizeof(d));
+    k.text = text;
+    k.size = size;
+    if(size) text[0] = 0;
+    d.say = keep_text;
+    d.ctx = &k;
+    return elf_open(&v, NULL, data, len, &d);
 }
 
 /* a section header's ten words, as they are in the file */
@@ -94,7 +198,7 @@ static int open_symtab(struct elf_view *v, unsigned si, struct tc_diag *d) {
     v->strtab = str.size ? v->data + str.offset : NULL;
     for(i = 0; i < v->nsym; i++) {
         const unsigned char *p = v->syms + i * SYM_SIZE;
-        u32 name = tc_get32(p), value = tc_get32(p + 4);
+        u32 name = tc_get32(p);
         unsigned bind = (unsigned)p[12] >> 4, shndx = tc_get16(p + 14);
 
         if(name && name >= v->strtab_size) return bad(d, v->name, "symbol %lu: its name lies outside the string table", i);
@@ -104,14 +208,6 @@ static int open_symtab(struct elf_view *v, unsigned si, struct tc_diag *d) {
         if(shndx >= v->shnum && shndx != SHN_ABS && shndx != SHN_COMMON)
             return bad(d, v->name, "symbol %lu (%s): it is in section %u, and there are %u", i,
                        name ? (const char *)v->strtab + name : "", shndx, v->shnum);
-        if(v->type == ET_REL && shndx != SHN_UNDEF && shndx < v->shnum) {
-            struct elf_sec in;
-
-            elf_sec(v, shndx, &in);
-            if(value > in.size)
-                return bad(d, v->name, "symbol %lu (%s): it lies outside its section %s", i,
-                           name ? (const char *)v->strtab + name : "", in.name);
-        }
     }
     return 0;
 }

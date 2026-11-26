@@ -9,7 +9,10 @@ i386), and a reader that trusts nothing: an object or a program is a file from a
 elf_open() looks at every section header and every symbol once, and says what is wrong with
 the first that is. After it returned 0, elf_sec() and elf_sym() cannot fail and never read
 outside the file: every offset and size was held against the file's length, every name ends
-inside its string table, every section index names a section. Nothing is allocated, and no
+inside its string table, every section index names a section. A symbol's value is not held
+against anything: the format puts no bound on it (an assembler writes "table - 4" as a symbol
+before its section's start), and nothing here or in the linker reads through one. It is only
+ever added to an address. Nothing is allocated, and no
 field is read by laying a structure over the bytes: tc_get16() and tc_get32() take them apart,
 so a 64-bit or a big-endian host reads the same values.
 
@@ -113,5 +116,26 @@ void elf_sym(const struct elf_view *v, u32 i, struct elf_sym *s);               
 
 /* a relocation type's name for a message: "R_386_GOT32", or "type 99" in buf (at least 24 bytes) */
 const char *elf_reloc_name(u32 type, char *buf);
+
+/* Names from a file (a symbol, a section, an archive's member) are bytes from anywhere, and what ld, ar and nm
+   print goes to a terminal: a control character in one is never passed on. It is written as \xNN (an escape
+   that clears the screen is seen as text), by each of these:
+     elf_put_name()  len bytes of a name onto a buffer
+     elf_escape()    the same into out, at most size bytes with the 0 that ends it; what does not fit is cut
+     elf_vsay()      a message through d, as tc_vsay() gives it, with every control character in its file name
+                     and in its text written so: the names a message holds need no care where it is made */
+void elf_put_name(struct tc_buf *b, const char *name, size_t len);
+size_t elf_escape(char *out, size_t size, const char *name, size_t len);
+void elf_vsay(struct tc_diag *d, int kind, const char *file, const char *fmt, va_list ap);
+void elf_say(struct tc_diag *d, int kind, const char *file, const char *fmt, ...) TC_PRINTF(4, 5);
+
+/* The text of what elf_open() would say about a file that it refuses, in text (size bytes): for a caller that
+   passes such a file over and only warns. 0 when the file is sound ("" then), 1 when not. */
+int elf_why_not(const void *data, size_t len, char *text, size_t size);
+
+/* For tests: the number of steps the linker's searches have taken (comparisons of names in its table of symbols
+   and its libraries' indexes, symbols passed over by the map) since a test last set it to 0. A table that a
+   file's names could turn into a list would show here, whatever the machine's speed. Nothing reads it but tests. */
+extern unsigned long ld_steps;
 
 #endif

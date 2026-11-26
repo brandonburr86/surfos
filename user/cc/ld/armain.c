@@ -57,8 +57,8 @@ static int extract(const char *archive, const struct tc_buf *old, const char *co
         if(!ar_pick_take(&pick, &m)) continue;
         memcpy(name, m.name, m.name_len);
         name[m.name_len] = 0;
-        if(!ar_name_safe(m.name, m.name_len)) {
-            fprintf(stderr, "ar: %s: member '%s' is not written: its name is a path\n", archive, name);
+        if(!ar_name_safe(m.name, m.name_len)) {             /* said without the control characters it may have */
+            elf_say(d, TC_ERROR, archive, "member '%s' is not written: its name is a path or has a control character", name);
             status = 1;
             continue;
         }
@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
         else if(*p == 's') { if(!op) op = 's'; }
         else if(*p == 'c') create = 1;
         else if(*p == 'v') verbose = 1;
-        else if(*p != 'D' && *p != 'u') return usage();         /* D: GNU's deterministic mode, which is all there is */
+        else if(*p != 'D') return usage();              /* D: GNU's deterministic mode, which is all there is */
     }
     if(!op) return usage();
     archive = argv[2];

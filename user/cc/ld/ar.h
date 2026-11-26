@@ -81,7 +81,10 @@ struct ar_item {                                /* a member to write */
 };
 
 /* The archive of these members, with "/" when any object among them defines a symbol and "//" when a name
-   needs it. 0; 1 when a name cannot be written (said); 2 when memory ran out (out->failed). */
+   needs it. 0; 1 when a name cannot be written (said); 2 when memory ran out (out->failed). A member that is an
+   ELF file and is not in the index (an object for another machine, a damaged one, a program) is said as a
+   warning with the reason, since a linker will not find what it defines; a member that is no ELF file at all
+   has nothing to index, and nothing is said. */
 int ar_write(const struct ar_item *items, size_t n, struct tc_buf *out, struct tc_diag *d);
 
 struct ar_file {                                /* a file for ar r: name is the member's name */

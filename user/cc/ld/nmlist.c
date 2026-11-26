@@ -74,7 +74,7 @@ static int list_elf(const struct nm_opts *o, const char *name, const void *data,
 
     if(elf_open(&v, name, data, len, d)) return 1;
     if(v.nsym <= 1) {
-        tc_say(d, TC_NOTE, name, 0, "no symbols");
+        elf_say(d, TC_NOTE, name, "no symbols");
         return 0;
     }
     lines = tc_malloc((size_t)v.nsym * sizeof(*lines));         /* nsym is at most the file's size / 16 */
@@ -101,7 +101,7 @@ static int list_elf(const struct nm_opts *o, const char *name, const void *data,
         text[9] = lines[i].letter;
         tc_buf_put(out, text, 10);
         tc_buf_putc(out, ' ');
-        tc_buf_puts(out, lines[i].name);
+        elf_put_name(out, lines[i].name, strlen(lines[i].name));
         tc_buf_putc(out, '\n');
     }
     tc_free(lines);
@@ -117,10 +117,14 @@ int nm_list(const struct nm_opts *o, const char *name, const void *data, size_t 
 
     if(!ar_is_archive(data, len) && !(len >= 8 && !memcmp(data, "!<thin>\n", 8))) {
         if(!elf_is_elf(data, len)) {
-            tc_say(d, TC_ERROR, name, 0, "neither an object, a program nor an archive");
+            elf_say(d, TC_ERROR, name, "neither an object, a program nor an archive");
             return 1;
         }
-        if(label) tc_buf_printf(out, "\n%s:\n", name);
+        if(label) {
+            tc_buf_putc(out, '\n');
+            elf_put_name(out, name, strlen(name));
+            tc_buf_puts(out, ":\n");
+        }
         status = list_elf(o, name, data, len, out, d);
     }
     else {
@@ -130,7 +134,7 @@ int nm_list(const struct nm_opts *o, const char *name, const void *data, size_t 
             memcpy(member, m.name, m.name_len);
             member[m.name_len] = 0;
             tc_buf_putc(out, '\n');
-            tc_buf_put(out, m.name, m.name_len);
+            elf_put_name(out, m.name, m.name_len);
             tc_buf_puts(out, ":\n");
             one = list_elf(o, member, m.data, m.size, out, d);
             if(one == 2) return 2;
