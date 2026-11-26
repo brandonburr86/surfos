@@ -309,10 +309,10 @@ static void test_links(void) {
     one_link("multi-strip.gnu", multi, 1, 1, NULL, 0, 0x1ecc6515ul);
     one_link("orphans-gc.gnu", orphans, 1, 0, NULL, 0, 0x742eacc9ul);
     one_link("orphans-all.gnu", orphans, 0, 0, NULL, 0, 0xc3b865c1ul);
-    one_link("commons.gnu", commons_prog, 1, 0, NULL, 1, 0xec8b20ecul);
+    one_link("commons.gnu", commons_prog, 1, 0, NULL, 1, 0x85451d6cul);
     one_link("names.gnu", names_prog, 0, 0, NULL, 0, 0xbd3a61e1ul);
-    one_link("edge-a.gnu", edge_a, 0, 0, NULL, 0, 0xd7804b5cul);
-    one_link("edge-b.gnu", edge_b, 0, 0, NULL, 0, 0xff786981ul);
+    one_link("edge-a.gnu", edge_a, 0, 0, NULL, 0, 0x09d1ff1cul);
+    one_link("edge-b.gnu", edge_b, 0, 0, NULL, 0, 0x77d18421ul);
     one_link("edge-c.gnu", edge_c, 0, 0, NULL, 0, 0xcb475ff2ul);
     one_link("edge-d.gnu", edge_d, 0, 0, NULL, 0, 0xcbcfc789ul);
     one_link("edge-e.gnu", edge_e, 0, 0, NULL, 0, 0x0a08c1ddul);

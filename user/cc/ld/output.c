@@ -34,40 +34,69 @@ static u32 align_up(u32 x, u32 a) {                     /* x is below LD_ADDR_TO
     return (x + a - 1) & ~(a - 1) & U32_MAX;
 }
 
-/* cur goes on by size bytes: 0, or 1 when the program would pass its top (said) */
-static int advance(struct ld *l, u32 *cur, u32 size) {
+/* cur goes on by size bytes: 0, or 1 when the program would pass its top (said, unless this is only a trial) */
+static int advance(struct ld *l, u32 *cur, u32 size, int trial) {
     if(*cur > l->top || size > l->top - *cur) {
-        ld_error(l, NULL, "the program is too large: it would pass 0x%lx%s", l->top,
-                 l->top == LD_USER_TOP ? ", where SurfOS keeps a program's stack" : "");
+        if(!trial) ld_error(l, NULL, "the program is too large: it would pass 0x%lx%s", l->top,
+                            l->top == LD_USER_TOP ? ", where SurfOS keeps a program's stack" : "");
         return 1;
     }
     *cur += size;
     return 0;
 }
 
-/* the output sections in the order of their addresses: each of user.ld's, then the others of its kind */
+/* where an output section of a name of its own first has something kept: the object's place in the order the
+   objects were loaded, and the section's in the object. One with nothing kept comes after all the others. */
+static void first_kept(const struct ld_osec *o, u32 *obj, u32 *sec) {
+    const struct ld_isec *is;
+
+    *obj = *sec = U32_MAX;
+    for(is = o->head; is; is = is->next) {
+        if(!is->keep) continue;
+        *obj = is->obj->seq;
+        *sec = is->ndx;
+        return;
+    }
+}
+
+/* The output sections in the order of their addresses: each of user.ld's, then the others of its kind in the
+   order in which a kept section of theirs first comes, which is the order GNU's ld makes them in (with
+   --gc-sections a section that only dropped input named does not count: found by trying it). */
 static int order_sections(struct ld *l) {
-    int kind, i, n = 0;
+    u32 obj, sec, o2, s2;
+    int kind, i, j, n = 0, first;
 
     l->order = ld_array(l, (size_t)l->nosec, sizeof(*l->order));
     if(!l->order) return 2;
     for(kind = CL_CODE; kind <= CL_BSS; kind++) {
         l->order[n++] = kind;                           /* OS_TEXT .. OS_BSS have their kinds' numbers */
-        for(i = OS_SCRIPT; i < l->nosec; i++) if(l->osec[i].kind == kind) l->order[n++] = i;
+        first = n;
+        for(i = OS_SCRIPT; i < l->nosec; i++) {         /* at most 1024 of them: an insertion sort */
+            if(l->osec[i].kind != kind) continue;
+            first_kept(&l->osec[i], &obj, &sec);
+            for(j = n; j > first; j--) {
+                first_kept(&l->osec[l->order[j - 1]], &o2, &s2);
+                if(o2 < obj || (o2 == obj && s2 <= sec)) break;
+                l->order[j] = l->order[j - 1];
+            }
+            l->order[j] = i;
+            n++;
+        }
     }
     return 0;
 }
 
-/* one input section after another of a list: 0, or 1 when the program is too large */
-static int lay_list(struct ld *l, struct ld_isec *is, u32 *cur) {
+/* one input section after another of a list: 0, or 1 when the program is too large. flat: all of them at the
+   place cur is at, none aligned (a section that is left out: ld_layout()). */
+static int lay_list(struct ld *l, struct ld_isec *is, u32 *cur, int trial, int flat) {
     struct elf_sec s;
 
     for(; is; is = is->next) {
         if(!is->keep) continue;
         elf_sec(&is->obj->v, is->ndx, &s);
-        *cur = align_up(*cur, s.align);
-        is->addr = *cur;
-        if(advance(l, cur, s.size)) return 1;
+        if(!flat) *cur = align_up(*cur, s.align);
+        if(!trial) is->addr = *cur;
+        if(!flat && advance(l, cur, s.size, trial)) return 1;
     }
     return 0;
 }
@@ -84,66 +113,118 @@ static void look_at_list(struct ld_osec *o, struct ld_isec *is) {
     }
 }
 
+/* The section an empty section's symbols are said to be in: one of the two that are in the program before and
+   after it. GNU's ld was tried on every arrangement of empty and kept sections user.ld allows and on several
+   hundred random programs (tests/host/ld/layouts.py), and this is what it does in all of them: the one that has
+   bytes (or zeroes) as the empty one would; of two such, the one that may be written, or may not, as the empty
+   one; then the one that is code, or is not, as the empty one; and of two that are alike in all of that, the
+   one after when the symbol's address is not below its start, else the one before. */
+static const struct ld_osec *neighbour(const struct ld_osec *o, const struct ld_osec *before, const struct ld_osec *after) {
+    static const u32 bits[2] = { SHF_WRITE, SHF_EXECINSTR };
+    int b, a, k;
+
+    if(!before || !after) return before ? before : after;
+    b = before->nobits == o->nobits;
+    a = after->nobits == o->nobits;
+    if(a != b) return b ? before : after;
+    for(k = 0; k < 2; k++) {
+        b = !((before->flags ^ o->flags) & bits[k]);
+        a = !((after->flags ^ o->flags) & bits[k]);
+        if(a != b) return b ? before : after;
+    }
+    return o->addr >= after->addr ? after : before;
+}
+
+/* The addresses, in two passes, as GNU's ld was found to make them. The first is a trial that only settles
+   which output sections are empty: in it a section of a name of its own starts where the script has come to,
+   so after an empty .data's page boundary. A section empty there is left out for good: in the second pass,
+   which gives the addresses, what is in it is all at its start, unaligned, and it moves nothing, though the
+   second pass starts a section of another name from the end of the last section that has anything. (One
+   object whose only .bss is empty and aligned to 8 showed the difference: its symbol is at the unaligned start
+   in one arrangement of the sections before it and four bytes on, in a .bss of four bytes of padding, in
+   another. Both are GNU's, and the fixtures "pad" hold them.) */
 int ld_layout(struct ld *l) {
     struct ld_sym *g;
-    u32 dot = l->base, last_end = l->base, start, cur;
+    u32 dot, last_end, start, cur;
     unsigned shndx = 1;
-    int k, idx;
+    int k, idx, trial, over;
 
     if(order_sections(l)) return 2;
     for(k = 0; k < l->nosec; k++) {
-        struct ld_osec *o;
+        struct ld_osec *o = &l->osec[k];
 
-        idx = l->order[k];
-        o = &l->osec[idx];
         o->align = 1;
         o->nobits = 1;
         o->flags = 0;
+        o->gone = 0;
         look_at_list(o, o->head);
         look_at_list(o, o->head2);
-        if(idx == OS_BSS) {
-            for(g = l->first_sym; g; g = g->later) {
-                if(g->state != SY_COMMON) continue;
-                if(g->align > o->align) o->align = g->align;
-                o->flags |= SHF_WRITE | SHF_ALLOC;
+        if(k != OS_BSS) continue;
+        for(g = l->first_sym; g; g = g->later) {
+            if(g->state != SY_COMMON) continue;
+            if(g->align > o->align) o->align = g->align;
+            o->flags |= SHF_WRITE | SHF_ALLOC;
+        }
+    }
+    for(trial = 1; trial >= 0; trial--) {
+        dot = last_end = l->base;
+        for(k = 0; k < l->nosec; k++) {
+            struct ld_osec *o;
+
+            idx = l->order[k];
+            o = &l->osec[idx];
+            /* user.ld gives its four sections their starts (ALIGN(4096), and ALIGN(4) for .bss) from where the
+               script has come to, and what is in them is aligned inside. A section of another name starts where
+               the last section that has anything ended, as aligned as its most aligned part. */
+            if(idx == OS_BSS) start = align_up(dot, 4);
+            else if(idx < OS_SCRIPT) start = align_up(dot, LD_PAGE);
+            else start = align_up(trial ? dot : last_end, o->align);
+            cur = start;
+            over = 0;
+            if(idx == OS_BSS) {
+                for(g = l->first_sym; g && !over; g = g->later) {
+                    if(g->state != SY_COMMON) continue;
+                    cur = align_up(cur, g->align);
+                    if(!trial) g->addr = cur;
+                    over = advance(l, &cur, g->size, trial);
+                }
             }
-        }
-        /* user.ld gives its four sections their starts (ALIGN(4096), and ALIGN(4) for .bss) from where the script
-           has come to, and what is in them is aligned inside. A section of another name starts where the last
-           section that has anything ended, as aligned as its most aligned part. */
-        if(idx == OS_BSS) start = align_up(dot, 4);
-        else if(idx < OS_SCRIPT) start = align_up(dot, LD_PAGE);
-        else start = align_up(last_end, o->align);
-        cur = start;
-        if(idx == OS_BSS) {
-            for(g = l->first_sym; g; g = g->later) {
-                if(g->state != SY_COMMON) continue;
-                cur = align_up(cur, g->align);
-                g->addr = cur;
-                if(advance(l, &cur, g->size)) return 1;
+            over = over || lay_list(l, o->head, &cur, trial, o->gone) || lay_list(l, o->head2, &cur, trial, o->gone);
+            if(over && !trial) return 1;
+            if(trial) {                                 /* (one too large for the trial has something in it) */
+                o->gone = !over && cur == start;
+                if(over) cur = start;
             }
+            else {
+                o->addr = start;
+                o->size = cur - start;
+                o->shndx = o->size ? shndx++ : 0;
+            }
+            if(cur != start) dot = last_end = cur;
+            /* An empty section is left out. One of the script's still moves the place the script has come to,
+               to where it would have started: GNU's ld places the next of the script's sections from there
+               (found by trying it: the fixtures "commons", "orphans" and "edge" hold it). */
+            else if(idx < OS_SCRIPT) dot = start;
+            if(trial) continue;
+            if(idx == OS_TEXT) l->end_text = dot;
+            if(idx == OS_DATA) l->end_data = dot;
+            if(idx == OS_BSS) l->start_bss = start;
         }
-        if(lay_list(l, o->head, &cur) || lay_list(l, o->head2, &cur)) return 1;
-        o->addr = start;
-        o->size = cur - start;
-        o->shndx = 0;
-        if(o->size) {
-            o->shndx = shndx++;
-            dot = last_end = cur;
-        }
-        /* An empty section is left out. One of the script's still moves the place the script has come to, to
-           where it would have started: GNU's ld places the next of the script's sections from there, and a
-           section of another name from the end of the last one that has anything (found by trying it: the
-           fixtures "commons" and "orphans" hold both). */
-        else if(idx < OS_SCRIPT) dot = start;
-        if(idx == OS_TEXT) l->end_text = dot;
-        if(idx == OS_DATA) l->end_data = dot;
-        if(idx == OS_BSS) l->start_bss = start;
     }
     l->end_all = dot;
     if(shndx == 1) {
         ld_error(l, NULL, "the program is empty: nothing the entry reaches has any bytes");
         return 1;
+    }
+    for(k = 0; k < l->nosec; k++) {                     /* an empty section's symbols: in a neighbour */
+        struct ld_osec *o = &l->osec[l->order[k]];
+        const struct ld_osec *before = NULL, *after = NULL;
+        int j;
+
+        if(o->shndx) continue;
+        for(j = k - 1; j >= 0 && !before; j--) if(l->osec[l->order[j]].shndx) before = &l->osec[l->order[j]];
+        for(j = k + 1; j < l->nosec && !after; j++) if(l->osec[l->order[j]].shndx) after = &l->osec[l->order[j]];
+        o->near = neighbour(o, before, after)->shndx;
     }
     for(g = l->first_sym; g; g = g->later) {
         if(g->state != SY_SCRIPT) continue;
@@ -259,10 +340,13 @@ static void put_sym(struct tc_buf *syms, struct tc_buf *strs, const char *name, 
     if(name[0]) tc_buf_put(strs, name, strlen(name) + 1);
 }
 
+/* The section a symbol of that input section is in, in the program's headers. One whose output section is empty
+   and left out still has its address, and is said to be in a neighbouring section, as GNU's ld has it
+   (ld_layout() chooses which). */
 static unsigned out_shndx(struct ld *l, const struct ld_isec *is) {
-    unsigned n = l->osec[is->out].shndx;
+    const struct ld_osec *o = &l->osec[is->out];
 
-    return n ? n : SHN_ABS;                             /* its section was empty and is not in the file */
+    return o->shndx ? o->shndx : o->near ? o->near : SHN_ABS;
 }
 
 /* the symbol table into syms and strs; the number of local symbols, the null one among them, is returned */
@@ -334,6 +418,14 @@ static void put_shdr(struct tc_buf *out, u32 name, u32 type, u32 flags, u32 addr
 
 /* --- the map ------------------------------------------------------------------------------ */
 
+/* a line's first column: a name without its control characters, in at least width places */
+static void map_name(struct tc_buf *m, const char *name, int width) {
+    size_t before = m->len;
+
+    elf_put_name(m, name, strlen(name));
+    while(m->len - before < (size_t)width && !m->failed) tc_buf_putc(m, ' ');
+}
+
 static void map_list(struct tc_buf *m, struct ld_isec *is, int kept) {
     struct ld_obj *o;
     struct elf_sym s;
@@ -344,34 +436,72 @@ static void map_list(struct tc_buf *m, struct ld_isec *is, int kept) {
         if(is->keep != kept) continue;
         o = is->obj;
         elf_sec(&o->v, is->ndx, &sec);
+        tc_buf_putc(m, ' ');
+        map_name(m, sec.name, 24);
         if(!kept) {
-            tc_buf_printf(m, " %-24s %10s 0x%-8lx %s\n", sec.name, "", sec.size, o->name);
+            tc_buf_printf(m, " %10s 0x%-8lx ", "", sec.size);
+            map_name(m, o->name, 0);
+            tc_buf_putc(m, '\n');
             continue;
         }
-        tc_buf_printf(m, " %-24s 0x%08lx 0x%-8lx %s\n", sec.name, is->addr, sec.size, o->name);
-        for(i = 1; i < o->v.nsym; i++) {                /* the shared symbols it defines */
-            if(!o->sym[i] || o->sym[i]->state != SY_DEF || o->sym[i]->obj != o) continue;
+        tc_buf_printf(m, " 0x%08lx 0x%-8lx ", is->addr, sec.size);
+        map_name(m, o->name, 0);
+        tc_buf_putc(m, '\n');
+        for(i = o->map_first[is->ndx]; i; i = o->map_next[i]) {         /* the shared symbols it defines */
+            ld_steps++;
             elf_sym(&o->v, i, &s);
-            if(s.shndx != is->ndx) continue;
-            tc_buf_printf(m, " %-24s 0x%08lx            %s\n", "", (is->addr + s.value) & U32_MAX, s.name);
+            tc_buf_printf(m, " %-24s 0x%08lx            ", "", (is->addr + s.value) & U32_MAX);
+            map_name(m, s.name, 0);
+            tc_buf_putc(m, '\n');
         }
     }
+}
+
+/* For the map, each section's shared symbols as a list, made in one pass over an object's symbols: looking
+   through all of an object's symbols for every one of its sections is their product, 11 seconds for 60,000 of
+   each. 0, or 2 when memory ran out. */
+static int map_lists(struct ld *l) {
+    struct ld_obj *o;
+    u32 i;
+
+    for(o = l->objs; o; o = o->next) {
+        o->map_first = ld_array(l, o->v.shnum ? o->v.shnum : 1, sizeof(*o->map_first));
+        o->map_next = ld_array(l, o->v.nsym ? o->v.nsym : 1, sizeof(*o->map_next));
+        if(!o->map_first || !o->map_next) return 2;
+        for(i = o->v.nsym; i > 1; i--) {                /* from the last, so that each list is in the table's order */
+            const struct ld_sym *g = o->sym[i - 1];
+
+            ld_steps++;
+            if(!g || g->state != SY_DEF || g->obj != o) continue;
+            if(tc_get16(o->v.syms + (i - 1) * SYM_SIZE + 14) != g->sec) continue;       /* a definition that lost */
+            o->map_next[i - 1] = o->map_first[g->sec];
+            o->map_first[g->sec] = i - 1;
+        }
+    }
+    return 0;
 }
 
 static void write_map(struct ld *l, struct tc_buf *m) {
     struct ld_sym *g;
     int k, dropped = 0;
 
-    tc_buf_printf(m, "entry %s at 0x%08lx\n\n", l->entry, symbol_address(l->entry_sym));
+    if(map_lists(l)) return;
+    tc_buf_puts(m, "entry ");
+    map_name(m, l->entry, 0);
+    tc_buf_printf(m, " at 0x%08lx\n\n", symbol_address(l->entry_sym));
     for(k = 0; k < l->nosec; k++) {
         const struct ld_osec *o = &l->osec[l->order[k]];
 
         if(!o->size) continue;
-        tc_buf_printf(m, "%-25s 0x%08lx 0x%lx\n", o->name, o->addr, o->size);
+        map_name(m, o->name, 25);
+        tc_buf_printf(m, " 0x%08lx 0x%lx\n", o->addr, o->size);
         if(l->order[k] == OS_BSS) {
-            for(g = l->first_sym; g; g = g->later)
-                if(g->state == SY_COMMON)
-                    tc_buf_printf(m, " %-24s 0x%08lx 0x%-8lx %s\n", "(common)", g->addr, g->size, g->name);
+            for(g = l->first_sym; g; g = g->later) {
+                if(g->state != SY_COMMON) continue;
+                tc_buf_printf(m, " %-24s 0x%08lx 0x%-8lx ", "(common)", g->addr, g->size);
+                map_name(m, g->name, 0);
+                tc_buf_putc(m, '\n');
+            }
         }
         map_list(m, o->head, 1);
         map_list(m, o->head2, 1);
@@ -379,7 +509,8 @@ static void write_map(struct ld *l, struct tc_buf *m) {
     }
     for(g = l->first_sym; g; g = g->later) {
         if(g->state != SY_SCRIPT || !g->used) continue;
-        tc_buf_printf(m, "%-25s 0x%08lx (defined by the linker)\n", g->name, g->addr);
+        map_name(m, g->name, 25);
+        tc_buf_printf(m, " 0x%08lx (defined by the linker)\n", g->addr);
     }
     for(k = 0; k < l->nosec; k++) {
         const struct ld_osec *o = &l->osec[l->order[k]];
@@ -412,14 +543,21 @@ int ld_write(struct ld *l) {
     segof = ld_array(l, (size_t)l->nosec, sizeof(*segof));
     if(!segs || !segof) return 2;
 
-    /* the program headers: sections that follow each other with the same rights, or that share a page */
+    /* The program headers, parted where GNU's ld parts them: where a section is code and the header so far has
+       none, or the other way round; where a section may be written and nothing in the header so far may (zeroes
+       that may not be written, after .bss, stay with it); and at a hole of a whole page or more (an alignment
+       of several pages), so that the file does not carry the hole. Sections that share a page are never parted:
+       the header has the rights of both. */
     for(k = 0; k < l->nosec; k++) {
         const struct ld_osec *o = &l->osec[l->order[k]];
-        u32 pf;
+        u32 pf, end;
 
         if(!o->shndx) continue;
         pf = rights(o);
-        if(!sg || (pf != sg->flags && ((sg->addr + sg->memsz - 1) & U32_MAX) / LD_PAGE != o->addr / LD_PAGE)) {
+        end = sg ? (sg->addr + sg->memsz) & U32_MAX : 0;
+        if(!sg || align_up(end, LD_PAGE) / LD_PAGE < o->addr / LD_PAGE ||
+           ((end - 1) / LD_PAGE != o->addr / LD_PAGE &&
+            (((pf ^ sg->flags) & PF_X) || ((pf & PF_W) && !(sg->flags & PF_W))))) {
             sg = &segs[nseg++];
             sg->addr = o->addr;
             sg->flags = pf;
@@ -432,6 +570,11 @@ int ld_write(struct ld *l) {
     /* each one's bytes at a place in the file that is its address modulo a page */
     pos = EH_SIZE + (u32)nseg * PH_SIZE;
     for(k = 0; k < nseg; k++) {
+        if(!segs[k].filesz) {                           /* nothing of it is in the file: a place inside the first
+                                                           page, never past the file's end */
+            segs[k].offset = segs[k].addr & (LD_PAGE - 1);
+            continue;
+        }
         segs[k].offset = pos + ((segs[k].addr - pos) & (LD_PAGE - 1));
         pos = segs[k].offset + segs[k].filesz;
     }
