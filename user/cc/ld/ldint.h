@@ -62,9 +62,10 @@ enum { SY_UNDEF, SY_DEF, SY_ABS, SY_COMMON, SY_SCRIPT };
 
 struct ld_sym {                                 /* a symbol the objects share */
     const char *name;
-    struct ld_sym *chain;                       /* the next of the same hash */
+    struct ld_sym *left, *right;                /* in the tree of all of them, by hash and then name (link.c) */
     struct ld_sym *later;                       /* the next in the order they were first seen */
     u32 hash;
+    unsigned char level;                        /* the tree's balance: a leaf is 1 */
     int state;
     unsigned char weak;                         /* SY_UNDEF: every reference so far is weak; SY_DEF, SY_ABS: a weak
                                                    definition */
@@ -80,8 +81,10 @@ struct ld_sym {                                 /* a symbol the objects share */
 struct ld_obj {
     struct elf_view v;
     const char *name;                           /* "hello.o", or "libsurf.a(stdio.o)" */
+    u32 seq;                                    /* its place in the order the objects were loaded */
     struct ld_isec *sec;                        /* v.shnum of them */
     struct ld_sym **sym;                        /* v.nsym: what each symbol that is not local is */
+    u32 *map_first, *map_next;                  /* for the map: each section's first shared symbol, each one's next */
     struct ld_obj *next;
 };
 
@@ -97,7 +100,7 @@ struct ld_index {                               /* one symbol an archive's membe
     const char *name;
     u32 hash;
     u32 member;
-    u32 same;                                   /* the next entry of the same bucket, counted from 1; 0 at the end */
+    unsigned char defines;                      /* outright: not as a common symbol, and not weakly */
     unsigned char queued;                       /* it has been put on the archive's list of entries to visit */
 };
 
@@ -107,15 +110,15 @@ struct ld_index {                               /* one symbol an archive's membe
    case, so the entries that can match are kept instead: when a symbol starts being asked for, the archive's
    entries of that name go onto a heap by their place (wanted(), link.c), and the walk visits only those, in
    order: the ones at or after the place it has come to in this walk (now), the others in the next (later). An
-   entry is queued once: after its visit its symbol is defined, or its member was loaded for another symbol. */
+   entry is queued once: after its visit its symbol is defined, or its member was loaded for another symbol.
+   The entries of a name are found in by_name, the entries' numbers sorted by hash, name and place. */
 struct ld_arch {
     const char *name;
     struct ld_member *mem;
     u32 nmem;
     struct ld_index *idx;
     u32 nidx;
-    u32 *bucket;                                /* nbucket (a power of two) lists of entries by name */
-    u32 nbucket;
+    u32 *by_name;
     u32 *now, *later;                           /* two heaps of entries' numbers, each with room for nidx */
     u32 nnow, nlater;
     u32 pos;                                    /* where this walk has come to; 0 between searches */
@@ -129,8 +132,10 @@ struct ld_osec {                                /* a section of the program */
     struct ld_isec *head2, *tail2;              /* .text: the sections that come after every .text.startup */
     u32 flags;                                  /* SHF_, of what was kept */
     int nobits;                                 /* nothing kept in it has bytes in a file */
+    int gone;                                   /* the layout's trial found it empty: it is left out (output.c) */
     u32 align, addr, size, offset;
     unsigned shndx;                             /* its number in the program's headers; 0 when it is left out */
+    unsigned near;                              /* then: the number of the section its symbols are said to be in */
 };
 
 struct ld_chunk;
@@ -146,9 +151,10 @@ struct ld {
     size_t left;
 
     struct ld_obj *objs, *last_obj;
+    u32 nobjs;
     struct ld_arch *archs, *last_arch;
-    struct ld_sym **buckets;
-    u32 nbuckets, nsyms;
+    struct ld_sym *root;                        /* the tree of the symbols */
+    u32 nsyms;
     struct ld_sym *first_sym, *last_sym;
 
     struct ld_osec *osec;                       /* OS_TEXT .. OS_BSS, then the others as they were first met */

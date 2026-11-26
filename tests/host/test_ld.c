@@ -305,7 +305,7 @@ static void one_link(const char *gnu, const char *const *inputs, int gc, int str
 static void test_links(void) {
     one_link("multi-gc.gnu", multi, 1, 0, NULL, 0, 0xb3151691ul);
     one_link("multi-all.gnu", multi, 0, 0, NULL, 0, 0x8e5d82a3ul);
-    one_link("multi-entry.gnu", multi, 1, 0, "other_entry", 0, 0xb8fb3f45ul);
+    one_link("multi-entry.gnu", multi, 1, 0, "other_entry", 0, 0xb2a92940ul);
     one_link("multi-strip.gnu", multi, 1, 1, NULL, 0, 0x1ecc6515ul);
     one_link("orphans-gc.gnu", orphans, 1, 0, NULL, 0, 0x742eacc9ul);
     one_link("orphans-all.gnu", orphans, 0, 0, NULL, 0, 0xc3b865c1ul);
