@@ -127,6 +127,7 @@ struct tok {
     unsigned char kind, punct;          /* T_*; P_* when T_PUNCT */
     unsigned char space;                /* white space came before it */
     unsigned char bol, indent;          /* it began its line, after that many columns */
+    unsigned char noexp;                /* a macro's name that was met where it may not be replaced: never again */
 };
 
 /* What the lexer gives: a token still in the file's own text. */

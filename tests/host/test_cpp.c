@@ -230,14 +230,33 @@ static void test_macros(void) {
     OK("#define str(x) #x\n#define F(x) [x]\nstr(a\n#undef F\nb) F(1)\n", "\"a b\"\nF(1)\n");
     OK("#define F(x) [x]\nF\n#define NOW 1\n(NOW)\n", "F\n(1)\n");            /* and end the search for a ( */
 
-    /* Where this is not GCC or clang. A name is hidden from every token that came out of its macro's replacement
-       (the hide set), so the REPEAT that REPEAT_INDIRECT() makes on a later scan stays; they forbid a macro only
-       while its replacement is being read, and replace that REPEAT: the second line is theirs when it reads
-       1 REPEAT_INDIRECT ()()()(1). The account and
-       the page say so. Whoever changes when a name is painted changes this line. */
+    /* A name is marked where it is met inside its own macro's replacement, and only there (macro.c says why).
+       So the REPEAT that REPEAT_INDIRECT () makes on a later scan is replaced, as GCC and clang have it. The
+       expectations of this block are clang's own text. */
     OK("#define EMPTY\n#define DEFER(id) id EMPTY\n#define OBSTRUCT(id) id DEFER(EMPTY)()\n#define EXPAND(x) x\n"
        "#define REPEAT_INDIRECT() REPEAT\n#define REPEAT(n) n OBSTRUCT(REPEAT_INDIRECT)()(n)\n"
-       "REPEAT(1)\nEXPAND(REPEAT(1))\n", "1 REPEAT_INDIRECT ()()(1)\n1 REPEAT()(1)\n");
+       "REPEAT(1)\nEXPAND(REPEAT(1))\nEXPAND(EXPAND(REPEAT(1)))\n",
+       "1 REPEAT_INDIRECT ()()(1)\n1 REPEAT_INDIRECT ()()()(1)\n1 REPEAT_INDIRECT ()()()()(1)\n");
+#define LOOPS \
+    "#define NONE()\n#define LATER(m) m NONE()\n#define LATER2(m) m LATER(NONE)()\n" \
+    "#define SCAN(...) SCAN1(SCAN1(SCAN1(__VA_ARGS__)))\n#define SCAN1(...) SCAN2(SCAN2(SCAN2(__VA_ARGS__)))\n" \
+    "#define SCAN2(...) __VA_ARGS__\n#define GLUE(a, b) a ## b\n#define GLUE2(a, b) GLUE(a, b)\n" \
+    "#define LESS1(n) GLUE(LESS1_, n)\n#define LESS1_1 0\n#define LESS1_2 1\n#define LESS1_3 2\n#define LESS1_4 3\n" \
+    "#define PICK2(a, b, ...) b\n#define PICK2X(...) PICK2(__VA_ARGS__)\n#define IS0(n) PICK2X(GLUE(IS0_, n), 0, ~)\n" \
+    "#define IS0_0 ~, 1\n#define UNLESS(c) GLUE2(UNLESS_, c)\n#define UNLESS_0(...) __VA_ARGS__\n#define UNLESS_1(...)\n" \
+    "#define COUNT(n, m) UNLESS(IS0(n)) (LATER2(COUNT_AGAIN) () (LESS1(n), m) m(LESS1(n)))\n#define COUNT_AGAIN() COUNT\n" \
+    "#define SHOW(i) i\n#define WHILE(n, acc) GLUE2(WHILE_, IS0(n)) (n, acc)\n#define WHILE_1(n, acc) acc\n" \
+    "#define WHILE_0(n, acc) LATER2(WHILE_AGAIN) () (LESS1(n), acc n)\n#define WHILE_AGAIN() WHILE\n"
+    OK(LOOPS "COUNT(4, SHOW)\nSCAN2(COUNT(4, SHOW))\nSCAN(COUNT(4, SHOW))\n",              /* a counted loop: one turn a scan */
+       "COUNT_AGAIN () (3, SHOW) 3\nCOUNT_AGAIN () (2, SHOW) 2 3\n0 1 2 3\n");
+    OK(LOOPS "SCAN(WHILE(3, x))\nSCAN(COUNT(2, SHOW)) | SCAN(WHILE(4, y)) | COUNT_AGAIN | LATER(SHOW)(7) | SCAN2(LATER(SHOW)(7))\n",
+       "x 3 2 1\n0 1 | y 4 3 2 1 | COUNT_AGAIN | SHOW (7) | 7\n");
+    /* the mark and ##: a name ## makes is a new name, without it; beside an empty argument the name is itself, with it */
+    OK("#define foo foo\n#define foo_impl 1\n#define CAT_(a,b) a##b\n#define CAT(a,b) CAT_(a,b)\nCAT(foo, _impl)\n", "1\n");
+    OK("#define SELF SELF + 1\n#define PST(a,b) a##b\n#define PST2(a,b) PST(a,b)\n"
+       "PST2(, SELF) | PST2(SELF,) | PST2(SELF, 1) | PST2(SE, LF) | SELF\n"
+       "#define SELF1 9\n#define ID(x) x\nID(SELF) ID(PST2(SELF, 1)) ID(ID(SELF)) PST2(ID(SELF),) PST(SELF,)\n",
+       "SELF + 1 | SELF + 1 | SELF + 11 | SELF + 1 | SELF + 1\nSELF + 1 SELF + 11 SELF + 1 SELF + 1 SELF + 1\n");
 
     /* variable arguments */
     OK("#define V(...) <__VA_ARGS__>\nV() V(a) V(a,b , c) V((a,b),)\n", "<> <a> <a,b , c> <(a,b),>\n");

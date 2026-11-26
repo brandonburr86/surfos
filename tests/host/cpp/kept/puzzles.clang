@@ -1,0 +1,3990 @@
+What clang made of the programs tests/host/cpp/puzzles.py makes from these numbers (--keep writes this file).
+== 0
+C
+C1 BA(, C () x1)
+a "AB C" C
+== 1
+ [
+B
+== 2
+BAA A1B B1 B1 BAA A1B A BAA A1B BAA A1B A BAA A1B ## 1
+B1 A1
+B1 N () () A BAA A1B A1 (B1 N () () aB)
+== 3
+"B1" AAAA
+(B1 "B1" AAAA B1)
+B1 (B1 B1 "B1" AAAA A, x1) B1 "B1" AAAA B1 B1 A
+== 4
+A A1
+1
+B
+"A1(B, B x1) A()" 1
+] A1
+== 5
+1 AA (1 AA B 2 C AA)
+A ## A
+A A ## B
+B ## 1 B
+== 7
+BA ## a
+"( ) 2"
+a
+== 8
+! BA
+a
+-
+BA (2, )
+== 9
+AA "AA ## 1 LATER2(AA) (AA)"
+A ## 1
+"AA () \"\"" "AA"
+B
+AA () "A1" a
+B
+== 10
+A B A () A A() B
+A () A A() + A A B A () A A() A C aB ## 1 A () A A() + A A B A () A A() A C aB
+A () A A() A () A A()
+A B A N () () A A() ## A A () A A() + A A B A () A A() A C aB
+A B A () A A() ## 1 A B A () A A()
+== 11
+B
+A ## a
+B () AB 2 B() 2 B()
+2 B()
+     AB
+== 12
+AA
+1 AA x1 AA (aA)
+AA ( AA (aA))
+== 13
+AB (, AB B1 ( , B1 AA) B1 (a, AB AA) "x1" B1)
+AA AA "x1" B1 ## 1
+AB ( B1 ( , B1 AA) B1 (a, AB AA) "x1" B1 AB N () (B, ), "AA AA \"x1\" B1" B1 ## AB N () (B, )) AB "AB N () (B, )" B1
+B1 ( , B1 AA) B1 (a, AB AA) "x1" B1
+AB 1
+== 14
+; AA A
+== 15
+A
+1
+== 17
+A B1
+B1
+B1
+x1 "B AA 1 2 2 12 A11"
+("B BA(A1 N () ()) 1 2 2 12 A11")
+B1
+== 19
+AA a AA ## B
+!
+"AB() LATER(AA) ()" B BB
+== 20
+2 (AB a) "ID AB"
+- (AB a) "ID AB"
+"- (B1 a) \"ID AB\"" ABA (B1 a) "ID AB" (B1 a) "ID AB" (B1 a) "ID AB" - (B1 a) "ID AB"
+(AB a) "ID AB" (AB a) "ID AB" ## 1 (B1 a) "ID AB" ## B
+== 21
+A ## B
+C C ( a)
+x1
+C
+B ## B
+== 22
+## 1 BA
+B
+B
+B
+a -
+== 23
+ ## 1
+B
+! ID (2)
+ID () ID (B )
+== 24
+BA () ] AAA a BA () BA ()
+BA () ] AAA a BA () BA ()
+== 25
+A ## a "ID3(2)"
+[ A1
+A () 1
+"1" A () 1
+"A1"
+x1 (A A)
+== 26
+AB (AB N () (1)) AB(1 2) !
+B (AB (AB) ( a))
+(AB (1)) BA(1 2, "1 2") !
+AB
+AB B1
+== 27
+1 BA B Aa AB A A
+A
+A1
+"B(B A)" A1
+AB
+1
+== 28
+ B1(-) B1 () B1 () B1(-) B1 ()
+B1(-) B1 () A BAA BA A1 BB A BA 2 x1
+B1 () B1
+B1 B1a
+== 29
+(AA1) x1
+A1
+== 30
+a ## 1
+  AA
+BAB ID3(AA ()) AA
+== 31
+AB1
+"1"
+A
+C
+== 32
+B "A AA(1 BA, \"AA\", 2, B1)" AA (+, B1 (2, AA) AA, "AA", B1) ""
+A
+AA
+== 33
++ B ID2( + B) A (A(A, x1 x1) !, ) ID2( + B) A (A(A, x1 x1) !, ) A ## 1
+A
++ B A N () (A(A, x1 x1) !, ) + B A N () (A(A, x1 x1) !, ) A (C (), 1A)
+x1 1
+B ## 1
+== 34
+(a 2) C C
+"C"
+## 1
+B ## B
+C (C C, C ) [
+== 35
+B1
+BA (a A ## A, A 1)
+B1
+== 36
+AA A ## 1
+AB
+1 "XSTR(A) A"
+== 37
+ ## B
+B C a C (1) (ID() C (1) C (1)) 1
+C (, AB) C (1)
+(ID() C (1) XCAT(, ) C (1)) 1 C (1)
+(C (, AB) ID() C (1)) 1 1
+== 38
+[
+  "ID(1 a)"
+"\"LATER2(A1) () A1\" a 1" ";"
+AB (A1 (2))
+== 40
+B1
+(1 [)
+a
+== 43
+-
+AA AA B AA x1 B1
+B AA AA ()
+x1 B1
+== 44
+C N () (, A1 AA C (C, ) B "B") BA
+A ## A
+A1 AA ## C A1 AA A1 AA A
+A1 AA C N () (C, ) C A1 AA A BAA "CAT(A, )"
+A1 AA C (C, ) x1 "A B"
+! +
+== 45
+A ## 1
+B1B1
+A
+; A ## B1 [ AA
+aA
+(B1() B1) AAB1 AA
+== 46
+C
+B ## 1 C
+] B ## 1
+== 47
+A1 A1(AA AA BA A1(BA) A1() 1A A1(B1 A1(BA) B1 A1(BA) BA) A1 1) A1()
+A 1 A1 A1(AA AA BA A1(BA) A1() 1A A1(B1 A1(BA) B1 A1(BA) BA) A1 1) A1() "(A1 B1 AA A1 A1(BA 1) A1() 1A B1 A1 A1(BA 1) A1() A1 A1 A1(AA A1() 1A A1(B1) A1 1) A1() B1 AA A1 A1(BA 1) A1() 1A B1 A1 A1(BA 1) A1() A1 A1 A1(AA A1() 1A A1(B1) A1 1) A1() B1 BA A1 A1(BA 1) A1() A1 A1(BA 1) A1() 1A B1 A1 A1(BA 1) A1() A1)"
+; AA AA AA A1 A1(BA 1) A1() 1A B1 A1 A1(BA 1) A1() A1 AA A1 A1(BA 1) A1() 1A AA AA BA A1 A1(BA 1) A1() A1 A1 A1(AA A1() 1A A1(AA AA BA) A1 1) A1()
+A1 A1 !
+A1 A1(AA AA BA A1(BA) A1() 1A A1(B1 A1(BA) B1 A1(BA) BA) A1 1) A1()
+== 48
+AA C() AB C () B1AB C()
+C AA AB(Aa "B1", "1 C()" x1 AB) C() AB C () B1AB
+C 2
+x1
+AA C() AB C () B1AB C()
+== 50
+C 1A
+"2 C (A)"
+x1 BA1
+BA1 BA1
+C (A)
+x1
+== 51
+1 !
+BA() BA A1(A1 A x1) A1(AAA) BB BA() BA A1(ID(A1) ID(A x1)) BA() BA A1(A1 A x1) BA() BA A1(A1 A x1) A1(AAA) BB BA() BA A1(ID(A1) ID(A x1)) BA() BA A1(A1 A x1) BA() BA BA() A1(AAA) BB BA () BA() A1 A x1 BA() BA A1(A1 A x1) A1(AAA) BB BA() BA A1(ID(A1) ID(A x1)) BA() BA A1(A1 A x1) A "BA ()" "BA() BA A1(A1 A x1) A1(AAA) BB BA() BA A1(ID(A1) ID(A x1)) BA() BA A1(A1 A x1) A1 BA() BA A1(A1 A x1) A1(AAA) BB BA() BA A1(ID(A1) ID(A x1)) BA() BA A1(A1 A x1)"
++ BA() BA A1(A1 A x1) A1(AAA) BB BA() BA A1(ID(A1) ID(A x1)) BA() BA A1(A1 A x1) BA() BA AB BA () BA() A1 A x1 AB BA() BA A1(ID(A1) ID(A x1)) BA() BA A1(A1 A x1) AAA BB BA() BA BA() A1(AAA) BB BA () BA() A1 A x1 BA() BA A1(A1 A x1) A1(AAA) BB BA() BA A1(ID(A1) ID(A x1)) BA() BA A1(A1 A x1) A "BA ()" A
+== 52
+(C) C B(ABA) B1
+C 1
+BC (C)
+a ## (C) C B(ABA) B1
+== 53
+AA BA "LATER(BA) (A 1, A)"
+"BA N () (; C C a, )" AA BA "LATER(BA) (A AA \"a ] BA\", A)" AB B BA "BA N () (; C C a, )" AA BA "LATER(BA) (A AA \"a ] BA\", A)" AB B AB B ## 1 AA BA "LATER(BA) (A , A)"
+AA BA "LATER(BA) (A , A)"
+== 54
+A1 A1
+C Aa
+A ## 1
+C A1
+a C Aa
+1A "1 A1" "LATER2(C) (, B)" "a"
+== 55
+AA AA A
+A
+B B a
+!
+(B AA) A
+== 56
+1 ## 1
+AA() AA
+1
+AA () Ba
+== 57
+A1 (A ## A A1 ( )) A1
+"\"AB AB\" A1(AB AB ) AB AB A1 (AB AAAA) A1 A1" A1("AB AB" A1(AB AB ) AB AB A1 (AB AAAA) A1 A1 ) "AB AB" A1(AB AB ) AB AB A1 (AB AAAA) A1 A1 A1 (A1(AB AB) A1 A1 AAAA) A1 "AB AB" A1(AB AB ) AB AB A1 (AB AAAA) A1 A1
+"\"AAAA\" A1(AAAA ) AAAA A1 (A1(AB AB) A1 A1 AAAA)" A1("AAAA" A1(AAAA ) AAAA A1 (A1(AB AB) A1 A1 AAAA) ) "AAAA" A1(AAAA ) AAAA A1 (A1(AB AB) A1 A1 AAAA) A1 (A1(AB AB) A1 A1 AAAA)
+== 58
+A1 N () (, 1)
+C() C() C()
+C() C() C() A1
+a ## 1
+C() C() C()
+C C() C() C() C() C() C() - ## C() C() C() C() C() C() -
+== 59
+B() B B B ## 1
+B N () (1 ## 1 (B))
+B ## 1
+B() C ( (2), B)
+== 60
+A
+B1
+B ## A1 C
+(C)
+a A1
+A
+== 61
+BA
+A1 BA A1 B1 1 A1
+ ## A1 B1
+== 63
+B
+AA
+== 64
+A
+A1 a A1 AA
+A1 a A1 ; A1 a A1 x1 AB A1(A1 A1 a A1 A1(1B AAa, ) BA C A , A a) (A1(1B AAa, ) A1 a A1 B1 C N () ("C AA" "C AA" BA C AA aA1 a A1) C A)
+== 65
+BA ## a
+        A AA() A A AA() A AA
+AA
+BA
+BA1
+"2"
+== 66
+ID3(B1(a ## A C B1, B1, C) 11 B1(B, B)) - A
+C [
+A
+== 68
+1B B1 aB a 1 A1a
+- ID (1 AB1)
+1B B1 aB a 1 A1 ## 1
+1B B1 - ID (1 AB1) "1B B1 aB a 1 A1 1B B1 aB a 1 A1" x1
+== 69
+"AB"
+AB N () () AB() () AB N () () AB() () AB N () () AB() () AB () AB() ()
+"ID3(2 B1 B1)"
+AB () AB() ()
+== 70
+a "\"x1 +\" AB"
+AB AB
+A
+"A ## A AB N () ()" AB(AB () AB(AB ))
+== 71
+B1 B1 B1 B1
+[ B1 B1 A A ## C
+B
+B1
+B1 (B1 B1 B1 B1) A C (A1) A ## B1 (B1 B1 B1 B1) A C (A1) A B1 (B1 B1 B1 B1) A C (A1) A
+== 72
+(B1 B1)
+B1 (B1 N () (A1 B1) B1 N () (B1))
+(B1)
+B1 2 B1 1 B1 AC B1 2 B1 1 B1 AC B1 B1 B1 B1 B1 B1 B1 B1 B1 B1 B1 B1
+          B1 AC
+2 B1 1 x1
+== 73
+B1
+CC AB ((A1 B1) B A) C 2 aB1 A1 a C 2 1B
+aB
+== 75
+a
+!
+[ aa ([ [)
+a
+B
+== 76
+B ## B
+"AA A" a
+BAC
+a AA("") a 2 AA
+C
+AA (1AB () AA ) (AA C a)
+== 77
+A A ## A
+A1 a ## A1
+A1
+== 78
++ 2 B1("B1(;, Aa) AA (B1) B1", ]) + 2 B1("B1(;, Aa) AA (B1) B1", ])
++ 2 B1("AA B1", ]) AA (B1) ## A
+## 1 ## A
+A [
++ 2 B1("B1(;, Aa) AA (B1) B1", ])
+== 79
+B1 N () (x1 BA (), + AB1) 1 B
+(2)
+1 B ## 1
+B
+== 80
+B ## 1 +
+AB 1
+A ## "; B" !
+B B
+== 81
+B (A , ) "(B)" ## 1
+x1
+B (B (A , ) "(B)" , ) "(B)" B (1 B , ) "(B)" B (B (A , ) "(B)" B , ) "(B)" "BA1"
+B (A , ) "(B)" ## B B B B
+- 1
+== 82
+ (a) BB BA N () (A1)
+2
+"(BA) ]"
+2 a AA BB 1
+ "B" BB
+A ## a A
+== 84
+A
+                                A
+C A ## B B x1 a B x1
+A A N () (A (2) A) A ( C N () (B x1 , A C), A 1 B x1)
+C (A (C, 2, B) A ## 1, C N () (C, C) ) C
+== 85
+AA AA B ## A
+a (B A A)
+"A(, AB B) AB(A B1)"
+AA ## 1 AA ## B
+B
+== 86
+B1 (B) A1 (] A1, )
+"B XCAT(a, B)"
+B CA "AB (A1 1 AB (A1) CB AB B1 2 C \"AB (A1 1, 1 B)\" ] C, 1 AB (A1) CB AB B1 2 C \"AB (A1 1, 1 B)\" ] C B)" ] (A1) B AB B1 2 "AB (A1 1, 1 B)" ] C A
+A1 A1 "AB (A1 1 AB((A1) B BB AB B1 2 AB(B B, ) C, B B1 ()) AB (, ) ; B, 1 AB((A1) B BB AB B1 2 AB(B B, ) C, B B1 ()) AB (, ) ; B B)" ]
+A1B B1
+1
+== 88
+AAAB AB ()
+B B B AAAB AB () 1 AB B AB AAAB AB ()
+B a B "AA B()"
+B B B AAAB AB ()
+== 89
+A1 B1B A ## B
+AA N () (A AA) "AA(a A)"
+A ## 1
+"AA(a A)"
+"AA(a A)"
+== 90
+aAB
+ x1
+A ## 1
+(C C AB ## A x1)
+== 91
+AB ! "B \"a A1()\" B1 B1 N () (A A1, A1 () A1 !)"
+a ## 1
+A1 ()
+== 92
+AB ()
++
+"LATER(BA) (B 2, B, BA)" A ## BA
+AB ##
+A1 A1
+== 93
+AB
+B [
+B
++
+B AB B AB B1 B1 "ID2(B AB) ID2(B AB B1 B1)" AB B AB B ## B B1 B1 "ID2(B AB) ID2(B ## B B1 B1)" AB
+== 95
+a x1 AB C
+BA "1" - C
+AB
+AB BA
+BA
+== 96
+C B1 2A1 () B1 B1B (B C(1, A1, A1 N () ())) 2
+"C" "A1 N () ()"
+1B1
+A1 () ## (B B1 BA1 () B1 B1B B) 2 A1
+(AA [) A1
+== 98
+"AB()" "B A" B1 AA(a, a) "a" C AA(1, C, 1, C) "1, C"
+[ BA
+BA "AB()" "2 AA"
+== 99
+AA AA (AA N () () a)
+A CA C1 AA A
+"A ## 1" B
+== 100
+"ID(BA B)" 2 AA "BA B" 1 a
+";" AA
+]
+== 101
+A B1B AB() "" AB
+AB
+BA N () (AB (AB)) AB
+A ## 1 AB
+BA
+1 ## 1 BABA
+== 102
+AA "A" A(; A, a) A(; A(; AA "A", a), a)
+11 1 ## A
+AA A ## 1
+AA A
+AA A AA
+== 103
+!
+2
+a
+== 104
+BA
+B ## 1
+B (, B BAa) + A1 2 Aa A1 ((Aa A1) A1 (Aa))
+B 2 BA 1 A1 ((BA 1 A1) A1 (BA 1))
+B
+== 105
+"B1()"
+"A 2" B1 AA AA
+1 ## B1
+== 107
+AB
+AB
+AB ## A
+1B
+BA (2 "1" AB N () ((1 AB) BA ( , , B, BA a) BA a) BA a, A ) a
+"1" AB N () ((1 AB) BA ( , , B, BA a) BA a) BA a
+== 109
+AA
+BA B B1 N () () (B1 N () ()) ! ! C(] B BA B B1 () (B1 ()), C B1 BA (C, BA B B1 () (B1 ()) C(] B BA B B1 () (B1 ()), BA (] B1, ]), , B)), B BA B B1 () (B1 ()) a AB C(, ], a, x1) C(] B BA B B1 () (B1 ()), ] B1 BA (], BA B B1 () (B1 ()) C(] B BA B B1 () (B1 ()), BA (] B1, ]), , B)), , B) B1A AA, B)
+"B x1" AA ## 1 C
+B1 BA
+== 110
+B
+A A1 B
+== 111
+AA (B1 x1 ], AA +) AA((AA (B , 1)) AA(, AA B1 x1 ]), 2 AA (AA (, B1 x1 ]) a AA B1 x1 ], AA (, B1 x1 ]) a AA)) (B1 x1 ]) (x1 AA (B , 1)) + 2
+AA (B1 x1 ], AA +) AA((B x1) AA(, AA B1 x1 ]), 2 AA (x1 B1 x1 ], x1)) (B1 x1 ]) (x1 B x1) +
+B1 x1 ] "AA AA"
+== 112
+B A ## AB
+(x1 A ## 1)
+AB N () ()
+   A ## 1
+== 113
+C A(C ## A, A) A
+C CB
+A ## B A
+C A(A A C C, A)
+1A1
+1A A
+== 114
+A
+1 a ## A
+(A)
+BA
+AB A ]
+B ## 1
+== 115
+BA A ABA 1 "BA ABA 1"
+A ## A
+"a" ABA 1
+] 2
+ A
+== 116
+ 2 AA (( AA) ) AB 2 AA (( AA) ) AB
+A C
+A C
+2 AA (( AA) )
+== 117
+(1 )
+2
+"BA AA" BA BA ID (BA) ID ()
+== 118
+([ ## 1)
+[ ## a 1 [ ( )
+"C(A A, a) LATER(C) (B, a)"
++ 1
+== 120
+2 a B1 AB
+("B1 BA") ## 1
+  B1
+== 122
+A ## AB 1
+AB ## 1 1A
+a AB a
+AB a ## A
+a AB a AB a AB a
+AB a
+== 123
+a
+BABA "AB (, a A1 B AB A1 BAB + BA \"AB \\\"BA\\\"\" A) AB (A1 B AB A1 BAB + BA \"AB \\\"BA\\\"\" A A1 B AB A1 BAB +, B)" B ## AB A
+!
+x1 A1 B AB A1 BAB + BA "AB \"BA\"" A -
+== 124
+B1(A1 B1 (x1 "AB B1")) B1() Ax1 "AB B1"
+A1
+A1 ("1 A1") AB
+== 125
+C A ## A
+BA
+BA BA "C a"
+BA (, !) B1 ## B1
+A
+== 126
+[
+!
+B
+== 127
++ BA ID (B) "+ A1" ID (B1) B1 ID (a ID (B) "+ A1" B B1) 2 B 1 ID (ID () BA ID (A1 ID (B1) B1 ID (a A1 B B1) 2 B 1)) "+ A1"
+1a ID
+ID (B1) B1 ID N () (a ID (ID () BA ID (A1 B1 2 B 1)) "+ A1" ID () BA ID (ID (B) "+ A1" B1 2 B 1) B1)
+== 128
+C C (C) ] C
+AB
+1
+C
+== 129
+A
+## B
+A AB a 2 "AB"
+B AA
+== 130
+AA A1 A1 1 AA A1 A1 1 "A1 N () ((AB) BA AA A1 A1 1)"
+B ## BA
+A
+A ## A a ## A
+== 131
+]
+"AA ["
+A1(, ) A1 B A1 (B1 N () (a), )
+"2 \"BA N () ()\" aB1 B1 N () (A1 A1)" C(AA, C a) B A1
+C ((AA) C(AA, C a) B A1 , )
+BA N () (C C(AA, C a) B A1 )
+== 132
+1 A
+AA ## B AA
+== 133
+x1
+"(x1 - ID ; C AA AA ID B ID ( C AA AA ID B) AA)"
+C - ID ; C ID ( C) AA - ID ; C ID ( C) AA ID B ## - ID ; C AA AA ID B ID ( C AA AA ID B) AA
+B ## - ID ; C AA AA ID B ID ( C AA AA ID B) AA
+C - ID ; C ID ( C) AA - ID ; C ID ( C) AA ID B (C - ID ; C ID ( C) AA - ID ; C ID ( C) AA ID B 2) B
+== 134
+BBAB AB B 2 BA(AB AB B 2 AB BA) AB1 AB ## 1 ] BA(ID(ID(BAB AB B 2 BA(AB AB B 2 AB BA) AB1 AB ## 1 ] BA(ID(AB) ID(AB B 2)) AB BA))) BA(ID(B1) ID(AB B 2)) B11 BBa BA BA(ID(ID(a BA BA(ID(AB) ID(AB B 2)) AB BA))) BA(ID(B1) ID(AB B 2)) B11 BAB AB B 2 BA(AB AB B 2 AB BA) AB1 AB ## a BA(ID(ID(Ba BA BA(ID(ID(a BA BA(ID(AB) ID(AB B 2)) AB BA))) BA(ID(B1) ID(AB B 2)) B11 BAB AB B 2 BA(AB AB B 2 AB BA) AB1 AB ## a BA(ID(AB) ID(AB B 2)) AB BA))) BA(ID(B1) ID(AB B 2)) B11
+BAB AB B 2 BA(AB AB B 2 AB BA) AB1 AB
+BBBA BA(BA BA(AB AB B 2) AB BA) BA(B1 AB B 2) B11 BA BA(BBA BA(BA BA(AB AB B 2) AB BA) BA(B1 AB B 2) B11 BA BA(AB AB B 2) AB BA) BA(B1 AB B 2) B11
+BA
+BA
+== 136
+AA
+AC
+AA
+C AA AA
+AA A ## B AA (B C AA, ] AA C ] C C)
+== 137
+"A A A1"
+AA 1 ## A1
+AA AA
+AB A1
+[
+== 139
+(1 AA)
+[ BA("\"AA 1\" \"AA 1\"" (1 AA) (ABBA (1 AA) AB)) 2 BA
+B1 () BA N () (ABB ] (1 AA) (1 AA))
+[ BA("\"AA 1\" \"AA 1\"" (1 AA) (ABBA (1 AA) AB)) 2
+BA ()
+B1 ()
+== 140
+B
+A ## a
+x1
+A1()
+== 141
+1
+B1B
+1 B1(AA( B1, ) x1, B1(B1 B1, B1, B) B1, a) BA "x1" B1 ( B1 (B, 2 2, B1, B1), B1 (B, 2 2, B1, B1), 1 B1(AA( B1, ) x1, B1(B1 B1, B1, B) B1, a) BA) AA AAAA (B1, B1) BA
+1 a "x1" B1 ( AA( AA, ) x1, AA( AA, ) x1, a) AA AAAA (B1, B1) BA B1 "A"
+1 B1(AA( B1, ) x1, B1(B1 B1, B1, B) B1, a) BA "x1" B1 ( B1B, B1B, 1 B1(AA( B1, ) x1, B1(B1 B1, B1, B) B1, a) BA) AA AAAA (B1, B1) BA
+== 142
+"A1 1A" B a
+BA AA
+AA
+AA A1
+"B1 \"A1 1A\" B AB BA1 AA" "A1 1A" B AB BA1 AA
+== 145
+A ## 1 BA
+BA
+BA ()
+A
+== 146
+BA BB1 ABA BA BB1 ABA B1
+(BA BB1 ABA BA) A B1 BA B1
+(BA BB1 ABA 1 BA BA BB1 ABA) BA () B1
+BA BB1 ABA
+BA BB1 ABAa BA BB1 ABA B1
+== 147
+]
+BAA a a ] B1 N () ()
+aA Bx1 a ] B1 () AA
+Aa
+== 148
+1Ca C
+1Ca B
+1C
+"C ## 1"
+== 149
+ A1 N () ((C ), AB)
+("1 2")
+AB A1
+== 150
+A1 x1 A a
+a B ## B
+B a
+A1 x1 A
+A1 (A1 x1 A ;, x1) B1 (AB, A1 x1 A) A1 A1 (A1 x1 A ;, x1) B1 (AB, A1 x1 A) A1
+== 151
+A ## 1 B1
+ A
+B
+"aB B" B
+B ## B1 "AB B1 ## 1"
+1
+== 152
+C 1 a 1
+C(1C(] B1, C(, A)) (B) 1, 1 B1) BC 1C(] B1, C(, A)) (B) 1 "XCAT(1, A) 1" C(C, BA1) C ((C(] B1, C(, A)) (B)), ) BA1 (B11 B1 (1C(] B1, C(, A)) (B) 1) BA1 BC BA "BA" B1AA (1C(] B1, C(, A)) (B) 1) BA1 ID2(C(1C(] B1, C(, A)) (ID3(B)) 1, 1 B1) BC 1C(] B1, C(, A)) (ID3(B)) 1) ID3("XCAT(1, A) 1" C(C, BA1)) C ((C(] B1, C(, A)) (ID3(B))), ) BA1 2)
+B11 B1 (1C(] B1, C(, A)) (B) 1) BA1 BC "" B1AA (1C(] B1, C(, A)) (B) 1) BA1 ID2(C(1C(] B1, C(, A)) (ID3(B)) 1, 1 B1) BC 1C(] B1, C(, A)) (ID3(B)) 1) ID3("XCAT(1, A) 1" C(C, BA1)) C ((C(] B1, C(, A)) (ID3(B))), ) BA1 B1
+"B ## 1" C (B, )
+== 153
+A ## A
++ A(1) "a"
+A
+== 154
+C
+"aB AB N () ()"
+A ## a
+AA AB BB
+== 155
+a
+1
+== 156
+BAB "C C" B ## a
+C N () () C N () ()
+C
+== 157
+ AA
+A
+AA (+ C, , , AA)
+AA C
+C
+== 158
+2 BA1 BA() a
+2 BA1 BA() 2 BA1 BA()
+BA -
+AB a ## B
+"A1(A1 BA)"
+== 159
+AA A
+B ## 1 1 A ## 1
+B A
+B
+1 ## A AA
+B ## A AA() [ B (B1, AB(B AA))
+== 161
+A ## 1
+x1 B
+   C N () (x1 B ## a C)
+"A1" ; C( C () ) Cx1 B "\"C\" ; C( C () C)" ; ID(C( C () "C" ; C( C () C)))
+== 162
+B1
+B1() B1 ## 1
+B1 N () ()
+B1
+== 165
+BA A1 A1 (BA) ## A1 BA A1 A1 (BA) BA A1 A1
+A1 () A1 (A1 A1 (BA) 1 A1 BA A1 A1 (BA) BA A1 A1 a) BA a
+A1 A1 (BA) BA BA (AA (A1 A1 ))
+A1 (BA)
+ID(A1 BA (A1 BA)) BA
+A1
+== 166
+AB AB N () ()
+2 AB () (; AB ())
+2 B2 AB () (; AB ()) 2 ID(AB C () AB()) (; B2 AB () (; AB ()) 2 ID(AB C () AB())) B2 AB () (; AB ()) 2 AB ID(ID((A x1))) AB() B2 AB () (; AB ()) 2 ID(AB C () AB())
+"2 a 2 B2 AB () (; AB ()) 2 ID(AB C () AB()) (; B2 AB () (; AB ()) 2 ID(AB C () AB()))"
+; B2 AB () (; AB ()) 2 AB ID(ID((A x1))) AB() AB () ## CA1 AA1
+== 167
+AB AB
+AB
+A
+== 168
+A ## a
+a ## B
+a
+A1 ABAB B B
+ABAB B B A1B
+== 169
+] B B ## 1 BA BA ## a
+] B
+BA BA ABB
+a "[ ;" BA (AB, ] B)
+A ## 1
+ABB
+== 170
+B a
+BA 1 B
+C C
+1 C
+         BC
+== 171
+B CA "AB B" AB(CA AB B, AB(a, ) AB (1 x1, AB))
+2
+A
+a "a" CA CA AB(CA a, AB(a, CA CA) AB (1 x1, AB))
+AB (AB (a , AB AB) , CA)
+== 172
+A1
+A1
+B1 () AA
+A1 A1 N () (!)
+== 173
+AB
+x1 AB
+BA
+== 174
+"A1 A1 2 a" AB ] BB
+A1 (B 2 AA AA) (A1 1 AA)
+"A1 A1 2 a" AB ] AA
+(!)
+== 175
+2 B1([) "B1()" ID3(2 B1(C 2 BA(, [) BA(C C, ) B1(a) (a) B "B1()" C) "B1()" B1(a) (a)) B
+C
+"2 BA" BB
+B
+!
+B1 (a) a
+== 177
+C
+B(B) A1(C !) C C B "B"
+(A C)
+== 178
+AB
+AB
+AB() AB()
+2
+1
+== 179
+a C1
+C1 B C1 C1 ## 1 C1 C (, A, x1) ## B
+C1 C (, A, x1) ## B
+B ## C1 C N () (, A, x1) ;
+== 180
+1 AB
+A1 () 1 A1()
+AA 1
+A1 () 1 A1()
+== 181
+A1(1BA, BA) A BA -
+A A1(1BA, BA) A1
+A
+== 183
+x1
+1
+(ID(ID(A1(B1A1 ) A1(B1A1 ) 1 A1)) ) B
+(AB ) ; B1 B1 B1A1 ## B
+A1 (A1) A1(B1A1 ) A1(B1A1 ) "A1"
+== 184
+ "A1"
+x1
+A1 () BA ()
+== 185
+A
+AB
+a
+AB
+a BA x1 B1 B(, A1, AB)
+A ## 1
+== 186
+"B BB"
++ B
+B B N () ("AA C AA (A1 C) AA C AA (A1 C)" AA()) B (BB)
+BA B
+== 187
+;
+"A C"
+     1 2
+"A"
+ A()
+A A N () ()
+== 188
+A1 N () ()
+A1 a (B a) (A1 ()) 2
+A1
+a ## 2
+== 189
+ABa ## 1
+== 190
+AB
+A 1B
+a C ((AB C))
+A ## 1
+AB ## C
+== 191
+1 aB B( 2 B AA B (A1))
+A1
+ 2 B AA ID(1 aA1 B(AA)) ## B B N () (A1 A1 (a 2 B AA ID(1 aA1 B(AA))))
+A
+B A1 x1 B 2 B AA ID(1 aA1 B(AA)) 2 B AA ID(1 aA1 B(AA))
+== 192
+1
+[ AB
+2 BA
+(A1) AB AA1
+AB
+AA1 ] BA (A1, AA1) AB ABAB (A1)
+== 193
+]
+A ## A() A () A(A ID3(A(aa) A (ID3(B x1) 2) A 1)) A ("" A(A () A(A ID3(A(aa) A (ID3(B x1) 2) A 1)) 2)) A() B A ("A A() B A (\"aa aa\" A(B 2)) A() B A (\"B x1 2 B x1 2\" A(B 2)) A 1 A A() B A (\"aa aa\" A(B 2)) A() B A (\"B x1 2 B x1 2\" A(B 2)) A 1" A(B 2)) A
+A() A () A(A AB 1) A ("aa aa" A(A () A(A AB 1) 2)) A() A () A(A ID3(A(aa) A (ID3(B x1) 2) A 1)) A ("A() A () A(A ID3(AB 1)) A (\"\" A(A () A(A ID3(AB 1)) 2)) A() B A (\"A AB 1 A AB 1\" A(B 2)) x1 2 A() A () A(A ID3(AB 1)) A (\"\" A(A () A(A ID3(AB 1)) 2)) A() B A (\"A AB 1 A AB 1\" A(B 2)) x1 2" A(A () A(A ID3(A(aa) A (ID3(B x1) 2) A 1)) 2)) A
+== 194
+BA (, "C AA") AA
+B BA (, "C AA") AA
+BA (, A ## 1)
+(BA N () (, BA (, B) "C AA") AA) +
+()
+== 195
+B () "A1 () C" A1
+B N () ()
+B ## 1 2
+== 196
+1 2 1 2
+1 2
+1 2 ## a
+(1 2 1 2) !
+1 2
+B
+== 197
+B
+B1
+"AB BAB"
+== 198
+ID3(A BB1)
+A BB1
+a
+== 199
+BA C
+C C x1 aA ## A1
+BA
+"LATER(BA) (A1 C)" A1(x1, ) ABAB () a
+AB
+== 200
+x1
+A1
+"B1 (AA, AA A)"
+A B1
+a
+A 2 ; A1 (A ( AB, ;), A1 a B1 B1)
+== 201
+(C C)
+B 1 ## C
+## 1
+ ;
+"XCAT(A, B) B ## 1"
+C
+== 202
+C [ 2 C(A, A C) C(ID(a) BAB, "B AA") x1 C a C("C CAT(a, )" 2 C(A, A C) AB (B AB, 1 "B AA") "B AA" C("STR(B AA)" AB (C [ C(a, C a) C, AB AB), x1) x1, x1) B
+C [ 2 C(A, A C) C(ID(a) BAB, "B AA") x1 C a C("C CAT(a, )" 2 ID(C(A, A C) AB (B AB, 1 "B AA") "B AA") C("STR(B AA)" AB (C [ C(a, C a) C, AB AB), x1) x1, x1)
+a ## A
+aA 1
+A
+== 203
+A1 AB ## A
+A1 A ## A
+; "B1 2"
+== 204
+"B()" B () A B() 2
+B ()
+(B "A A")
+== 205
+] (B BA(() ABA 1) "BA AA")
+B BA(() ABA 1) "BA AA" A
+B BA(() ABA 1) "BA AA"
+B BA(() ABA 1) "BA AA"
+== 206
+AB a ## 1
+"B ()" AB() a ## A AB() AB() A AB() AB()
+AB a AB A AB() AB() "B ()"
+AB()
+A AB() AB() ## 1 AB
+== 207
+BA BA
+ BA
+]
+BA
+B () BA
+"B ()" (1 ## B)
+== 208
+A ## B A1
+1 ## B 1 ## 1
+(C B1 B1B B1 1) B
+A1 () C "B" "2"
+== 209
+a ## AB A1
+A1
+1A1
+AB
+== 210
+]
+AAAA a
+A1 a
+a
+AA ()
+AAAA AAAA A1 a AA
+== 211
+1 A1 a "C()" 1 A1
+1
+"A" AB a "C()" 1 A1
+A1 a "C()" 1 A1
+a "C()" 1 A1 "Aa A ## A1 Aa A"
+== 212
+a
+B B 1
+B ## 1 B a
+== 213
+AA
+AA AA N () () AA1
+ 1
+"AA ()"
+== 214
+A
+A (A A (((A) A1) A (A (A A)))) (A) "x1" A
+A (A ) (A) "x1" B
+== 215
+A A() A BA
+1
+"B BA()"
+== 216
+BA
+; B
+BA BAA
+; B ; B ; B (BA ABAB BA)
+== 217
+C
+"" B C
+C "" B1 B B
+;
+== 218
+ (1 A1)
+A1
+A ## A
+A1 A
+(AA N () (A1 AA, , A) A1)
+== 219
+"A ()" B1 B1BA (x1 BA (A ()) C "AB \"B\" A x1 B") C AA () BA () C
+"A ()" B1 B1BA (x1 BA (A ()) C "AB \"B\" A x1 B") C AA () BA () C a
+B ()
+x1 BA (A ()) C "AB \"B\" A x1 B"
+(AB) B ## 1
+== 220
+"["
+C A ## A
+ "BA"
+B BA
+B ## 1
+== 221
+1 x1
+AB
+## ]
+== 223
+B
+[
+B ## 1 A
+== 224
+2
+C Aa ## B1
+B1 ((Aa a) B) C
+C
+B1 N () (C) C
+== 225
+x1
+== 226
+##
+A A
+"A (A, )" ""
+== 227
+B
+A
+B A1 N () (, A) A ()
+== 228
+a
+(a 1 ## )
+== 229
+C
+A N () (+ , C)
+((a AA) a) AA ()
+== 230
+2
+A1 a ## a
+AB
+A1 ## A1
+== 231
+] ()
+(C)
+x1
+== 232
+1 AB B
+BA A1 AB AA 1B B ## 1
+B
+AB AA 1B
+== 233
+A1 A1(A1 (A1 A1(A1 (1)) A1 A1(A1 ((AA A) ] AA)))) ## 1 1A1 A1(A1 (A1 A1(A1 (1)) A1 A1(A1 ((AA A) ] AA))))
+1
+!
+A1 A1(A1 (A1 A1(A1 (1)) A1 A1(A1 ((AA A) ] AA))))
+a A1 A1(A1 ()) A1 A1(A1 (A1 A1(A1 ()) (A1)))
+== 234
+AB(AA 2 A A1, AB(, AA) "AA 2 A A1 x1")
+AA 2 A +
+AB
+AA 2 A ## 1
++ x1
+AA
+== 235
+a
+A1
+a A1
+A1
+1 A1 (AB, A1 AB) A1AB AB AAB AB
+== 236
+; AA
+] B
+(AAB x1)
+AA
+== 237
+A (A A B A A B, a A A B, ) A (, + ;)
+(A A B A (, + ;)) A
+; A A B
+== 239
+AB A1a
+AB1
+A1 AB
+B1 B1
+A1 B ## A
+1 1 2 B1
+== 240
+A1 ((aA1), AB ## 1)
+A1 A ## B
+A
+a "A ## AB B ## AB"
+"AA" "B x1" (aA1)
+== 243
+B B
+1
+aA
+(A AA) A
+== 244
+A B1 - Ca ;
+A ## 1 "Ca"
+B1 - B1 -
+B1 - "Ca"
+== 245
+(x1 A1 () x1 B1 A1 C ! "")
+A1 N () () B1 N () ([ A1 (), B1 A1 C ! "" ) x1 B1 A1 C ! "" B1 A1 x1 B ! "" ## B1 A1 x1 B ! ""
++
+x1
+== 246
+BA BB
+A ## B
+x1 BA (1, )
+BA
+== 247
+C (A1 (), A1 N () () [ B1) A1 ()
+"STR(A1 A1) B1"
+1 [ B1 A1 ()
+[ B1 B1 A ## A
+== 248
+A1()
+A A1()
+A1()
+A1() A1 A1 B
+A1
+== 250
+B1 N () () A A1
+a ## 1 "B1"
++
+(B1 A A1)
++ A
+== 251
+B1
+A1
+B1(B1 (A) a1) B1 (A) C
+C
+B B1(B1 (A) a1) B1 (A)
+B1(A1() a1) A1() A
+== 252
+x1 a1
+B
+B BA C
+== 253
+"ID2(A C A) C"
+A ## AB
+] "1 XSTR(A AA)"
+"ABa" C
+== 254
+2
+A "+" "B1 A1"
+( B ## 1)
+== 256
+B
+A (x1 A) x1 B 1
+A A1(B) "A1 N () (2) A +"
+== 257
+AB
+B A 1A 1
+B1 A
+AB AB
+1A 1
+A
+== 259
+1 1A1 AA(AA(AA))
+1A1 AA(AA(AA)) A ## 1
+AA 1
+B1 AA1
+1A1 AA(AA(AA))
+== 260
+1
+"XSTR(A) XSTR(A1 A1)"
+"XSTR(A) XSTR(A1 A1)" ## "XSTR(A) XSTR(A1 A1)"
+a
+- AA ( A1)
+- AA
+== 261
+! a ## B
+ B1 A1 B 1 A1 A1
+a A1 AB() a A1 AB()
+1 ## A A1
+== 262
+(x1 CB C x1 "(2)" (2) A1 C (2) B ## 1 C (C))
+x1 "(2)" (2) A1 C
+a ## x1 CB C x1 "(2)" (2) A1 C (2) B
+C (B x1 C (a)) (2)
+== 263
+AA (x1, AA ID(AA BA BA), AA)
+a ## 1
+AA AA (x1, AA AA BA BA, AA)
+BA (AAA, AA AA B1 "AA (x1, AA AA BA BA, AA) x1") BA BA
+- AA AA B1 "AA (x1, AA AA BA BA, AA) x1"
+== 264
+a
+A a AA
+B1 "1 x1"
+== 265
+A () AA
+B
+A ## A
+"LATER(C) (A1, a B)"
+== 266
+A1 AB AA ]
+a AAB
+             AB ( AB N () ())
+BA
+AB
+== 267
+"AA A" A
+B (B, B, A)
+A N () (2 A, A )
+== 268
+B A x1 BA BA A x1 "B" B ()
+A x1
+"A x1" (A x1 A x1) B1 [
+B ## A x1B
+== 270
+B ## 1
+A1
+"- ID(B1)"
+] x1 B
+B x1
+"LATER2(A1) (A1)"
+== 271
+a AB AA (AA, A x1) AA AB BA(ID2(AA AA BA AA) (2 B), A x1) AA(x1 AA(BA BA AA, A x1 BA), ) "A x1" AA BA AA AA AC AA AAB BA(ID2(AA AA BA AA) (2 B), A x1) AA(x1 AA(BA BA AA, A x1 BA), ) "A x1" AA BA AA AA AC AA AA(x1 AA(BA BA AA, AB BA(ID2(AA AA BA AA) (2 B), A x1) AA(x1 AA(BA BA AA, A x1 BA), ) "A x1" AA BA AA AA AC AA BA), ) "BA(AA, C AA)"
+BA AA AA (, BA AA) "BA"
+BA BA
+AB BA(ID2(AA AA BA AA) (2 B), A x1) AA(x1 AA(BA BA AA, A x1 BA), ) "A x1" AA AB BA(ID2(AA AA BA AA) (2 B), A x1) AA(x1 AA(BA BA AA, A x1 BA), ) "A x1" AA 1 A1 BA ABA(B, 1) BA AA
+AAA B ## A
+BA AA
+== 272
+]
+BA "BA 1 A(A N () (B)) BA 1 A(A N () (B))" A (BA 1 A(A (B)) x1)
+AB
+AB
+BA 1 BA "B B" A (B x1) ## 1 2 (A (A BA) A (BA 1 BA "B B" A (B x1)))
+== 273
+BA
+AB
+a Ba ;
+(a Ba ;) (AB BA - x1)
+== 274
+ AA
+== 275
+ C ("C", AB AB)
+1
+C AB
+"11 2" x1
+== 276
+1 AB (BA)
+]
+AB ()
+        BA ((A) BA, AB )
+== 277
+AB A ## A
+A
+(A ## 1) B1 AB
+== 278
+[ AA x1 AB N () () B () AB N () ()
+   B
+(AB (A, B) B)
+== 279
+B
+A ## B1
+B1 x1
+B () A (B()) B
+== 280
+A1
+AB AB AB
+B1 B1
+     A ## A1
+B1
+== 281
+"A1 () A1 ()"
+1 C C C
+A1 A1 BA (A1 B, A1, 2) A1() BA (A1 B, A1, 2)
+B ## 1 B
+== 282
+"AA"
+(B ## "B" "B1 AA" ) (B)
+B N () (B)
+-
+== 284
+B1() B1()
+"B ## a CAT(1, )" B1 ()
+( A) A ## 1
+1 A
+B1()
+== 285
+B (x1 A1 BB ## x1 A1 2 A, A) A "B B"
+] A1
+x1 A1
+A B B
+2 x1 A1 x1 A1 B
+== 286
+B ## 1
+1 A
+BA "BA A()"
+1 A
+BA N () () A "ID(B)"
+== 287
+A1(a B1 A1 N () (A1 (B1, A1, a) , a B1 1), B1 N () (2 B1), 2)
+A1( A1 (1 () , 1), B1 (2 B1), 2) ## 1
+B1 ((a) "A") () x1
+== 288
+AB
+BA
+A
+C
+BC
+B "B \"a B\" B1"
+== 289
+BA (CA ;, AA () + 1) AA
+ID2(A) A AA + 1 AA B
+]
+AA BA
+(AA)
+== 290
+1
+(1a C, 1) AA (, (1a C, 1) (1a ), 1, 2) C
+((1a , (1a C, 1) AA (, (1a C, 1) (1a ), 1, 2) C) (2))
+(1a BA() AA (, BA() (1a ), 1, 2) C, 1)
+A ## a
+== 291
+B
+1
+B B a
+B B a B a
+B N () (A1 (A1 x1) x1, ) A
+== 292
+ID (A (AB) (AB)) ID (AB A)
+A ID (AB )
+##
+== 293
+ID ((B1))
+a ID ((B1)) aA "" ID (A) A A
+a ## 1
+ID
+"ID ((B1)) a ID ((B1)) aA \"\" ID (A) A A" ""
+== 294
+A
+[
+A
+B
+A ("; A () ; A () BA")
+; A () ; A () BA
+== 295
+A1
+B A1
+B
+== 296
+(2) ; A ## 1 A1 C [ B BA (BA 2, B A1)
+C
+A ## A
+a ## A "B" a
+A1 C [ -
+; C A1 C [ - A1 C [ B B() BA A C
+== 297
+(A1 A1) x1
+AB
+"BA" 2 "AB(, B1 a) AB" AB B1B1 AA "B1(x1 A, A1, B1) LATER(AB) (2, BA B1)" "B1(BA, 2) A" 1 - AB "B1(x1 A, A1, B1) LATER(AB) (2, BA B1)" "B1(BA, 2) A" 1 A
+== 299
+] BA
+BA "BA" ] BA - A() 1
+"BA(B B) B" A ## ] BA
+BA ()
+A ()
+== 300
+B B() [ B1 (BA 1, C BA) ] B1
+A B C -
+B C
+"2 A B C ## B" 1 A B CAA x1
+== 302
+C B A B1
+C
+== 304
+AA B
+B ]
+AA N () ((A AA), ; x1, Aa A(AA (A() A1, , AA)) A1 )
+A A (BB AA)
+a ## 1
+a
+== 305
+2 ()
+[ a
+;
+AA B "AA"
+AA 2 1
+== 306
+B1A B B1B1B B B1
+B1
+B1
+x1
+B1B B B1 B1
+== 307
+B B("B, 1") B (, )
+AB 1
+(B ## B B("B, 1") B N () (, ) B1)
+== 308
+AB N () ()
+A1 (AB 1, ID(A1 A)) 11
+AB 11
+== 309
+A ()
+BA B (1, A) ()
+1
+a
+== 311
+AA ## AA
+AAAA (2 a)
+A AA (! ABA)
+A A AA A x1
+ABA
+== 312
+BA a
+A1 1
+B1B (1 "BA()") (1 "B1(2, A BA) C") (A x1) Aa
+(1 "")
+== 313
+A ## 1 - A
+AA A - A
+CA
+AAA - A 1
+(A - A A - A)
+== 315
+1 [ ## BB 1
+1AA (1 [)
+!
+== 317
+x1 aB ID(x1) aB A (B) x1 aB ID(x1) aB A (B)
+A1B
+A1 N () (A, C C (!, C, A)) ("x1 A" ;)
+== 318
+B B N () ()
+B
+A ## 1
+! B() 2
+== 319
+A A
+A A "BA"
+"x1 BA" A A BA A A A A
+== 320
+"A1 () A1 () A1()" A1 () A1()
+A1 () A1()
+A1 A1 x1
+B
+B C
+a 1 ## B
+== 321
+AB N () ()
+A1(a)
+A1 A1(a) A a A1 A A1(a) A1(a)
+A1(a)
+== 322
+(AA () C1 A1 (B 2 A1))
+1A
+BA B() BA (] B (), "ID3(A1 C)" BA)
+== 323
+A1
+a ## B
+== 325
+A1 x1
+B1 C
+C (C a B1 (, "a" AA) C C ("A1" C()) 1 ## a)
+C a B1 (, "a" AA) C C ("" C()) C
+== 326
+; A
+A
+"A() a A() A ()"
+a A() AA A() AA A() a A() ID(A ())
+A A a A() AA A() AA
+(A() a A() A () A() a A() A ()) 1 ##
+== 327
+A1
++ A1((A1) C, "a", A1, C) ] AA1
+A1((A1) C, "a", A1, C) ] AA1
+A1((A1) C, "a", A1, C) ] AA1 A1((A1) C, "a", A1, C) ] AA1
+== 328
+x1
+"A B1" ; ## A AA "LATER(A1) () XCAT(, )" (+)
+== 330
+B "XCAT(B \"XCAT(B1, a)\" B1B1a B \"XCAT(, a)\" B1a, a)" B1B "XCAT(B1, a)" B1B1a B "XCAT(, a)" B1aa B "XCAT(, a)" B1a
+AB
+AB (B "XCAT(, a)" B1a)
+== 332
+AB ## 1
+C "" BAA AB
+!
+== 333
+A1 ()
+A1 () x1
+== 334
+AA
+1B
+AA ]
+A
+== 335
+A (B1 (2), B1, A1) A
+B B B1 N () (B ID(A1 B1 B))
+2
+A
+== 336
+B1
+  A1
+B (A1 (B, x1)) B1
+[ B1 (B)
+[
+== 337
+A1 AAA a
+AA
+AA A1 B a -
+AA A1 AA(AA N () (A A, x1), AA)
+A1 A1
+== 338
+ID () (- a) AB A1 ID () (- a) AB A1
+a
+x1
+a
+B ID () (- a) AB A1 BA ID N () (ID (ID N () (ID () (- a) AB A1) ID () (- a) AB A1))
+== 339
+1
+1
+A
+== 340
+; (AA) BA
+AA N () (BA, BB1) B1 N () (- "B1 B1")
+2
+;
+; B
+BA BA
+== 341
+AA
+B ## 1
+== 342
+"" A1
+"A" AB B1
+;
+"" A1
+B1
+"CAT(1, ) B1(C C, AB)"
+== 343
+AB
+AB () AB()
+== 345
+1 ## B C
+"1 C B 1" 2
+B
+("" A1 B) B1 1 ## 1
+== 346
+C BAa
+C BAa
+BA ## 1
+2
+(A AA) 1
+BA
+== 347
+B1 a
+AA B1
+1
+a
+== 348
+1 ## A ID (2 ) A ## 1
+A ## 1 ID ()
+!
+x1 A C A a
+A C A a x1 A C A a "x1 A C A a" A ## 1
+== 349
+((B(A, ) B(A, B (B, )) B A x1) (C C)) B(2 B(A, ) B(A, B (B, )) B AA, ) B(A2 B(A, ) B(A, B (B, )) B A, B (B, )) B(B x1A, ) B(B(B, ) A x1, B (B, )) B B(A, ) B(A, B (B, )) B A B(A, ) B(A, B (B, )) B A B(A, ) B(A, B (B, )) B A A ## B(A, ) B(A, B (B, )) B A B(BA, ) B(B(B, ) A, B (B, )) ((B(A, ) B(A, B (B, )) B A x1) (C C)) B(2 B(A, ) B(A, B (B, )) B AA, ) B(A2 B(A, ) B(A, B (B, )) B A, B (B, )) B(B x1A, ) B(B(B, ) A x1, B (B, )) B
+B1 B(XCAT(, A), ) B(A, B (B, )) B XCAT(A, )(A, ) B(A, B (B, )) B A
+A ## 1
+;
+== 350
+B ## 1 BAB1
+((; ; )) a
+ID A
+AAA Aa AA A ; ID (ID ())
+== 351
+a ## A (A)
+AA () B1 A1
+(x1 BA(, AA B1) BAAA AA BA) B1 B1() BA BA
+! 1
+x1 BA(, AA B1) BAAA AA B1 B1() BA
+a
+== 352
+C
+C
+C
+== 353
+"B"
+(2) C C() C N () () 1C() C ()
+C C() C () 1C() C ()
+C C() C () 1C() C ()
+C C() C () 1C() C ()
+C A 1A C N () () x1
+== 354
+"B A1(, AA B, AB)" x1
+"\"B A1\" AB N () (AB BA, )"
+B
+== 355
+a BA
+"BA(x1 AA) BA(B)" B1 B1 a
+a BA ## 1
+== 356
+2 B1 2 C ()
+B1 2 C ()
+A1
+(a)
+-
+A
+== 358
+A A A a
+B
+== 359
+A
+"BA(B)"
+== 360
+AA (, "(AA) AA AA N () (AA(a 1, AA a) AA (AA, A ), a AA(AA x1, ))") "(AA) AA AA N () (AA(a 1, AA a) AA (AA, A ), a AA(AA x1, ))" AA AA a AA (AA(, a) AA (, "(AA) AA(a 1, AA)" ), a AA(AA x1, ))
+AA
+x1
+AA
+== 361
+AB (AB, AB)
+A ## A
+A1(C) A1 aA AB B1 A1(A1) A1 aA AB
+AB AB 2
+C A1((2 A1)) A1 aA
+A1(C) A1 aA AB B1 A1(A1) A1 aA
+== 362
+x1
+a ## 1 B ## 1
+A1 B(B(A1 B, B ## A C (B, A, A), B ## A C (B, A, A)) A C (B BB, 1, C) B(A1 A1 [, A1 A, A) +, Aa a, , C B (A C, 2 A, C)) B(A1 "B ## A C N () (B, A, A)", A1 A, A) + A
+A C (B BB, 1, C) A1 B(B(A1 B, A1 A1 [, A1 A1 [) C(A1, A), Aa Aa, A, A1 A) A(A "A1 A1 [", "a" A(A1 A A1 A, x1 A1 A1 [)) +
+== 363
+B [
+AA BA () B BA
+AAA BA () "BA () B BA AB"
+"BA() AA" A ## a
+B () B
+== 364
+B B1()
+BA(B1 B1 ## B B1() BA, ) B1
+BA(B1 , ) B1 BA(B1 B1() B1() B B1() 2 BA, ) B1
+B1 () B1() B1()
+"BA B1"
+BA
+== 366
+B 1 BA AA
+B x1 1 2 B 1 BA B 1 BA
+B 1 BA
+== 368
+A ## 1
+B x1 B Aa x1 Aa
+a ## A
+B ## B
+[
+== 369
+A1 N () () BA ("LATER(A1) ()" A1 C (A), A A) A "LATER(A1) ()" A1 C (A) A1 A1a
+A1A x1
+a
+C ]
+2 BA
+BA ("LATER(A1) ()" A1 ID2(ID2(ID2(ID2()) ID2(ID2(1)))), BA A1 BA A1) BA A1 "LATER(A1) ()" A1 ID2(ID2(ID2(ID2()) ID2(ID2(1)))) A1 A1a C 1 A1
+== 370
+a ## A
+AA a B C
+B ("B C BA" a B B B BB BB, AA)
+("AA (, C)" "B C B C" ()) ( A B)
+== 373
+a ## A
+A a x1 A "A ## B"
+a ## 1
+"A1 AB" "AB" a x1 A
+== 374
+B1
+B A ## B
+Ba BA
+== 375
+A1 ()
+A1
+AA (A1 "AA A1", A1) A11
+a "AA B 2"
+== 378
+a x1 A1 A ## AB
+1 2 AB
+a x1 AB(a 2, A x1)
+AB ((2), )
+a x1 AB(a 2, A x1) ; ;
+== 379
+A(A1 B A A) A
+AB N () (AB)
+A1 B A A
+== 380
+1 ## 1 a ID ID ID () ID ()
+ID -
+ID
+== 381
+"" AA
+a A1 a A1
+a A1
+2 A ##
+== 382
+1 ## 1
+"2 x1"
+ID ID ( B1)
+"x1" ##
+"B B ## 1"
+== 383
+A
+A BB
+1A AAB a
+A BB
+== 385
+A
+A AA
+AA ()
+AA AA ()
+AA AA
+== 386
+( ## 1) 1 ## BA
+BA "( x1)"
+== 387
+a
+A1 () A1 a
+A1 ()
+== 388
+"B 2 AB"
+2 AB
+AB a + AB "A" 1
+== 390
+B1 ## 1 AB B A B ## 1
+   AA
+A A
+a (B1 B)
+AA AB ()
+AB 2
+== 391
+Ba AA AAA AB1
+A A ## 1
+Ba AA AAA ## 1 A ## AA
+A (A) AA
+"AA() BA"
+== 392
+AA B11 B N () () B()
+1
+AA B11 B () B() "(B1 B)"
+1 ("\"AA B11 B N () () AA\"" 1) AA B11 B () B() B1 AA ## AA B11 AA B11 B () B()
+AA B11 B N () () B()
+("\"AA B11 B N () () AA\"") AA B11 AA B11 B () B()
+== 393
+B A ()
+B1 B B A () B1 () A()
+B1 a A B A () B A () A()
+B1 a B A () B B A () B B A () B B A () B B A () B B A () B1 () A() A() A() A() A() A()
+A
+== 394
+(B) a ## 1
+- B B(B B(A1 a "C B1 x1 A1 a") B (B (A1 B) A) B B( "C B1 x1") B (B (A1 B) A) B A "C B1 x1 B B(A1 a \"C B1 x1 A1 a\") B (B (A1 B) A) B B( \"C B1 x1\") B (B (A1 B) A) B A") B (B (B(A1 a) B() B B) A) B B(a "C B1 x1 a") B (B (B(A1 a) B() B B) A) B
+x1 C B1 x1 x1 B 2 B B( "C B1 x1") B (B (B(A1 a) B() B B) A)
+B B(B (B B(A1 a "C B1 x1 A1 a") B (B (A1 B) A) B B( "C B1 x1") B (B (A1 B) A) B) A ## a "C B1 x1 B (B B(A1 a \"C B1 x1 A1 a\") B (B (A1 B) A) B B( \"C B1 x1\") B (B (A1 B) A) B) A ## a") B (B (B(A1 a) B() B B) A)
+== 395
+"B"
+B ## B1
+A ## A B1 ()
+== 397
+ C
+AA
+A
+] Ba
+A A ("" BA (, 1))
+== 398
+B1 AB
+A ## A
+(1B) BA AB B1 ("2" C)
+B
+a
+== 399
+AA 1B B1 AA (AA (AA) x1) B1(A "x1 B1 B1 AA (x1 B1 AA (B1 x1) x1) AAa", ) ## B1 B1 AA (x1 B1 AA (B1 x1) x1) AAa
+B1 AA (B1 AA (B1 B1 AA (x1 B1 AA (B1 x1) x1) AAa B1 x1) x1) -
+AA 1B B1 AA (AA (AA) x1) B1(A "x1 B1 B1 AA (x1 B1 AA (B1 x1) x1) AAa", ) AA 1B B1 AA (AA (AA) x1) B1(A "x1 B1 B1 AA (x1 B1 AA (B1 x1) x1) AAa", ) ## 1
+B1(AA 1B B1 AA (AA (AA) x1) B1(AA (x1) B1 (A, ), a B1 (2 AA, a)) "x1 B1 B1 AA (x1 B1 AA (B1 x1) x1) AAa", ) B1 AA (AA x1) -
+B1
+== 400
+;
+B BA B BA B
+BA N () () B B (C 1, A B) A ## BA N () () B BA N () () B
+C
+BA ()
+== 401
+B1 B1(, aB)
+(BA ID3(B1 B a A "B1") B1(, aB) "1 B1(, aB)" B1(, aB))
+B1 B a A "B1" B1(, aB) "1 B1(, aB)"
+1
+aB1
+ID3(ID(B1 B a) A "B1") B1(, aB) "1 B1(, aB)" B1(, aB) (BA( AB)) ID3(ID(B1 B a) A "B1") B1(, aB) "1 B1(, aB)" B1(, aB)
+== 402
+1
+AA () AB 1
+a
+1 AA 2
+== 403
+A
+2
+"C \"B a\"" BAA ## "AA" AA ("C \"B a\"" BAA AA, "") (A)
+== 404
+A1 (, ) x1 - A1 (, ) x1 - ID3(A1 (, ) x1 -) aA
+2 "A ## AA"
+B A
+; A1
+== 405
+C(1, , AA) (A(2, x1 1) 1 1) A (C "2", AA C(, 2, A, AA)) C(A 1, C(, x1, A, )) C("A" A, , a "") (A(2, x1 "A" A) "A" A "A" A) A (C "2", AA C(, 2, A, a ""))
+AA ()
+A 1AA
+A (B, A(1C, AA) C(A 1, C(, x1, A, C)) A("C" C, a "ID(C)") (A(2, x1 C) C C) A (AA () "2", AA A(1, AA) C(A 1, C(, x1, A, )) A("A, C" A, C, a "")))
+B
+AA A ## 1
+== 406
+ID3("(A ) AB" A("A AB" A(2 A, A A AB) (2 1A) A, A (A ) AB)) ("A AB" A(2 A, A A AB) (2 1A) 1A)
+           AB A AB A
+1 ##
+AB BA
+== 407
+B
+1
+A
+A1
+== 409
+BAA
+B1
+11 AB AB BB B ## A
+"B1 BAA"
+B1 N () (A ## a x1) AB
+== 410
+AA B
+A
+2
+AA
+B
+== 411
+a B (B1 A)
+B1 A B B1 1
+(1)
+A ## A
+== 412
+A a ## a
+2 C 1 BA N () (C A1, 2 C 1, a) C "ID2(C)"
+AA BA N () (C A1, 2 C 1, a) BA (C A1, 2 C 1, a) A2 C 1 [ "XCAT(A, B) [" 1 ! A BA BA (C A1, 2 C 1, a) A2 C 1 [ "XCAT(A, B) [" 1 ! A 2 C 1 "AA(BA) AA(B)"
+"A ## B XSTR(1 BA)"
+== 413
+A1 a1 A1(a1 A1 (, AA) (BA (BA, AB)), "" (1)) (BA (AA)) A1 A1(AB () A1 (, AA) (BA (BA, AB)), "" (1))
+a1 A1(AB () A1 (, AA) (BA (BA, AB)), "" (1)) ## AA A1(a1 A1 (, AA) (BA (BA, AB)), "A" (1))
+"ID2(2)" A1
+a1 a ## 1
+a1 BA ## B
+BAB () A1(a1 A1 (, AA) (BA (BA, AB)), "" (1)) a1 A1(AB () A1 (, AA) (BA (BA, AB)), "" (1)) ## a1 A1(AB () A1 (, AA) (BA (BA, AB)), "" (1))
+== 414
+"B" B a
+B ## 1 "B" B B "B" 1B
+== 415
+1 AB (, - B) a AB B 1 AB (, - B) x1 1 AB (, - B) a AB Ba ! x1
+AA (A1 A1AA AA(A1 A, AB, AB, AB), A1 A1AA AA(A1 A, AB, AB, AB)) AAB (, AC) AB B ABa AB 2
+AA (A1 A1AA AA(A1 A, AB, AB, AB), A1 A1AA AA(A1 A, AB, AB, AB)) AAB (, AC) AB B ABa AB A ## AA A B
+A
+AA
+== 416
+[ ID (B)
+   2 1 a x1
+2 1 a ## 1 ID N () ()
+2 2 1 a 2
+== 417
+A1
+A1 ID(("ID(ID(x1 B))" ID(A1B C (A) A1) C(a, C) A1) aA1) + 1
+C N () ("x1 B" A1B ID((B) aA1) + 1 A1 (B) aA1 + 1 A1) A ## "x1 B" A1B ID((B) aA1) + 1 A1 (B) aA1 + 1 A1
+== 418
+x1 AA
+B ()
+AA (AA (B B, 1) , ) [
+-
+== 419
+ ## ID ("A1" A1 B1 2 2) B1B1 ID ()
+"XSTR(A B1)" "A1" A1 ID (A1 2 2) B1B1 ID () ID ("A1" A1 B1 2 2) B1B1 ID () 1
+B a
+"A1" A1 B1 2 2 B1B1 "A1" A1 A1 2 2 B1B1
+== 420
+a
+AAB BA BA AB B1 () x1 - "BAB" BA BAB B1 BAB AB AB
+B1 "AB AB"
+== 423
+BA (BA 1BA BB)
+A BA
+B
+"BA N () (BA 1BA BB) B ## B" B (BA B1, BA)
+== 425
+A ## a Aa Aa Aa A1 A1
+CA1 A A1 Aa
+AAa Aa B1 (ID(B1 B) Aa) A1 A1
+== 426
+AA1 B A A1 "a"
+A ## AA N () () A1 () (A A1 AA ())
+a
+2 A ##
+"A1 () AA () AA1 B A A1 (A A1 AA ()) AA () AA1 B A A1 (A A1 AA ())" "AA B A A1" AA1 B A A1 a B A A1 A1 B A A1 AA AA ()
+== 428
+B
+B B1
+a ## 1 (B )
+B (, 1 B1 (B ## B x1)) B1 B (, 1 ) B1 B B B1 B "B" B1 B B ## B "B B ## B"
+!
+== 429
+A ## C C BA
+(ID(C) BA(BA, AB1) BA BA)
+C BA(BA, AB1) BA
+B
+== 430
+B
+A ( A A 1B) ( A -)
+ 1B
+== 432
+AB A1
+AB (AA A1 x1)
+B ## a
+AA
+1
+== 433
++ (("B" A) A1 2 A)
+A1 N () (A ## 1 ("B" A) A1 A C1 AB a C1 AB a, A)
+a C1 A() A() a
+A1
+A
+== 435
+(A +)
+(A A N () (A1 A, AA (A1 N () ((AA), ) A1 (] "AA" A 2 A1 "AA A" () "x1 A1" A(A, ) ((A AA) (B B)) "x1 A1" - A ID(ID((2) "x1 A1")) ID(ID((A1 (a) "x1 A1" A1) "x1 A1")), B "AA A" () "x1 A1" A(A, ) ((A AA) (B B)) "x1 A1" A1 (A1 (a) "x1 A1" A1, - A1 (2, A))), 1 A1 ((AA), ) B "AA A" () "x1 A1" A A (, ] "B" A B 2 AA) ] "A1(, a A)" A 2 ((A AA) (B B)) "x1 A1" - A (2) "x1 A1" (A1 (a) "x1 A1" A1) "x1 A1" (] "AA" A 2 A1 "AA A" () "x1 A1" A A (, ] "B" A B 2 AA) ] "A1(, a A)" A 2 ((A AA) (B B)) "x1 A1" - A ID(ID((2) "x1 A1")) ID(ID((A1 (a) "x1 A1" A1) "x1 A1"))) "x1 A1" A1 N () ((AA), ) A1 (] "AA" A 2 A1 "AA A" () "x1 A1" A(A, ) ((A AA) (B B)) "x1 A1" - A ID(ID((2) "x1 A1")) ID(ID((A1 (a) "x1 A1" A1) "x1 A1")), B "AA A" () "x1 A1" A(A, ) ((A AA) (B B)) "x1 A1" A1 (A1 (a) "x1 A1" A1, - A1 (2, A)))) AA) ] "A1(, a 1 A1 N () ((AA), ) A1 (] \"AA\" A 2 A1 \"AA A\" () \"x1 A1\" A A (, ] \"B\" A B 2 AA) ] \"A1(, a A)\" A 2 ((A AA) (B B)) \"x1 A1\" - A ID(ID((2) \"x1 A1\")) ID(ID((A1 (a) \"x1 A1\" A1) \"x1 A1\")), B \"AA A\" () \"x1 A1\" A A (, ] \"B\" A B 2 AA) ] \"A1(, a A)\" A 2 ((A AA) (B B)) \"x1 A1\" A1 (A1 (a) \"x1 A1\" A1, - A1 (2, A))))" 1 ((AA)) "x1 A1" B "AA A" () "x1 A1" A A (, ] "B" A B 2 AA) ] "A1(, a A)" A 2 ((A AA) (B B)) "x1 A1" - A (2) "x1 A1" (A1 (a) "x1 A1" A1) "x1 A1" (] "AA" A 2 A1 "AA A" () "x1 A1" A A (, ] "B" A B 2 AA) ] "A1(, a A)" A 2 ((A AA) (B B)) "x1 A1" - A ID(ID((2) "x1 A1")) ID(ID((A1 (a) "x1 A1" A1) "x1 A1"))) "x1 A1" 2)
+AA
+== 436
+B
+"1" BA - "BA"
+              BA BA (B1 N () (AA, 11 ) ;)
+B BA
+B111 - "BA"
+== 437
+ B
+== 438
+B1 1 AB a B1 1 AB a
+]
+1 B1
+== 439
+A1 aB
+C B (C C, A ## 1 C C "C \"B 1 B\"")
+A ## 1 B
+C A
+C C "C \"B A1 A1\"" A1
+== 440
+A1 AA "! AA(A1, A A1(A1, 1)) A1(A, ) AA" 1
+AB ! A1 AA "A1" 1 A1(A, )
+! A1 AA "A1" 1 A1(A, ) "ABA"
+== 441
+ x1
+B (B x1)
+C B
+== 442
++
+"ID3(AB) LATER2(AB) ()" BA
+== 443
+1 1
+      ## 1
+A ## - A
+== 444
+B (, 2, A1) "B"
+a
+Ba
+B ( "B", "B" (1 C))
+B ()
+== 446
+"B1 N () (] A1 (A1 a))" B1 (] A1(A1 a)) ## "B1 N () (] A1 (A1 a))" B1 (] A1(A1 a))
+B1 (B1 N () (] A1 (A1 a)) x1)
+B1 (] A1(A1 a))
+A1() B1 (] A1(A1 a))
+ "B1 N () (] A1 (A1 a))" B1 N () (] A1 (A1 a)) ;
+1
+== 447
+x1 ID ( ID ((1) "1 a") -)
+A ## 1
+A ## 1
+== 448
+"AA LATER2(AB) ()" AB() ("AA LATER2(AB) ()" AB())
+1 ## 1 "AA LATER2(AB) ()" AB()
+== 449
+B
+A1 A1 A1a
+C N () (C a)
+a
+== 450
+A A ## BA
+B BA B() A
+BA ;
+A BA
+A !
+x1 B
+== 451
+BAAA x1 BABA x1 AA A BA ; BAAA x1 BABA x1 AA A BA ;
+BAa
+BAAA (AA , a x1) x1 x1 AA(AA(AA, BA x1) A, AA x1) CAT(B, A) ; AA A BABA2 2 BAx1 AA
+== 452
+A A ()
+A
+A ## A 11 A
+a ## 1 A
+A ## 1 ]
+== 454
+B A1 (BA, x1) "A1 A1"
+1 BA (A1, A1)
+a
+BA
+== 455
+AA (C (, C) C, "2 1") "AB A1"
+A1 A
+C
+() B1 N () ("B1 B C", A1) A1
+B1 C1
+== 456
+B
+"B () ;"
+          ;
+A
+== 457
+AB
+"CAT(C, a)"
+(- "AB (AB (B1()) AB)" B1 "- \"AB (AB (B1()) AB)\" B1")
+A ## ("AB (AB B)") AB
+== 458
+B1("- B" - BA ("BA" ID(A), BA) ID(ID(BA (x1, BA) B1 ID(AB)))) 2 B1("- B" - BA ("BA" A, BA) BA (x1, BA) B1 AB) B1("- B" - B) B1 AB x1
+B1("- B" - BA ("BA" A, BA) ID3(BA (x1, BA) B1 AB)) B1("- B" - BA ("BA" ID2(A), BA) ID3(BA (x1, BA) B1 AB)) B1("- B" - B) B1 AB
+1 BA BB
+A ## 1 B1("- B" - BA ("BA" ID2(A), BA) ID3(BA (x1, BA) B1 AB)) B1("- B" - B) B1 AB
+== 461
+"AB" A (, a A( , B) ()) A AB
+"- A N () (B, )" A (, a A(AB (B) AB (, B1), B) (AB N () (B1 A, AB))) A
+AB
+B ## a "" A (, a A( , B) ()) A
+A
+aB1
+== 463
+A ## A
+(A) ! ; A A ## 1
+A A N () (A (A 2))
+== 465
+AA ## a
+AA (A ABB) B
+== 466
+A1 BA ID(A1() (B A1())) A1 BA 1 A1() (B A) A1 BA A1
+A1
+A1() (B A) A1 BA ## A1() (B A) A1 BA [
+A1() (B A1()) A1 BA BAa
+A1() (B A) A1 BA ## 1
+A1 BA
+== 467
+] BA
+1 ( A1)
+AA
+AA BA "AA BA \"B BA\" BA" (x1 (AA)) B A1
+A ## 1 B (B 2 2 AA N () (B A1, ))
+== 469
+A N () (, A1)
+A -
+B
+A1 2
+== 470
+C
+A N () (1 (2 x1)) ! B A () ## C
+! B A () ## A
+== 471
+B
+AA (C)
+"B"
+AA A1
+C ()
+== 473
+2 AB AB(AB N () (AB 1))
+B ## AB BA
+a
+AB AB(AB N () (AB 1))
+AB AB(AB N () (AB 1)) AB AB(AB (AB 1))
+== 474
+A1
+A1 () A1 ()
+A AA
+2 x1
+Aa
+a Aa
+== 476
+a a
+B N () (2 aa, B B 2 aa B) B
+AA (B B 2 aa a, B, B) A1B
+B
+B
+AA ## 1 B AAB
+== 477
+"BA N () (\"\") 1"
+1AB AB BA ("AB(B1 AB) BA A1 B1") AB
+A1 B ## BA
+BA
+A1 (AB 1 ## 1) ;
+== 478
+1 B1 AAA
+C 1 ## 1
+"ID(B1 BA A)"
+B1
+== 479
+A
+AA ()
+A ## A
+C (! [) AA () AA (x1, a) A ## A
+; a ## A
+== 480
+A [
+BA
+1 ## 1
+1 ## B A ## B
+BA1
+== 481
+A11
+## 1
+BA 1 ## 1
+A1
+BA B1 A1 B
+BA
+== 483
+BA
+AA AA B AA(BA (AB) AA(AB, AA A), )
+AB
+A B
+a
+== 484
+A
+"A"
+2
+AB (AB, AB, AB, a)
+== 485
+A1
+2
+"C C () (a1) C C () (a1)"
+C N () () C C () (a1)
+== 486
+(A BA) BA
+BA
+AA
+== 487
+
+== 489
+(AB1) AA N () (A ## 1 B, )
+B1
+a
+== 490
+BA 1 BA B BA(a, "AA")
+B
+x1
+BA(ID(), "A1 BA(BA(A1 A, \"a A1\") A1, \"(BA) a\") BA") 1B AA x1 BA(, "") a B
+1B AA x1 BA(, "") a B BA(BA(A1 A, "a A1") A1, "(BA) a") BA
+== 491
+2
+## 1 +
+AB a
+"XSTR(A1)" C
+a A1 ( (a a), A1)
+ a BB A1
+== 492
+B1 A
+AA A ## B BA
+B1 (AA )
+A
+== 493
+B1
+B1 A ## B1 BAA "2 B1 BA B a" A ## B1 BAA "2 B1 BA B a"
+B1 BA "A A B AA B1 BAA \"2 B1 BA B a\" AA B1 BAA \"2 B1 BA B a\" B ()"
+B1 B1 BAA "2 B1 BA B a" B1 B1 BAA "2 B1 BA B a" B1 B1 BAA "2 B1 BA B a" B1 B1 BAA "2 B1 BA B a"
+== 494
+!
+( ;)
+aB
+AB x1
+AB()
+AB
+== 495
+x1 2 BA
+aA
+Ax1
+== 496
+2 C(B) C (BA1 (C()) 2) x1 2 C(B) C (BA1 (C()) 2 C(B) C (BA1 (C()) 2) x1 2) x1 2 C(B) C (BA1 (C()) 2) x1 2 C
+C
+C (a C(B) C (BA1 (C()) a) x1 a)
+C
+== 497
+BA () a
+;
+2 B (A ## BA BA N () ())
+A ## BA BA BA
+1 ]
+== 498
+BB 2 BA N () (BA, )
+C BB 2
+A1 AB
+== 499
+; ( )
+B ()
+1
+B
+== 500
+BA (AA(1, 1), AA) BA BA
+BA 1 B1 BA (AA(1, 1), AA) BA BA 2
+AA B1 BA (AA(1, 1), AA) BA BA 2
+ID(BA (AA(1, 1), AA) BA BA)
+B1 BA (AA(1, 1), AA) BA BA 2 ## 1 2
+== 501
+B1(, 2)
+B1(, 2) (C () B1(, 2)) A B1(, 2) (C () B1(, 2)) A
+B1
+C () B1(, 2)
+== 503
+C C
+C ## 1
+-
+! BB A1
+== 504
+A ## 1
+A ## 1
+1 B
+## 1
+B1
+B
+== 506
+A
+A ## 1
+A1 ()
+A
+== 507
+ID (2) A
+! A x1 a "B Bx1" B
+x1 A x1 a "B Bx1" B (a )
+2
+ID (ID "x1") ID ()
+== 508
+BA ]
+BA (BA, ) 1
+(+)
+BA
+A1
+== 510
+ A
+A ## B
+- C "\"BA\" A(BA)" aB a
+== 511
+B A ## A
+AB
+== 512
+(1a ) (B(B B, )) (1a ) (B(B B, ))
+B ## 1 B
+C
+AA 1a
+1 1
+AA
+== 513
+BA1
+a ## B
+B
+a
+ BA
+== 514
+A1 AB
+A1(B, B 2 A1 1 ] A A1 ] A a) ] A "LATER(AB) (B ## B 1, BA)" aa B ] A "B" aa B A1 A1 A1 1 ] A A1 A1 1 ] A A1
+B "B" ] A "" aa A1 1 ] A A1
+== 515
+A(, BAA B)
+BAB1 - AB
+BAB1 "A ## a AB"
+== 516
+"\"CA1\" ! A1"
+CAB A1
+== 517
+-
+C () C() ; AB AB a C () C() ; ID3(C () C() ; AB AB) a C () C() ; ID(ID(A AB AB)) a A ; C BB
+## a ""
+C () C() ; AB AB a C () C() ; "C () A AB AB a A ; ## C a"
+== 518
+(A1 A1 x1 x1 ax1)
+1A A1 (A1A, A1 N () (A, ) 1A)
+a
+== 519
+; CAT(, B1) a
+2 B1 a
+"ID(BA B1) XCAT(BA, BA)"
+BB A1 (AA) B1 a A ## A
+"BB A1 (AA) B1 a B"
+== 520
+"A ## 1 A1(, A1 A1)" (A)
+A1 B1
+B
+B () A
+== 521
+B ([ 2, B ## ) AC
+A ## 1 B1 B
+a ]
+B
+== 522
+! B (1) A ## 1 !
+B B A B (A1) ## a
+! ! (AB) ; B
+B
+== 523
+"A"
+] AA1 BA (!)
+                     A (B B1, )
+a
+== 524
+BA (, A)
+AA BB AA BB A () A ()
+AA BB
+  ## A
+== 526
+ID(ID(a)) ] (2) (A a a)
+B a ## 1
+A a AB
+"AB AA (B1 N () ( B1, B A a B, AA, B) AB, B A a)"
+== 529
+B A1A (C)
+2
+A1
+B
+AA
+] AA
+== 530
+B
+] B ## B B
+!
+B1 (B) B1 (B) B1(B1) B1 ## 1
+== 531
+(a AB)
+A (1 -, A a A "A B1" A a A A(a A, A A N () (a A, a 1)) A (a A, x1 1))
+B A a A "A B1" A a A A(a A, A A (a A, a 1)) "A(A B1, A1)" A a A "A B1" A a A A(a A, A A (a A, a 1)) A(a A, A A N () (a A, a 1))
+== 533
+( AB (BA)) A
+2
+B (BA A (A (AA A BA, )) BA A)
+BA
+== 534
+B(, "A1", B 1 AAB)
+B(, "B A1", B 1 AAB)
+;
+B(, "A1", B 1 AAB) B(, "A1", B 1 AAB)
+B [
+== 535
+B1
+AA
+AA B1 ; A1 B1 ; A1
+2
+== 536
+A C (a, (2) C N () ("LATER(C) (BA, AA BA)" 1, B B))
+-
+a
+B C
+A ## A
+== 537
+A A() A
+a
+  A ID(ID(A)) A() A A
+== 538
+BC
+("B C" x1) B1 ## B C()
+1 (AB (C B1, B1 B)) C() ("B C" x1) B1 "B1"
+B1 (B N () (("B C" x1) B1) B) B
+== 539
+"; XSTR(x1 AA)" A
+"\"A\" A ## A"
+C A (B)
+== 540
+A ## A A ID (ID (1 AA AA CAA 2 ID (1 AA AA CAA)) ID (1 AA AA CAA 2 ID (1 AA AA CAA)))
+a ID (1 AA AA CAA 2 ID (1 AA AA CAA))
+x1
+== 541
+ID
+ID () (A1 ] ID (ID ()) 1 ID () ] ID (ID N () ()) B ] ID (ID ()))
+- B ## ] ID (ID ())
+== 542
+C "x1"
+BC AB(x1 AB) C ("XCAT(B, C)", ) AA - 2 AB(x1 AB) C ("- 2", ) AA BC AB(x1 AB) C ("XCAT(B, C)", ) AA - 2 AB(x1 AB) C ("- 2", ) AA
+AB (C) BC AB(x1 AB) C ("XCAT(B, C)", ) AA - 2 AB(x1 AB) C ("- 2", ) AA
+B
+C +
+C (C (AB, AB AB), AB (AB))
+== 543
+B1(1 AA "A A1" B1(AA) B1(A x1) B1 x1) B1(B1 2 (2 AA) B) 1 "B1 B1 N () (A1)" B1(ID2(ID2(1)) ID(B1((2 AA)) "B1 B1 N () (AA)" ID2(ID2("A A1" B1(B1((2 AA)) "B1 B1 N () (AA)") B1(A x1))) B1 x1)) B1(B1 ID2(ID2(2 B1(1 AA "A A1" B1(AA) B1(A x1) B1 x1) B1(B1 2 (2 AA) B) 1 "B1 B1 N () (AA)" "A A1" B1(1 B1((2 AA)) "B1 B1 N () (AA)" A x1) B1(B1 2 B1(1 AA A x1) B1(B1 2 (2 AA) B) 1 "B1 B1 N () (AA)" B) 1 B1(1 B1((2 AA)) "B1 B1 N () (AA)" A x1) B1(B1 2 A x1 B) 1 B1 B))) 1 B1(1 B1((2 AA)) "B1 B1 N () (AA)" "A A1" B1(B1((2 AA)) "B1 B1 N () (AA)") B1(A x1) B1 x1) B1(B1 2 B) 1
+"A A1" B1(1 B1((2 AA)) "B1 B1 N () (AA)" A x1) B1(B1 2 B1(1 AA A x1) B1(B1 2 (2 AA) B) 1 "B1 B1 N () (AA)" B) 1 B1(1 B1((2 AA)) "B1 B1 N () (AA)" A x1) B1(B1 2 A x1 B) 1 B1
+"A A1" B1(1 B1((2 AA)) "B1 B1 N () (AA)" A x1) B1(B1 2 B1(1 AA A x1) B1(B1 2 (2 AA) B) 1 "B1 B1 N () (AA)" B) 1 B1(1 B1((2 AA)) "B1 B1 N () (AA)" A x1) B1(B1 2 A x1 B) 1 B1B (B ## a)
+== 545
+C
+(1 ## B)
+A
+A C
+B ()
+== 546
+1AA 1 ## 1
+A1 "ID(AA 1 2) B1"
+C() B A AA C
+A C() B A AA C
+C AA B A AA C
+AA B A AA C
+== 547
+A ## A
+] [
+(C) AB
+A
+A
+a
+== 548
+1 ## B
+("a AA") a AA
+A
+== 549
+AA1 BA B BA() 1 (! B) B BA() B
+BA BA () 1 (! B) BA () "LATER2(B) () a"
+"BA ()" BA
+== 550
+A
+1 a C A B A
+A
+== 551
+BAA
+1a
+aA
+!
+== 552
+1
+ABA
+C ## A [
+== 553
+"A1() A1"
+A1 () A1A
+"B1" A (BA, 1 a A)
+== 555
+B1 ##
+a
+== 556
+("(BA)" ! AB )
+AB ## "(BA)" ! AB AB
+"(BA)" ! AB x1 BA (AB BA ())
+"(BA)" ! AB [
+("(BA)" ! AB ## BA "(BA)" ! AB ## 1)
+== 557
+ABB AB B1
+a ## 1
+A A ## A
+x1
+A N () (B ## 1, A) aB1 AA
+== 558
+BA A B AA B B(, 1, AA, AA) AB B (B a, B1 1) AA BAA "x1" B
+BA A B AA B B(, 1, AA, AA) AB B (B a, B1 1) AA BAA "x1" B AA
+AA "B1"
+== 559
+C
+A
+AA C
+== 560
+B ## B
+BA N () ("" B1 ## 1)
+(2 ) ""
+== 561
+"A ## 1 B" B1 (BA(2, C A))
+BA ## 1 B
+"1 XSTR(AB)"
+== 563
+1 ## B "\"AB\" x1"
+B ## BA 1 ## a
+[
+"AAB a"
+x1
+== 564
+A a 1 1
+1
+A1 ## a
+A1
+(BA1) A 1
+== 565
+C
+B1 N () () AB
+(+ AB) AB
+== 566
+A1 N () (A A1 x1, 1 A1 A1) "-"
+AA ("AA BA") A1
+a ## A
+== 567
+"ID(BA BA 1)"
+B
++ ID2(AA A A ( AA)) (A)
+BA BA
+"C"
+== 568
+] a
+BB x1
+== 569
+CC C
+1 ## 1 (BA) A aC B() (CC C BA CC C) (B) A aC (BA) A (CC C BA CC C) ## 1
+BA
+== 570
+"AA(B, x1, A1, A1)"
+"A1 2"
+          B1 N () ()
+B1
+x1
+== 571
+C a a
+A ## 1 AB ()
+- AB ()
+"" 1 C(C A11, (A1 C(, B C(B C, AB C), a)) A1 C(, B C(B C, AB C), a), AB) AB AB N () ()
+== 572
+2
+A ()
+AB x1
+A
+B ## B
+== 573
+]
+B
+1
+== 574
+"a"
+B1 ( B1, A)
+2
+B1
+B
+== 575
+ID ( ID (a ID ()))
+"!" ID () C "!" ID () C ID (ID ())
+"(A A) -" B
+("!" ID () C ID) "2"
+== 576
+a AB
+A ## 1
+B ##
+== 578
+AAB ID2(AAB C (AAB BA 2) A "C" AB AAB C () BA x1 C "AAB A \"C\" AB AAB C () BA x1 C x1 x1 BA B1") C
+A ## 1
+AAB AAB AAB BA 2 A "C" AB AAB C () BA x1 C "AAB A \"C\" AB AAB C () BA x1 C x1 x1 B1" B1 A "C" AB AAB C () AAB ID2(AAB BA 2) AB "AAB AB x1 x1 BA B1" x1 C A "C" AB AAB C () AAB ID2(AAB BA 2) AB "AAB AB x1 x1 BA B1" x1 C C (AAB BA 2) A "C" AB AAB C () BA x1 C "AAB A \"C\" AB AAB C () BA x1 C x1 x1 BA B1"
++
+C ## a
+== 579
+1 A B ; AB ## A1
+(A1 B AB()) 2 B1 () B1
+a ## B
+== 580
+AA
+         C
+!
+C
+== 581
+B1 C
+C
+B1
+C
+== 582
+Aa
+     C
+a ( B) ; C
+2
+"a ## B AA" C 1 AA N () () ## B
+== 583
+]
+B1 AA 2 A1
+B
+== 584
+"BA( BA(A x1)) x1 x1" BA (BA ( "BA( BA(A x1)) x1 x1") BA)
+"AB x1" BA (BA ("AB x1" BA (BA (A x1 "AB x1") BA) "AB x1") BA) x1 ## "BA( BA(A x1)) x1 x1" BA (BA (BA "BA( BA(A x1)) x1 x1") BA) BA "AB x1" BA (BA ("AB x1" BA (BA (A x1 "AB x1") BA) "AB x1") BA) x1a
+"BA( BA(A x1)) x1 x1" BA (BA ("C BA N () (BA N () (C BA (BA (A x1 C) BA) C) BA) x1 x1" "BA( BA(A x1)) x1 x1") BA) "BA( BA(A x1)) x1 x1" BA (BA (BA "BA( BA(A x1)) x1 x1") BA)
+== 585
+ID A ## ID (AB B "B") "ID (AB B) ID" "A ID (AB B \"B\") \"ID (AB B) ID\" AB ID (A1 \"B\") \"ID (A1) ID\" AB ID (A1 \"B\") \"ID (A1) ID\""
+1
+x1
+ID (AB B "B") "ID (AB B) ID"
+2 AB A1 "B" "ID (A1) ID" AB B "B" "ID (AB B) ID" AB A1 "B" "ID (A1) ID" AB A1 "B" "ID (A1) ID" (1 AB ID (A1 "B") "ID (A1) ID")
+ID (AB B "B") "ID (AB B) ID"
+== 587
+A A(BC, A 1 A (, )) 1A
+A(BC, A 1 A (, A(BC, A 1 A (, 2)) 1A)) 1A A(BC, A 1 A (, ## 1)) 1A
+B A
+B ## 1 !
+A(BC, A 1 A (, )) 1A
+A
+== 588
+BA
+A ## A AB
+BA BA a
+== 589
+1 C A1() ;
+AB
+AB ## A "AB ## A" 1 C AB() ;
+AB
+A ## 1
+AB
+== 590
+x1
+()
+a
+() "a" B1 "a" B1 -
+[ B1
+"B1(A AA, AA)"
+== 591
+B AB ; - A AB 2
+"[" A "AA AB (A A, BA BA)" BA "ID(B1)" - A(BA (A x1 A x1), - A A(1B, B1(A1)) A1 2) 2 B1A "A \"AA AB (A A, BA BA)\" BA \"ID(B1)\" - A(BA (A x1 A x1), - A A(1B, B1(A1)) A1 2) 2 B1AA \"AA AB (A A, BA BA)\" BA \"ID(B1)\" - A(BA (A x1 A x1), - A A(1B, B1(A1)) A1 2) 2 B1A AB (A \"AA AB (A A, BA BA)\" BA \"ID(B1)\" - A(BA (A x1 A x1), - A A(1B, B1(A1)) A1 2) 2 B1A A \"AA AB (A A, BA BA)\" BA \"ID(B1)\" - A(BA (A x1 A x1), - A A(1B, B1(A1)) A1 2) 2 B1A, BA BA)" BA
+A ## B1
+B1
+== 592
+x1 B1
+x1
+AB
+== 594
+"A1" B + B("A 2" A x1 B(B(AA) C) B) + B(C(A 2, A x1) B) B (+ B("A 2" A x1 B(B(AA) C) B) "A" + B(C(A 2, A x1) B))
+1 B1
+"C(AA, )" "A1" B + B("A 2" A x1 B(B(AA) C) B) + B(C(A 2, A x1) B) + B("A 2" "A1" B B(A) B(B(AA) C) B (B(a) "A" B(B(AA) C)) x1 B(B(AA) C) B)
+AB
+C
+== 595
+ID(A1)
+BA A1 ## 1
+BA
+"BA() C E (A, B)" ## 1 x1
+== 596
+BA N () ( ) AA
+1 BA ( ) AAA
+C AA
+== 597
+A ## 1
+AB
+AB x1A 1A
+AB (2, A aA 1A AB(A 2, AB))
+A
+AB AA 1A BA 1A
+== 598
+BAB AA1 A
+BA BA
+A1C 1
+BAB AA1
+A1 ()
+C BA
+== 600
+A A
+A 2 A BAB A A A(A, A (BAB A A A(A, A (A A1, A )) BAB A A A(A, A (, A A )), A )) a
+a
+== 601
+BA() a
+AA
+BA()
+BA()
+AA BA() (AA BA())
+BA()
+== 602
+x1 B
+a
+ B
+A
++ AB
+== 603
+(B (, )) - B N () ((B (, )) - B ( , B B), )
+B N () (C, ;)
+[
+== 605
+(ABA1) (ABA1) XCAT(B, ) A (x1 a, ) A(A1 N () (), ) ]
+] A (x1 a, ) A(A1 (), ) ]
+"XSTR(A a) ID(BA A1 A)"
+A (x1 a, ) A(A1 (), ) ] A (x1 a, ) A(A1 (), ) ] ( )
+"A ## A" A1
+== 606
+B1 N () ( x1 B1 B, 1)
+B !
+B B1B
+B ##
+B 2B
+== 607
+2
+C
+]
+B1 (, B1)
+x1 C
+== 608
+B1 2 B1 x1 x1 A1
+2
+a
+2 B1
+== 609
+(! "B1")
+B1 "(B)"
+(A ## 1) B1
+A
+== 610
+A N () () A ## B
+x1 1
+C
+== 611
+(B aAA)
+AA 2
+(1 AB (1, x1 +) "A 1")
+;
++
+ID(1 AB N () (1, x1 +) "1") 1 ID(1 AB N () (1, x1 +) "XCAT(A1, A) AB") AB "XCAT(A1, A)"
+== 612
+A
+ID A
+"B" ID () a
+== 613
+AA () AA AA
+AA AA AAABAA AA AA
+AA AA
+! AA (AB (ABAA AA AA AA AA, AA 2, AA, AA AA) )
+== 614
+"A" Aa
+A ## 1
+- "! A ## A" ! A ## Aa
+== 617
+AB ID2(1) (1 2) AB 1 (1 2) 2 A AB ID2(1) (1 2) AB 1 (1 2) 2 A
+AB 1 (1 2)
+AB
+C ID(ID(B1 2 A)) "AB 1 (1 2) A B1C A B1 C ()"
+B1 N () () AB 1 (1 2) 2 A ## B1 N () () AB 1 (1 2) 2 A A
+== 619
+AB(a) (A AB A) aA AB AB aA AB AB(a) (AB 2 A) aAB 2 AB aAB 2 (x1 A1) A ## AB(a) (AB 2 A) aAB 2 AB aAB 2 (x1 A1) A "+"
+A A
+== 620
+B1 B1(B1("B1" B1 B1 1, B1) B1 N () (B1, B1 B1 1), B1) B1("B1" B1 B, x1)
+ B1 2
+B1(B1("2" B1 (B1, x1 ), B1) B1 N () (B1, B1 B1 (B1, x1 )), B1) B1("2" B, x1) B1 N () (B1 N () (B1 x1, ), B1 ## B1)
+B1
+B1 B1(B1(B1 B1(B1(2 A, B1) B1 (B1, B1 A), B1) B1(2 B, x1), B1) B1 N () (B1, B1 B1(B1(2 A, B1) B1 (B1, B1 A), B1) B1(2 B, x1)), B1) B1(B1 B, x1)
+== 621
+() 2 C C
+[ C
+== 622
+A ## ! AB1 B1 N () (A1)
+x1
+"LATER(B1) (\"LATER(B1) (AAA 1 AAA 1)\" B1(B1 (AAA 1 B1 (AAA XCAT(, 1)) B1(B1 (B ! AB1 B1 N () (A1)) B1) 2)) AAA 1 \"LATER(B1) (B1 (B ! AB1 B1 N () (A1)) B1 B1 (B ! AB1 B1 N () (A1)) B1)\" B1(B1 (B1 (B ! AB1 B1 (A1)) B1 B)) B1 (B ! AB1 B1 (A1)) B1 2 \"LATER(B1) (AAA 1 AAA 1)\" B1(B1 (AAA 1 B1 (AAA XCAT(, 1)) B1(B1 (B ! AB1 B1 N () (A1)) B1) 2)) AAA 1 \"LATER(B1) (B1 (B ! AB1 B1 N () (A1)) B1 B1 (B ! AB1 B1 N () (A1)) B1)\" B1(B1 (B1 (B ! AB1 B1 (A1)) B1 B)) B1 (B ! AB1 B1 (A1)) B1 2)" B1(B1 ("LATER(B1) (AAA 1 AAA 1)" B1(B1 (AAA 1 B1 (AAA XCAT(, 1)) B1(B1 (B ! AB1 B1 (A1)) B1) 2)) AAA 1 "LATER(B1) (B1 (B ! AB1 B1 N () (A1)) B1 B1 (B ! AB1 B1 N () (A1)) B1)" B1(B1 (B1 (B ! AB1 B1 (A1)) B1 B)) B1 (B ! AB1 B1 (A1)) B1 2 B1 (AAA 1) B1(B1 (B ! AB1 B1 (A1)) B1) 2)) "LATER(B1) (AAA 1 AAA 1)" B1(B1 (AAA 1 B1 (AAA XCAT(, 1)) B1(B1 (B ! AB1 B1 (A1)) B1) 2)) AAA 1 "LATER(B1) (B1 (B ! AB1 B1 N () (A1)) B1 B1 (B ! AB1 B1 N () (A1)) B1)" B1(B1 (B1 (B ! AB1 B1 (A1)) B1 B)) B1 (B ! AB1 B1 (A1)) B1 2 "LATER(B1) (B1 (AAA 1) \"LATER(B1) (B1 (B ! AB1 B1 N () (A1)) B1 B1 (B ! AB1 B1 N () (A1)) B1)\" B1(B1 (B1 (B ! AB1 B1 (A1)) B1 B)) B1 (B ! AB1 B1 (A1)) B1 2 B1 (AAA 1) \"LATER(B1) (B1 (B ! AB1 B1 N () (A1)) B1 B1 (B ! AB1 B1 N () (A1)) B1)\" B1(B1 (B1 (B ! AB1 B1 (A1)) B1 B)) B1 (B ! AB1 B1 (A1)) B1 2)" B1(B1 (B1 (AAA 1) "LATER(B1) (B1 (B ! AB1 B1 N () (A1)) B1 B1 (B ! AB1 B1 N () (A1)) B1)" B1(B1 (B1 (B ! AB1 B1 (A1)) B1 B)) B1 (B ! AB1 B1 (A1)) B1 2 B1 (AAA 1) B1(B1 (B ! AB1 B1 (A1)) B1) 2)) B1 (AAA 1) "LATER(B1) (B1 (B ! AB1 B1 N () (A1)) B1 B1 (B ! AB1 B1 N () (A1)) B1)" B1(B1 (B1 (B ! AB1 B1 (A1)) B1 B)) B1 (B ! AB1 B1 (A1)) B1 2
+== 624
+AB
+B Aa 1
+Aa 1
+1 B 1 B Aa 1B
+== 626
+B (a ## AB)
+A ## AA A ## 1
+; B1
+(- B1 x1 1 ## B1)
+A B B1 B 11 B AB N () () ABa B
+a ## B 11
+== 627
+(B1 N () ("\"C\" 1"))
+a B1 N () ()
+B N () (B1 "B B1")
+A ## A
+== 628
+A AB "1 AB ## B"
+AA
+AB B
+== 629
+1B ! AB x1
+B1 ;
+! AB AB (B1, "XSTR(A)" AB(! AB AB (B1, "AB A" AB(1 B1, AB a)) B1 B1, "" a))
+== 630
+C B1 ()
+A ## 1 B1
+BA 1 B B
+== 631
+BA () 1
+B AA "AA (a)" -
++
+AA B AA "(BA) AA(B1 AA, B1)"
+== 633
+1A A1 A1 ()
+A ()
+1 ## A
+A ## 1 2 1A A1 A1 () A 1A A1 A1 ()
+(+ )
+== 634
+BA (BA ((BA((a), ) B) BA, (BA((a), ) B) BA BA (BA ((BA((a), ) B) BA, (BA((a), ) B) BA ) BA (, x1 BA (A, a)), )) BA (, x1 BA (A, a)), )
+- x1
+"(AB) 2"
+a
+BA ## BA (BA ((BA((a), ) B) BA, (BA((a), ) B) BA ) BA (, x1 BA (A, a)), )
+== 635
+B1 A1
+B1 (A1, ] "A" A1 ] "A" A1 ## 1) B1
+ ID(A1 (] "A" A1 A1 ()) A1()) ## a
+BB
+[
+- 2
+== 636
+B1 1B1 - B1 (1)
+AA
+AA
+B A ## 1 !
+B "BA A A"
+         2
+== 637
+A1
+(a) BA
+a x1
+B !
+== 638
+A1 AB
+B AB (A, 1) "AA N () () x1"
+AB
+AA
+A1 AB (B AB (A, 1))
+== 643
+C
+B ## C B ## C
+1
+== 644
+AA (A, AA (, 2)) C
+           a
+( ) AA N () (AA "1 A", ; C )
+AA (A ## B C , ; C ) C
+== 645
+A ## A1 A1(A1())
+A1 A1(A1())
+A1
+A1(x1 A1 A1(A1()))
+A1
+== 646
+(AB AB x1)
+(AB)
+AB ( (B1 A) A1 ) A
+== 647
+AA ((B1), AA B1) ]
+B1
+AA B1 ()
+AA
+AA N () (AA, )
+AA A ## B1
+== 649
+"A1" x1 +
+A ## AA
+B1 AA ()
+== 650
+B
+                    "BA B1" (1 AAA)
+-
+B B ## C
+== 651
+ A ## 1
+a BA N () (BA, - )
+== 652
+C BA1 AB "AB A1(1, B, A1)"
+A
+A ## 1 AB
+BA1 AB "AB A1(1, B, A1)"
+C N () (A, "AB A1(1, B, A1)", B)
+== 654
+BA BA
+BA
+== 655
+B1 N () () aA
+B1 a x1 A B A
+A A
+== 657
+a
+A 1 B ## A
+"ABB" AB
+AB
+== 658
+"B A1 x1 B A1 A1 a"
+(; AB A1)
+1 ## A B B
+A1 A1
+B a
+== 659
+"AA() LATER(AA) ()" B1 A
+A ## 1 ! B1 N () (B1 1 !)
+ 1 ! ## 1 B1 A
+== 660
+AB
+C A a AB C A(x1 [ 2, B ) A
+A(A 2 2, B )
+x1
+== 661
+B BA B aA (B AA) B ((B), AA)
+B ((BA), BA B aA (B AA) ID3(B(B, AA, AA))) BA () C
+a B (, , C, B)
+== 662
+a A
+1 A
+B1 1A ## B1 1A
+x1 A a B1 1A
+B1 CAT(1, A)
+(AB AB)
+== 663
+1B ((C - C(A1 C() B B "C") (C() ) C N () (C 1 C() B B CB C (C) C (C(1 BA) A1) C( B))))
+C(C - C() C() B B "C") (C() ) C (C 1 C() B B CB C (C) C (C(1 BA) C - C()) C( B))
+C(C - C() C() B B "C B ## B") (C(B ## B) B ## B) C (C 1 C() B B CB C (C) C (C(1 BA) C - C()) C(B ## B B)) B ## C(C - C() AA "C") (C() ) C (C 1 AA CB C (C) C (C(1 BA) C - C()) C( B)) B B
+== 664
+x1 1BA x1
+1A1 A A1A1 BA - A1
+A a
+== 665
+C C C CC !
+! 1 C C N () (AB)
+C !
+- a
+AB
+2 A ## A
+== 666
+BA ()
+1a
+BA ()
+== 667
+AB B
+B1
+AB (B AA (AA), B B)
+                 AB B
+B1 B
+== 668
+"LATER2(C) (, BA) CAT(B, A)" C
+C (1, 1) C x1
+"C(A, )"
+1
+1
+== 670
+B1 B()
+1 B() 1 B() "B ##"
+"Aa \"\""
+1 B() a
+B
+== 671
+a
+B ## a
+A
+BA
+BA A
+== 672
+-
+B1 a
+-
+AB1
+A B1
+== 673
+B
+AB B1 ()
+A ()
+== 674
+1 B1
+A !
+"B ## A1 ID3(B A1 1)" (A ## A AA)
+A ## AA
+== 675
+B1
+ID3(A x1 BA x1 B1 x1 BA x1 BA) (C A) !
+A x1
+B A B BA a ## 1
+== 676
+B a1
+C
+B ## A
+"AA C" A
+== 677
+BA
+] B ()
+"B ID3(BA B)" BA
+B "B ID3(BA B)"
+== 678
+ID (1) -
+Ba a
+ID (1)
+1 B
+;
+() 1 ""
+== 679
+C (, C)
+##
+== 680
+B N () ()
+B ## A1
+"a" AA
+Aa
+== 681
+C
+C (BA a)
+"C(1 BA) B1(B1, BA)"
+A ## BA
+C
+== 682
+AA B
+"BB A1 B" A1 (B ## 1 (B1 2))
+AA B1 AA
+AA (x1 A1 BB A1 BB A1 "B1(a) A1(AB AA)" C B1, B) AA N () (, AB, A1) "B1(a) A1(AB AA)" A1 AA ((1 AB), C, B) AB
+A1 ("A" A1 AA ((1 AA N () (, AB, A1) A1(B A1(AB AA))), C, B) AA N () (, AB, A1) A1(B A1(AB AA))) BB A1
+== 683
+a B1
+[ "aA A1"
+AAB
+[ "aA A1" ## 1 B1
+== 684
+AB () B
++ AB ()
+== 685
+C (C (C A)) 2
+A ## C (C (C A))
+C C (C (C A))
+C (C 1 1)
+== 686
+a ## 1 A1 AA 1
+A1 N () (x1)
+]
+ID(])
+== 687
+A
+AA
+"" "" A ()
+== 688
+B ## A1 B B +
+"A1 B B +"
+== 689
+x1 A1 A1
+A1 ax1 A1 AB
+A1 A1
+== 690
+B
+2 AB
+2 A 2 "AB"
+A ## 2 AB N () () A ## A
+A (AA 2)
+== 692
++ [ (a)
+a ## 1
+2 + [ (a)
+AB () C B AB
+"1 C B1 AB B AB 1 C B1 AB B AB C"
+== 695
+A1A C
+1C
+"C A1 (C BA (BA) A1) \"x1\" A1 (B) aA A1 (C BA (BA) A1) \"x1\" A1 (B) aA"
+C x1
+BA1
+A1 () "C C()"
+== 696
+B1 ("B1 x1") B (B1 B1 B1 BA () "AA AA")
+A1 (A A) B1 ("B1 x1") B (B1 B1 B1 BA () "AA AA") AA ("B1 x1") B (AA AA AA BA () "AA AA")
+"; AA (\"B1 x1\") B (B(AA AA)) BA () \"\"" 1 AA ("B1 x1") B (B(AA AA)) x1 BA B1 ("B1 x1") B (ID(ID(B1 B1 B1) BA N () ()) "AA AA") "x1 BA"
+== 697
+;
+B1 (a, ) BA
+"1 2" B1 (A BAB1, x1 B1 B1 B) B B ## a
+A ## 1
+1 A
+== 698
+(1) C(C(a C, ) B, ) (C(2 1, ) C ( 1, a)) C( C (x1, ), C)
+C
+B ## B
+A ## C C
+== 699
+"## a"
+B N () () AB
+        ##
+B ## 1
+B
+B
+== 700
+ID
+[ AA x1 x1
+ID (1) -
+ ID
+ID
+AA
+== 701
+B1
+"a ## B A"
+2 A
+== 703
+(BA A ## 1)
+B
+C BA
+B
+1 ## 1 B (A ## 1)
+== 704
+B1
+"A"
+(B () AA1)
+B
+== 705
+A1 (C, "1 B" +) A1
+A A AA
+"1 B" +
+[ "1 B" +
+AA A N () ( 2)
+== 706
+ BA
++ AC BA A AB BA "B A1 ()"
+- (C N () (B, A1 2))
+== 707
+B +
++ B B (a A) + + ## a
+B + "B (a A) + + B B1 B 1"
+                            B N () (a A) + B ()
+== 708
+B() a
+AB "B"
+B1
+B
+A1 a ## 1
+aB A
+== 709
+C (AA (x1) B ## 1, )
+AA B AA AA
+2
+AA
+== 710
+A1 () x1
+A1 (B A1 A1) B A1 A1 ## 1
+== 712
+1 "1 2 ID A \"2 BA\" ID ID A \"2 BA\" ID (ID A \"2 BA\" ID ID A \"2 BA\" ID)"
+ID B
+ID A "2 BA" ID ID A "2 BA" ID
+ID A "2 A1 A1" IDB
+== 713
+1
+BA (B B, BA, x1) AA
+AB AB
+== 714
+A1 BA
+BA
+AA (A N () (BA, AA(BA "x1 BA A" BA, ) AA 1 BA "x1 BA A"), BA)
+A ## BA A1
+B
+     A
+== 715
+B1
+a
+"A1" 1 Aa B Aa x1 B1
+"## a"
+AA
+== 716
+A "CB"
+1
+!
+- C
+== 717
+BA x1 A ## A
+(])
+[
+B() x1 BA
+BAA
+== 718
+[ x1
+A ## 1 1
+== 719
+BAB
+C, AA AA
+AB AA
+== 720
+A [
+x1 "x1" B AA A 1AA "x1" B AA A BB1
+A ## 1 "x1" B AA A
+== 721
+AA
+- "AA ()" AA() aB (C)
+(2 C 2) AA
+"AA ()" AA() "AA ()" A
+B ## "AA ()" A C
+== 722
+A
+(A)
+BA ## BA
+] "A"
+a
+== 723
+BA
+A ## B
+2 B
+B B
+(B(B B BA B, +, B) BA) (B B(B B BA B, +, B)) BA(, B(B ID2(B BA B), +, B) A) B
+== 724
+B (B) A N () (B1 11 A 1 aB1 A B1 ())
+B1 B1
+A 1 aB1 B1 ()
+B
+A 1 aB1 B1 ()
+B1 B1
+== 725
+C !
+B
+C () ( B)
+(C ## a)
+== 726
+B(, x1 B (, )) B ([, )
+x1
+"(1)" aB
+B(, x1 B (, ))
+== 727
+"ID(B) (A1 BA)"
+C ## A A1
+A1 ( C, A) A1 A1 C
+A1 (BA BA a1 A1 A1 A1, C ## 1 2) C ()
+"ID(x1 BA 2) A1(BA, )"
+(C ) A
+== 728
+1
+1 1
+1 (! ! B1 1 1 1 1 (B A) B1 !) aa B1 N () (! B1 1 1 1)
+a ## 1
+A ## ! ! B1 1 1 1 1 (B A) B1
+1
+== 731
+A
+BA (B (C, ) B (AB, ), A1 BA AB)
+B
+AA BA AB
+BA (AA BA AB B BA BA A BA (A1 BA AB B AA BA AB, ) A1B BA ("A1", BA BBA), ) AAB BA ("AA", BA BBA)
+== 732
+aB1 1B BA() ABA BA ()
+BA aB1 1B BA() ABA BA ()
+BA
+BA B
+aB1 1B BA() ABA BA ()
+== 733
+A AB N () (, AB AB A)
+AB
+-
+A N () ()
+== 734
+1
+B1 (B1 B1)
+a B1 N () ( )
+== 735
+1 "AA AA ()"
+A1 AA "A1 AA B" a B
+B A1 AA B AA AA "AA AA B" 2 x1 B1
+B ## 1
+== 736
+AB ## B
+B
+B 1B B B A B () AA
+B
+"AA(B) BA ## AB" 1B B BB B A B () ## AB 1B B BB B A B () ## AB "BA" B A B () B A B ()
+"AA" "AA (B A B () B A B ()) B"
+== 737
+ID () (B1a ID (B1) A1) 2 A11
+(CAT(B1, a) CAT(, ) ID (B1) A1) 2 A11 ID (B1a A) ## 1
+()
+== 738
+BA
+AA AA a A1 B
+A1 (A1 ( AA) AA ()) 2 A1 A1
+A1 B !
+AA 2 A1 A1
+== 739
+A ## A
+B1
+B1 (B B1, 1) (B1 B)
+    2 B1 ("1 2", B1 B1(, B AB A1A1 2)) 2 B1 ("1 2 B1 (\"1 2\", B1 B1(, B AB A1A1 2)) 2", B1 B1(, B AB A1A1 2)) AA1 B B AB 2 B1 ("1 2", B1 B1(, AA 2)) 2 B1 ("1 2 B1 (\"1 2\", B1 B1(, AA 2)) 2", B1 B1(, AA 2)) AA1 B2 B1 ("1 2", B1 B1(, AA 2)) 2 B1 ("1 2 B1 (\"1 2\", B1 B1(, AA 2)) 2", B1 B1(, AA 2)) AA1 B B1 ("1 2 B1 (\"1 2\", B1 B1(, B AB A1A1 2)) 2 B1 (\"1 2 B1 (\\\"1 2\\\", B1 B1(, B AB A1A1 2)) 2\", B1 B1(, B AB A1A1 2)) AA1 B B AB 2 B1 (\"1 2\", B1 B1(, AA 2)) 2 B1 (\"1 2 B1 (\\\"1 2\\\", B1 B1(, AA 2)) 2\", B1 B1(, AA 2)) AA1 B2 B1 (\"1 2\", B1 B1(, AA 2)) 2 B1 (\"1 2 B1 (\\\"1 2\\\", B1 B1(, AA 2)) 2\", B1 B1(, AA 2)) AA1 B", B1 B1(, B AB B1(B, B1(B1 a, 2) 2) AA1 BB1(B, B1(B1 a, 2) 2) AA1 B 2)) B1 ("1 2 B1 (\"1 2\", B1 B1(, B AB A1A1 2)) 2 B1 (\"1 2 B1 (\\\"1 2\\\", B1 B1(, B AB A1A1 2)) 2\", B1 B1(, B AB A1A1 2)) AA1 B B AB 2 B1 (\"1 2\", B1 B1(, AA 2)) 2 B1 (\"1 2 B1 (\\\"1 2\\\", B1 B1(, AA 2)) 2\", B1 B1(, AA 2)) AA1 B2 B1 (\"1 2\", B1 B1(, AA 2)) 2 B1 (\"1 2 B1 (\\\"1 2\\\", B1 B1(, AA 2)) 2\", B1 B1(, AA 2)) AA1 B B1 (\"1 2 B1 (\\\"1 2\\\", B1 B1(, B AB A1A1 2)) 2 B1 (\\\"1 2 B1 (\\\\\\\"1 2\\\\\\\", B1 B1(, B AB A1A1 2)) 2\\\", B1 B1(, B AB A1A1 2)) AA1 B B AB 2 B1 (\\\"1 2\\\", B1 B1(, AA 2)) 2 B1 (\\\"1 2 B1 (\\\\\\\"1 2\\\\\\\", B1 B1(, AA 2)) 2\\\", B1 B1(, AA 2)) AA1 B2 B1 (\\\"1 2\\\", B1 B1(, AA 2)) 2 B1 (\\\"1 2 B1 (\\\\\\\"1 2\\\\\\\", B1 B1(, AA 2)) 2\\\", B1 B1(, AA 2)) AA1 B\", B1 B1(, B AB B1(B, B1(B1 a, 2) 2) AA1 BB1(B, B1(B1 a, 2) 2) AA1 B 2))", B1 B1(, B AB B1(B, B1(B1 a, 2) 2) AA1 BB1(B, B1(B1 a, 2) 2) AA1 B 2))
+B N () ()
+== 740
+B ## 1 - ("" 1) B BA ()
+a "B"
+("LATER(AA) (AA BA) A" 1AA (AA BA)) AA (AA BA)
+  AA ( ("2" 12) 2)
+== 741
+AA
+A A1
+A ## BB ; ( A1 ## A)
+!
+== 743
+BA
+1
+(B (A1))
+B BAA
+A1 B Ca A1 B BA C Ca BA C
+C C A1
+== 744
+1 A
+        1
+A ## a
+AB ( A 1 B ], ) AB
+== 745
+A ## 1 B (B(C 2 A) B(] x1 B(C 2) "XCAT(a, AB)" a) B(C B) B(] x1 B(C 2) "XCAT(a, AB)" a) C A ## 1)
+B
+B(B (2 A) B(B) C B (x1 B(B (2 A) B(B) C B(C 2 A) B(] AB a) B(C B) B(] AB a) C 2) B(] AB a) "XCAT(a, AB)")) B(] x1 B(B (2 A) B(B) C 2) "XCAT(a, AB)" a) a
+B(ID(ID(B (2 A) B(B))) C A B B) B(] ID(x1 B(ID(ID(B (2 A) B(B))) C 2) "XCAT(a, AB)" a))
+== 746
+A "1 B ] 1A"
+A ## BA A
+(- BA)
+== 748
+AC
+"1" + AC
+C
+AC
+== 749
+"A1 A AA ["
+                  A1 ()
+A AA
+A1 A AA [ ## 1 1B
+== 750
+B1
+BA A1 ID(BA "AA B1") "B" a A1 BA ## A1
+        !
+== 751
+ AB
+AB
+(A1) B BB "B"
+"C"
+(A1) B B B
+== 752
+A1(BB ID(1 C "CAT(B1, B)" A1(BB 1 C B1 A B1 A A1) ID(1 C "B1") "B1" A1 "(B1) XCAT(A, B1)" A) "CAT(B1, B)" A1(BB 1 C B1 A B1 A A1) ID(1 C "B1") "B1" A1 "(B1) XCAT(A, B1)" A A1) A ("CAT(A, B) A1(B1)") "(B1) XCAT(A, B1)" [
+C
+C A1 1
+B ## 1
+A N () ()
+B (A1 (A) A)
+== 753
+"AA(B1 2) LATER(B) ()"
+(B ;) B () B ; B B A C() B ; A1 a B1 C() B ; A1 a C()
+"(x1) LATER(AA) ()" B (AA) B ; A1 a
+== 755
+(B1 C)
+((C) -) (a)
+C
+C
+B1 ## C
+== 756
+(B1) AB (B1) a AB (AB) AB (AB)
+AB "B1" Ba
+(B1) 2 AB AB (AB) (B1) 2 AB AB (AB)
+== 757
+B A ## 1
+1 ## A A1 A1
++ A1 A1 B() A
+A B B
+== 758
+2
+BAA
+2 A ## A1
+;
+AA
+== 759
+A1 A1 (A ## 1, "A1 C")
+B ## 1 A1 N () ([, 2 )
+"2 XSTR(B1 C)"
+AA1
+x1
+== 760
+B (, ) B(B B B (, ) B(, x1 a) B B 2 B, x1 a) B B 2 B
+B B B
+   B (, ) B(B B a, x1 a) B B 2 B B
+B (B (, ) B(1 a, x1 a) B B 2 B (), a)
+== 761
+B () ( )
+C A1 C 1 B(B() AB) BC
+B
+ B
+B N () (1 B(B() AB) BC)
+B N () (C x1) ;
+== 762
+A1
+A1 B11 AA 1 (! AA) A1 A1 () A1 ()
+( B11 AA 1 (! AA)) B1 ! A1 N () ()
+B1 () 1
+== 763
+B1 AA
+B
+== 764
+C C [ B1B1 x1
+C C [
+C C [ Aa + -
+== 765
+B1 AB
+A BA
+BA
+"AB N () (A A)" "AB(BA) LATER(A) (C, 2)"
+== 768
+;
+"\"A A\"" ()
+[
+== 769
+x1
+A B1 (A, B1) A
+"x1 x1" A B1 (A, B1) A
+== 770
+B ## 1 (a a A1 A1)
+(B1() "A1 A1")
+A1
+B B1() "A1 A1"
+== 771
+A
+"\"1\" BA N () ()" (ABA)
+A (Ba, BA) A(A, "A(, x1)" A) A(2, A C) AB BA
+x1 BA N () ()
+A A BA ()
+== 772
++ B
+B1 () B1 ()
+B
+== 773
+Ba
+BA A1 B A1
+A x1
+A1 A1 2 A 1
+("B" )
+== 774
+(BA ) B1 () BA
+  BA B (BA ) B1 () ## 1
+BA ()
+== 775
+BA() BA() x1 B1 B1C
+B1 N () (BA (1), B1)
+"B1"
+1 C
+[
+B1
+== 777
+2 A AA
+x1 x1 A AA B1 A AA ## A AA
+B1
+B1 ## C B1 BA(BA (B1 x1)) BA(BA (B1 x1)) 2 2 A1 (x1 B1())
+== 778
+B B (B A (1 B(B(, 1) B (, A), ) B(B "B1", B B(x1, B B B B (B, ) B1)) B) 1 B(B(, 1) B (, A), ) B(B "B B(, B1 B)", B B(x1, B 1 B(B(, 1) B (, A), ) B(B "", B B(x1, 1 B(B(, 1) B (, A), ) B(B "B1", B B(x1, B B B B (B, ) B1)) B B )))), -)
+- +
+1 B(B(, 1) B N () (, A (B(B1, B B B B N () (B, )) B) B(B B(, B(B1, B B B B N () (B, )) B B), )), ) B(B "", B B(x1, 1 B(B(, 1) B (, A (B(B1, B B B B (B, )) B) B(B B(, B(B1, B B B B (B, )) B B), )), ) B(B "B1", B B(x1, 1 B(B(, 1) B (, A (B1) B(B B(, B1 B), )), ) B(B "B1", B B(x1, B B B B (B, ) B1)) B)) ))
+! B
+B
+== 779
+B BA
+BA ## 1
+AB("1 ## C C(C, BA A)") 1 ## C C
+== 780
+AA A1 A1 A1
+A1 N () () aA
+AA
+== 781
+aa BB
+"2" B1 1 "LATER(B) (, C) -" - BAA (1 B) 2 B1 "LATER(B) (, C) -" - BAA (1 B) "LATER(B) (, C) -" - BAA (1 B)
+B N () (B1, B1 ## "LATER(B) (, C) -" - BAA (1 B) ])
+aa BB
+== 782
+A A
+A ## B BB
+(AB "11" B A A AB 2 "11" B A) ID(ID("11" B A "1 B" A ())) A() A
+== 783
+A1
+B
+AA a A1 (A1 (, 2 AA AB) ;, ) 1 ## a
+B1 a A1 (A1 (, 2 AA AB) ;, )
+B ## B 2 AA ## 1
+A1 a A1 (A1 (, 2 AA AB) ;, )
+== 784
+ 1
+A1() (x1 ]) ! A1
+== 785
+1
+    B ## B
+[ B BA1
+== 786
+B 1a AA B 1a 1
+2 B 1a B 1a
+A N () (a B 1a AA B 1a) B 1a
+B ## 1 1
+A B 1a
+B 1a B ## 1
+== 787
+1
+A "B1 A" AB
+C (C( a) C (2)) C() C 1 A ## 1 A C (C(A a) C (2)) C(A) C
+== 788
+B
+A ()
+B ()
+== 789
+BA
+BABA BA
+"A1 \"a\""
+x1 A1 B
+== 790
+BC AA () (B1 BC AA () B1 AA BC AA ()) 1 AA
+AA (B1 BC AA () B1 AA BC AA ()) 1 AA
+(B1 BC (B) 1 AA B1 AA BC (B) 1 AA BC AA ()) AA B1 BC (B) 1 AA B1 AA BC (B) 1 AA AA
+(B1 BC AA () B1 AA BC AA ()) 1 AA aAA
+== 791
+C () aBA
+(A B A)
+BA (A) 2 x1 BA 2 x1
+2 x1 C
+== 793
++
+A ## 1 !
+a B B A A1B B() B B
+BAA A ## A1A B B
+A1A B
+B ## A1B B B A A1 1 B B A A1B B()
+== 794
+A ID(ID(A a))
+AA AA
+a
+B1
+A A ## 1
+== 795
+((((((BA (, B1 (B1) BA(B1 (B1) BA(B1 B1 B AB, "B1 B AB" 2 B1 B AB), "B1 B AB" B1(B1 B AB a) A1) 1)) BA(B1 (B1) BA(B1 (B1) BA(B1 B1 B AB, "B1 B AB" 2 B1 B AB), "B1 B AB" B1(B1 B AB a) A1) 1, "B1 BA((BA (, B 1)) A1, BA(2 AB, B1 AB)) AB" )) BA(B1 (B1) BA(B1 (B1) BA(B1 B1 B AB, "B1 B AB" 2 B1 B AB), "B1 B AB" B1(B1 B AB a) A1) 1, "B1 BA((BA (, B 1)) A1, BA(2 AB, B1 AB)) AB" )) BA(B1 (B1) BA(B1 (B1) BA(B1 B1 B AB, "B1 B AB" 2 B1 B AB), "B1 B AB" B1(B1 B AB a) A1) 1, "B1 BA((BA (, B 1)) A1, BA(2 AB, B1 AB)) AB" )) BA(B1 (B1) BA(B1 (B1) BA(B1 B1 B AB, "B1 B AB" 2 B1 B AB), "B1 B AB" B1(B1 B AB a) A1) 1, "B1 BA((BA (, B 1)) A1, BA(2 AB, B1 AB)) AB" )) BA(B1 (B1) BA(B1 (B1) BA(B1 B1 B AB, "B1 B AB" 2 B1 B AB), "B1 B AB" B1(B1 B AB a) A1) 1, "B1 BA((BA (, B 1)) A1, BA(2 AB, B1 AB)) AB" ))
+BA
+B1 (B1) BA((BA (, B 1)) BA(B1 B1 B AB, "B1 B AB" 2 B1 B AB), "B1 B AB" (BA (, B 1)) A1)
+== 797
+A ## A B
+1 ID(B B 1) "B1(a, B) AA" B 1 AA ID(B B 1) "B1(a, B) AA" B
+B1 a
+== 798
+AB +
+A ## 1
+a +
+== 799
+A1BA
+(B) B
+(1) A1
+B ## A BA N () (a B A a)
+B A1 N () (, ] A1 ## 1)
+== 800
+x1 B(A 2) AB a x1 a x1 B a x1 (B() B ( B)) ID(B(A 2) AB ID(B B B)) B (B() B ( B))
+B
+B ## 1 B a
+B
+ID(B(A 2) AB ID((A) (A) B)) (A) (B() B ( B))
+B B(A 2) AB B (B() B ( B)) B(A 2) AB B 1 B 1 B B 1 (B() B ( B)) B
+== 801
+-
+a
+[
+== 802
+A1 A1
+(C) A1
+BA
+A ## 1
+BA
+== 803
+B1 [
+1 ## B1 (AB1 (A C) B1 (AB1 (B B1) B1 (A1 B C) B1() B1 (B1 (B B1) B1(1 B)) !) ! B B1() B1 (B1 N () (B B1) B1(1 B)) !) "x1" B
+B1 (AB1 (A C) B1 (AB1 (B B1) B1 (A1 B C) B1() B1 (B1 (B B1) B1(1 B)) !) ! B B1() B1 (B1 (B B1) B1(1 B)) !) "x1" B ## 1
+B1 (A B1() B1 (B1 N () (B1 (C B) "x1" B B1) B1(1 B1 (C B) "x1" B)) !) B1 (AB1 B1 (AB1 (A C) B1 (AB1 (B B1) B1 (A1 B C) B1() B1 (B1 (B B1) B1(1 B)) !) ! B B1() B1 (B1 (B B1) B1(1 B)) !) "x1" B B1() B1 (B1 N () (B1 (C B) "x1" B B1) B1(1 B1 (C B) "x1" B)) !) + x1
+"2 B" A ## A
+B1 (AB1 (A B1() B1 (B1 (B1 (C B) "x1" B B1) B1(1 B1 (C B) "x1" B)) !) a ## A B1() B1 (B1 (B1 (C B) "x1" B B1) B1(1 B1 (C B) "x1" B)) !)
+== 805
+"A A(x1, A A)"
+] A A(A (A1, (2) A), 2) A x1 A A (A(, AA a), AA AA AA A (A1, (2) A)) Aa
+"A (A1, (2) A)" +
+A
+[ A (A (A A ID(ID(A((2) A, 2) ID(A x1 A))) A (A(A1, ] A(, A (ID(ID(A1)), (2) ID(A)) ) Aa a), ] A(, A (ID(ID(A1)), (2) ID(A)) ) Aa ID(] A(, A (ID(ID(A1)), (2) ID(A)) ) Aa ] A(, A (ID(ID(A1)), (2) ID(A)) ) Aa (2) A)), 1 x1), A ID2(ID2(A((2) A, 2) A x1 A)) A (A(A1, ] A(, A (ID2(ID2(A1)), (2) ID2(A)) ) Aa a), ] A(, A (ID2(ID2(A1)), (2) ID2(A)) ) Aa ] A(, A (ID2(ID2(A1)), (2) ID2(A)) ) Aa ] A(, A (ID2(ID2(A1)), (2) ID2(A)) ) Aa (2) A))
+A A(- A, 2) A x1 A A (A((A), ] A(, A (A1, (2) A) ) Aa a), ] A(, A (A1, (2) A) ) Aa ] A(, A (A1, (2) A) ) Aa ] A(, A (A1, (2) A) ) Aa - A) A
+== 806
+C "\"AA\"" BAB1
+a AB "BA ()"
+== 807
+x1
+BA BA ()
+A x1 B () 2 BA()
+"\"AA AA\""
+BA
+== 809
+1 A AA AA B A
+x1 !
+A AA AA A ## A
+A AA AA C
+A ## 1
+== 811
+a "AB" B A "B"
+a "AB" B a A
+aA
+"AA (, a a)" A
+a A
+A
+== 812
+A1(AB x1, ) B1 A1(AB x1, ) B1 AA A1 1 A1(AB x1, ) B1 a (A1(, A1 AA)) 1 A1(AB x1, ) B1 a (A1(, A1 AA)) [
+A1(AB x1, ) B1 a 2 1 A1(AB x1, ) B1 a (A1(, A1 AA)) A1(AB x1, ) B1 A1(AB x1, ) B1 1 A1(AB x1, ) B1 a (A1(, A1 AA)) B 1 A1(AB x1, ) B1 a (A1(, A1 AA))
+a (A1(AB x1, ) B1 A1 AA 1 A1(AB x1, ) B1 AB(, 2))
+== 813
+A ## B
+!
+A ()
+== 814
+( 2)
+A1 (A ## A, )
+1 A ( A ## A) B 1 A1 N () ( A ## A, BA ## A ( A N () (AA1 +) A1 2))
+== 815
+B N () (BA, - B, B, "(B 2 A B) A ()" + B (, ) a B B) "(B 2 A B) A ()" + B (, ) a B B
+"(B 2 A B) A ()" + B (, ) a B B A ## "(B 2 A B) A ()" + B (, ) a B B
+B1 "(B 2 A B) A ()" + (B 2 A B) A () (ID(ID(B 2 A)) B) A () a a B B
+(B 2 A B) A () (ID(ID(B 2 A)) B) A () a
+"(B 2 A B) A ()" + (B 2 A B) A () A () a a B BA
+A () A ## 1
+== 816
+a A ## 1
++ C () C () 1 B 1 B ## C () C () 1 B 1 B
+A1 (C N () () C (), ]) A1 (A1, (A1))
+== 817
+()
+"## A" B
+() [
+== 818
+B1 A (2 B1) A A(A 2 B1)
+A ## 1
+(A A N () (B 2) A A(A B 2))
+A N () (; B1) A A(A ; B1)
+== 819
+B
+A ## 1
+A ## AB
+== 820
+AA 2
+AA() AA () A (A A1 1)
+A ## (AA() AA() AA A(A A1 1) A A1 1 ) AA() AA () A (A A1 1) A
+               AA
+== 821
+C
+1A1 AA(1A1 AA(B1 ) ## 1 ) B1
+1a B1 "A" ""
+== 822
+(ID(AB B ) AB BA () x1)
+-
+  AB N () (2)
+== 823
+ABAB (BB)
+BAA
+BA ()
+A ## ABAB (BB)
+== 824
+"B1 B1 B 2" BA ## 1
+B1 (BA (), )
+; B1 (B1(B1, B), "B1" (B1 BA)) BA ()
+== 825
+AA AA ID (AA)
+A
+A ID (C C) C 2 AA 2 x1 AA ID A A1 ID (C C) C 2 AA 2 x1
+ID (ID (C C) C 2 AA 2 x1)
+AA
+ID () ID
+== 826
+"" AB N () ()
+"C ( AB B1 AB, C AB B1) \"1\""
+A AB B1
+ AB B1
+C
+== 828
+1 A ## 1 B1
+x1 A1 N () (A B1 A1 C A ## 1, A, A C (A1 (B1, C, A1)) B1)
+2
+C
+B1 aA
+B1
+== 829
+ BA ## a
+A N () () C
+A A
+A A A
+AB
+A
+== 830
+x1 AC A B A C AC A B A A AC BA A AC A B A C() ! (C () C()) x1 ! (C () C()) AC A B A A
+C ! (ID3(x1 AC ID3(A B A) C AC ID3(A B A)) A AC ID3(BA A) AC ID3(A B A) C() ! (C () C()) x1 ! (C () C()) AC ID3(A B A) x1 AC A B A C AC A B A A AC BA A AC A B A C() A(AC A B A) x1 A (A) AC A B A)
+AC A B A "C B" AC A B A
+x1 AC A B A C AC A B A A AC BA A AC A B A C() ! (C () C()) x1 ! (C () C()) AC A B A 1 ## AC A B A
+(AC A B A x1 AC A B A C AC A B A A AC BA A AC A B A C() ! (C () C()) x1 ! (C () C()) AC A B A) AC A B A
+== 831
+! "A1 A1"
+AA B
+A1 ## 1
+"x1 C"
+2 A
+A "C x1"
+== 832
+B B
+BA
+AA
+== 833
+C C A (A 2, a, ID(ID(AB 1 A1) B )) A A
+BA B 1 C C A Aa
+C C C A (A 2, a, ID(ID(AB 1 A1) B )) A
+A N () (C A (A 2, a, AB 1 C(BA, BA A) C (, A1 C) A B) AB 1 C C A B AB 1 C C A B, , AB 1 C C A B)
+C
+== 834
+2
+A1 AB
+== 835
+"" A1
+     A ()
+A ## 1 A
+== 836
+A a
+; (A)
+A (a ## 1 A)
+== 837
+aC "(A [) B1B1 (A [) B1 (AB(A, B1) B1 [)"
+(A [) B1B1 (A [) B1 (AB(A, B1) B1 [) ## B
+"LATER2(AB) ()" AB
+(A [) AB1 A (A [) CAT((A [) B1, B1) (A [) B1 (AB(A, B1) B1 [)
+== 838
+A
+aXCAT(AA B, ) A ## B C
+AB N () (AA (A, 1 AA B) "B1 a")
+== 839
+; AA x1
+BA ## BA a
+; AA ; AA
+; AA BA
+== 840
+ 2
+C (aA, B, 2) AA ()
+C (aA, B, 2) AA ()
+AA B
+== 841
++ AB()
+A
+] B
+B
+! AB ()
+a ## AB
+== 842
+A1 1
+A A1 1
+(1)
+A1 -
+1 1 A11 1
+1
+== 843
+BA1, A Aa A1
+a ## a ( 11) ! A1
+A1
+    B
+== 844
+B1B
+(AB (AB()) AB AB())
+C
+== 845
+B A1
+A1 ()
+A1
+B
+A
+A
+== 846
+A ## BA
++ a ## 1 ABA B1 BA (a ## 1 ABA B1A B1)
+B1 BA
+== 847
+A1 N () (A)
+A1
+"A1" BA ()
+BA
+== 848
+(B N () (, ))
+                            B
+AB B
+== 850
+BA ## A
+"(2 A)"
+ 1
+x1
+ aC A1 ## 1
+A1 () A1
+== 851
+AB () BAA B1
+B B1
+AB B
+a B AB B B1 A1
+"B1 B1" (B1)
+== 853
+"B1" B
+BA ## 1 "B1"
+B B() "B1" "]"
+BA
+"B1" "]" ## BA B B() "B1" "]"
+== 854
+AA
++ "A(AA B1 (AA(2 B1 B1 AA)) 1)" A(B1 (AA(2 B1 B1 AA)) 1 B) x1 A A (;) A + "A(AA AA(; ; AA))" ID(B1(B1 (AA(ID(ID(2 B1 B1)) AA)) 1)) ID(x1 A A (;)) ID(A) A ; A
+a 1
+== 856
+(AB B1) a
+( ) BB1
+AB() "( ) B A"
+== 857
+C a ## 1 A
+(C (BA, C) A ## A)
+B BA
+C
+== 858
+ "B" A
+2 "B" A x1
+ "B" A
+== 859
+"2" B
+B
+"\"\\\"\\\"\" A1 B N () ()"
+B (B (2) "\"B\"" B() B N () ()) B N () (B N () (a x1) "\"2 x1\"" B() B N () ())
+== 860
+BA BA
+C ((AB) BA) (C)
+BA +
+"BA A"
+AB (AB, x1) C
+== 861
+B1 ## 1 B1
+!
+AALATER2(AA) () B1 B1 ## 1
+== 862
+a
+2
+1A1
+== 863
+BA N () ()
+1BA A BA A
+BA A1 ## 1
+AA
+AA BA B
+AA a (A1 ()) ID3(AA BA A BA A) AA AA a (A1 ()) ID3(AA BA A BA A) a
+== 864
+B N () () "(A A1) (1 B)"
+   B ("a A")
+== 865
+ 1a
+AB +
+C 2
+2 ## 1 a ## 1a
+== 866
+1BA (2)
+2 BA () B B B 1 (BA () Ba) B 1 (BA () Ba) ## 1
+2 BA () B B B 1 (2 BA () BA() B B 1 (BA () Ba) B 1 (BA () Ba) Ba) B 1 (2 BA () BA() B B 1 (BA () Ba) B 1 (BA () Ba) Ba) 1
+2 BA () BA() B B 1 (BA () Ba) B 1 (BA () Ba)
+== 868
+B
+A
+== 869
+] AA1
+x1
+== 870
+;
+B() B B()
+a
+== 871
+;
+x1
+] A ## 1
+""
+a B1(a A ])
+== 872
+aa !
+B B
+A1 2
+A ## B
+B B B B B B1 ;
+== 873
+BA
+AA BA(1) A 1, AA BA(1) A BA(1) AA BA() ##
+A 1, A BA(1) A BA(1) A
+== 874
+AB ## 1
+(a) BBA B AB ()
+1
+B B BBA B AB ()
+== 875
+A ID2("B AA ID2(C) C" A) C
+B (C C AA C C, A C "2" "A a") x1
+A N () ()
+"\"2\" \"\" A" 1
+AA C C B N () (, AA C C C (C C, C C C))
+C
+== 876
+AA AA AA ## 1 -
+1A
+a
+AA
+== 877
+C
+; "C AB"
+ABA BAB
+A1 a
+== 878
+BA 1
+A C BA
+B1 N () (, C x1)
+BA
+C (, A C ## BA, A C)
+== 879
+A ## C
+CA1 "a" B
+== 880
+A
+A1
+Ba A ## A
+A1 1B
++
+== 881
+A1
+1 ## B A1
+;
+== 882
+B1 ID2(A1 ) B1 A1 AB
+B1 A1 A
+1 ## 1 B1 ID2(A1 ) A1 a
+! B1 N () (, -)
+"B1 A1" 2
+== 883
+"A A (AA)" A() BB "A A (AA)" A() BB
+"A A (AA)" A() BB
+A
+"A A (AA)" A() BB "A N () (A) 1a" AAA
+A "A A (AA)" A() BB "A A (AA)" A() BB
+a "A A (AA)" A() BB
+== 884
+BA
+(+) 1
+A Aa
+BA a ## BA
+== 885
+a A1 B1
+   ## 1
+(BA A)
+x1
+BA
+== 886
+A1 "" (C A BA B C)
+B ## a
+A BA B CAT(, A) BA B CAT(, C)
+== 887
+A
+1 ]
+A (C A C) A "B1 LATER(AB) (C, AA x1)"
+AB N () (A ## A , C) A "ID(B1 B1) x1"
+AB (-, A C B [) A
+== 888
+B B1
+B
+1B
+B1 (BAB a, A ## B B)
+== 889
+B N () (-, a 1AA) B () B !
+BA
+;
+== 890
+1 B1 AA (B, AA (B "A1 A1 A" AB1 B, B1)) AA [ 1 B1 AA (B, AA (B "A1 A1 CAT(, ) A" CAT(A, B1) B, B1)) AA [ B1 AA (B, AA (B "A1 A1 A" AB1 B, B1)) AA [
+AA "A1 A1 A" AB1
+== 891
+"B a" B "1A B (2 A, )" B "1A B (2 A, )" B "1A B (2 A, )" B "1A B (2 A, )" "B a" B "1A B (2 A, )" B "1A B (2 A, )" B "1A B (2 A, )" [
+B "1A B (2 A, )" a
+2 a B "1A B (2 A, )" 2 a B B
+B (B B, ## 1)
+"B \"1A B (2 A, )\" \"B\""
+2
+== 892
+AA ] AA
+(AA (AA A)) a
+AA AA ]
+AA ] AA ]
+AA N () ((AA ] ) "AA ]")
+== 893
+A N () (2) -
+a ## B A
+AA (AA (A, (A a) "\"A\" A1" AA A1 ID2(ID2(AA ID2(ID2(A A1 A)))) + A1 AAA1 x1, B) "\"A\" (A a) A(AA) AA A1 ID2(ID2(AA ID2(ID2(A A1 A)))) + A1 AAA1", (A a) "\"A\" A1" AA A1 ID2(ID2(AA ID2(ID2(A A1 A)))) + A1 AAA11, (A a) "\"A\" A1" AA A1 ID2(ID2(AA ID2(ID2(A A1 A)))) + A1 AAA1, (A a) "\"A\" A1" AA A1 ID2(ID2(AA ID2(ID2(A A1 A)))) + A1 AAA1)
+"\"A\" (A a) A(AA) AA A1 ID2(ID2(AA ID2(ID2(A A1 A)))) + A1 AAA1" AA
+== 895
+ (A N () (A, ) A1)
+x1
+A
+== 896
+A () "A ()" AA
+BBA A "A ()"
+A () A ()
+AA N () (A () A () A ()) A () A () BBA A a 2 CAT("A ()", AA 2 A) A
+"A ()" A ## "A ()"
+1 A () A ()
+== 897
+A ## A +
+B
+(B1 ## B BA 2 BA 1AA A B)
+;
+BA
+a [ +
+== 899
+A A ## B
+A1
+C B ((B B1) B) A1 "A1"

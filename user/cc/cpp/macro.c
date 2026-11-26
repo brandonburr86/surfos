@@ -5,11 +5,24 @@ File: macro.c   Date: 11/22/26
 ----------------------
 #define and #undef, and the replacement of a macro's name by its list (C99 6.10.3).
 
-Replacement is Dave Prosser's algorithm. Every token carries a hide set, the macros it came out
-of (kept as a tree: see below). A name in its own hide set is never replaced; a replacement's tokens get the hide set of the
-name they replace, with the macro added, and for a macro with arguments only what the name and
-the closing parenthesis share. That is the standard's rule that a macro is not replaced inside
-its own replacement, and it gives the standard's own examples (6.10.3.5) token for token.
+Replacement starts from Dave Prosser's algorithm. Every token carries a hide set, the macros
+it came out of (kept as a tree: see below). A replacement's tokens get the hide set of the name
+they replace, with the macro added, and for a macro with arguments only what the name and the
+closing parenthesis share. A name that is met in its own hide set is not replaced: that is the
+standard's rule that a macro is not replaced inside its own replacement (6.10.3.4p2), and it
+gives the standard's own examples (6.10.3.5) token for token.
+
+It leaves Prosser at one point, to do as GCC and clang do where the standard's text is open.
+The standard forbids a macro's name "found during this scan of the replacement list" and in
+nested replacements, and says such a name stays unreplaced for good. So the token that was met
+is marked (noexp), and the mark is what lasts; the hide set is only how the scan knows where it
+is. When an argument has been replaced on its own, that scan is over and its tokens' hide sets
+go. A name that a later scan makes anew out of them (REPEAT, where REPEAT_INDIRECT () came out of
+REPEAT's replacement and is called in a later scan) was never met during REPEAT's scan, and is
+replaced, as it is by every compiler people use; with the hide set kept, as Prosser has it, it
+was not, and the loops that macro libraries build this way (DEFER, OBSTRUCT, EVAL) stopped after
+one turn. ## makes a new name, which carries no mark; an empty argument beside ## leaves the
+other side as it was, mark and all.
 
 The tokens of a replacement go back in front of the text and are scanned again, which is a loop.
 Only an argument's own replacement, done before the argument is put in, is a call inside a call,
@@ -492,6 +505,7 @@ static int paste(struct cpp *c, struct tok *a, const struct tok *b, const struct
         a->n = b->n;
         a->sym = b->sym;
         a->hs = b->hs;
+        a->noexp = b->noexp;                            /* nothing was joined to b: it is b still, marked or not */
         return 1;
     }
     if(cpp_spend(c, n / 32)) return 1;
@@ -518,6 +532,7 @@ static int paste(struct cpp *c, struct tok *a, const struct tok *b, const struct
         if(a->sym) a->s = a->sym->name;
     } else if(r.kind == T_PUNCT) a->s = cpp_punct[r.punct];
     a->hs = cpp_hs_intersect(c, a->hs, b->hs);
+    a->noexp = 0;                                       /* a new name, which was met nowhere yet */
     return 1;
 }
 
@@ -743,7 +758,11 @@ struct tok *cpp_expand_next(struct cpp *c, struct stream *st) {
         y = t->sym;
         if(y->special >= S_FILE && y->special <= S_TIME) return builtin(c, t);
         m = y->macro;
-        if(!m || cpp_hs_has(c, t->hs, y->id)) return t;
+        if(!m || t->noexp) return t;
+        if(cpp_hs_has(c, t->hs, y->id)) {               /* met during the scan of its own macro's replacement, */
+            t->noexp = 1;                               /* or of one nested in it: not replaced, now or ever */
+            return t;
+        }
         args = NULL;
         hs = t->hs;
         if(m->funlike) {
@@ -779,6 +798,7 @@ struct tok *cpp_expand_list(struct cpp *c, struct tok *list) {
     st.file = 0;
     c->nest++;
     while((t = cpp_expand_next(c, &st)) != NULL) {
+        t->hs = NULL;                                   /* the scan is over: see the top of this file */
         *tail = t;
         tail = &t->next;
     }

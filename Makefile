@@ -1577,6 +1577,7 @@ $(BUILD)/host/cpp_write0: user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_DEP) 
 unittest-tc-cpp: $(BUILD)/host/test_cpp $(BUILD)/host/tc/cpp $(BUILD)/host/cpp_write0
 	$(BUILD)/host/test_cpp
 	$(PYTHON) tests/host/cpp/tool.py $(BUILD)/host/tc/cpp $(BUILD)/host/cpp_write0
+	$(PYTHON) tests/host/cpp/puzzles.py $(BUILD)/host/tc/cpp
 	$(PYTHON) tests/host/cpp/oracle.py $(BUILD)/host/tc/cpp
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
