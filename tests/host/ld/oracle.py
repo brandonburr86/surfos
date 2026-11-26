@@ -89,7 +89,24 @@ LINKS = [
     ('pull.gnu', [], ['k_main.obj', 'libk.lib'], False),
     ('entry.gnu', [], ['k_user.obj', 'libstart.lib'], False),
     ('biased.gnu', [], ['b_tab.obj'], False),
+    # a common symbol and the libraries: never a function's member, a member that defines it as data, never a
+    # library read before the common symbol; an archive with nothing in it
+    ('com-fn.gnu', [], ['q_main.obj', 'libfn.lib'], False),
+    ('com-kinds.gnu', [], ['q_kinds.obj', 'libkinds.lib'], False),
+    ('lib-early.gnu', [], ['q_start.obj', 'libdef.lib', 'q_tent.obj'], False),
+    ('lib-late.gnu', [], ['q_start.obj', 'q_tent.obj', 'libdef.lib'], False),
+    ('lib-same.gnu', [], ['q_m3.obj', 'libdf.lib'], False),
+    ('lib-before.gnu', [], ['q_m3.obj', 'libdef.lib', 'libf.lib'], False),
+    ('lib-empty.gnu', [], ['q_start.obj', 'libempty.lib'], False),
+    # the layout's corners: a hole of whole pages, writable code, read-only zeroes
+    ('gap.gnu', [], ['q_gap.obj'], False),
+    ('wcode.gnu', [], ['q_wx.obj'], False),
+    ('rozero.gnu', [], ['q_rz.obj'], False),
 ]
+# GNU's ld reads a library once, where it stands; SurfOS's searches the libraries again for what is still undefined.
+# These programs' two libraries need each other, so GNU's ld is given them as a group; every other program is given
+# to both linkers as the same line, in the same order.
+GROUPED = ('multi-gc.gnu', 'multi-all.gnu', 'multi-entry.gnu', 'multi-strip.gnu')
 A1 = ['l_a', 'l_unused', 'l_c', 'a_very_long_member_name_indeed']
 
 
@@ -176,6 +193,37 @@ def kept_files(tools, tmp):
     r, _, err = run([ld, '--gc-sections', '-o', out] + objs + [mixed, fix('liba2.lib')])
     check(r == 0 and 'foreign.a(e_x64.o): warning: passed over' in err and err.count('\n') == 1 and
           read(out) == read(os.path.join(tmp, 'multi-gc.gnu.ours')), f'ld with a foreign member: {r} {err}')
+    # one that says it is an i386 object and is cut short is an error that names it, and no program is written
+    with open(os.path.join(tmp, 'cut.o'), 'wb') as f:
+        f.write(read(fix('l_unused.obj'))[:300])
+    broken = os.path.join(tmp, 'broken.a')
+    r, _, err = run([ar, 'rc', broken, os.path.join(tmp, 'l_a.o'), os.path.join(tmp, 'cut.o'), os.path.join(tmp, 'l_c.o')])
+    check(r == 0 and 'cut.o: warning: left out of the index' in err, f'ar of a damaged object: {r} {err}')
+    gone = os.path.join(tmp, 'never-written')
+    r, _, err = run([ld, '--gc-sections', '-o', gone] + objs + [broken, fix('liba2.lib')])
+    check(r == 1 and 'broken.a(cut.o): error: ' in err and not os.path.exists(gone), f'ld with a damaged member: {r} {err}')
+    # an archive with nothing in it, as -lm: a library that gives nothing
+    with open(os.path.join(lib, 'libm.a'), 'wb') as f:
+        f.write(b'!<arch>\n')
+    r, _, err = run([ld, '--gc-sections', '-o', out] + objs + ['-L', lib, '-la1', '-la2', '-lm'])
+    check(r == 0 and not err and read(out) == read(os.path.join(tmp, 'multi-gc.gnu.ours')), f'ld -lm, an empty library: {r} {err}')
+    r, text, err = run([ar, 't', os.path.join(lib, 'libm.a')])
+    check(r == 0 and text == b'' and not err, f'ar t of an empty archive: {r} {err}')
+    r, text, err = run([nm, os.path.join(lib, 'libm.a')])
+    check(r == 0 and text == b'', f'nm of an empty archive: {r} {err}')
+    # the manual page names every option ld takes, and ld refuses what the page does not name
+    page = read(os.path.join(HERE, '..', '..', '..', 'rootfs', 'man', 'ld.txt')).decode()
+    for option in ('-o', '-e', '--entry', '--entry=', '-entry', '-entry=', '-s', '--strip-all', '--gc-sections',
+                   '--no-gc-sections', '-Ttext', '-Ttext=', '-M', '--print-map', '-L', '-l', '-m elf_i386', '-melf_i386',
+                   '-nostdlib', '-static', '--no-undefined', '--start-group', '--end-group', '-(', '-)', '-r',
+                   '--relocatable'):
+        check(option in page, f'rootfs/man/ld.txt does not name {option}')
+    for option in ('--strip-all', '--print-map', '--no-gc-sections', '-(', '-)'):
+        r, _, err = run([ld, option, '--gc-sections', '-o', out] + objs + [fix('liba1.lib'), fix('liba2.lib')])
+        check(r == 0 and 'unknown option' not in err, f'ld {option}: {r} {err}')
+    for option in ('--strip-debug', '-S', '-x', '--whole-archive', '-shared', '-pie', '-N', '--relocatable'):
+        r, _, err = run([ld, option, '-o', gone] + objs + [fix('liba1.lib'), fix('liba2.lib')])
+        check(r == 2 and option in err and not os.path.exists(gone), f'ld {option} was taken: {r} {err}')
 
     # ar: each kept archive again, the same bytes
     work = os.path.join(tmp, 'ar')
@@ -242,6 +290,21 @@ def kept_files(tools, tmp):
               f'ar {args} of an escape in a name: {text!r} {err!r}')
     r, text, err = run([nm, 'esc.a'], cwd=work)
     check(b'\x1b' not in text and '\x1b' not in err, 'nm of an escape in a name')
+    # U+009B, the escape sequence's start in one character, in a member's name: written out too, and never a file
+    csi = b'!<arch>\n' + 'm\u009b2Jx/'.encode('utf-8').ljust(16) + b'0           0     0     644     4         `\nevil'
+    with open(os.path.join(work, 'csi.a'), 'wb') as f:
+        f.write(csi)
+    for args in (['t'], ['tv'], ['pv'], ['xv']):
+        r, text, err = run([ar] + args + ['csi.a'], cwd=work)
+        check(b'\x9b' not in text and '\x9b' not in err and (b'm\\xc2\\x9b2Jx' in text or 'm\\xc2\\x9b2Jx' in err),
+              f'ar {args} of U+009B in a name: {text!r} {err!r}')
+    check(not [n for n in os.listdir(work) if '\x9b' in n], 'ar x wrote a file named with U+009B')
+    # and a name in UTF-8 goes through as it is
+    utf = b'!<arch>\n' + 'caf\u00e9.txt/'.encode('utf-8').ljust(16) + b'0           0     0     644     4         `\ngood'
+    with open(os.path.join(work, 'utf.a'), 'wb') as f:
+        f.write(utf)
+    r, text, err = run([ar, 't', 'utf.a'], cwd=work)
+    check(r == 0 and text == 'caf\u00e9.txt\n'.encode('utf-8'), f'ar t of a UTF-8 name: {text!r} {err!r}')
     # a member whose name is a path is never written, and the others are
     evil = b'!<arch>\n//' + b' ' * 46 + b'18        `\n' + b'../../escaped.txt/'.ljust(18, b'\n')
     evil += b'/0              0           0     0     644     4         `\nevil'
@@ -404,8 +467,10 @@ def gnu_tools(tools, tmp):
         """a copy of a kept object or archive with the merge marks off its string sections, as GNU's ld is given it"""
         copy = os.path.join(g, name.replace('.obj', '.o').replace('.lib', '.a'))
         if not os.path.exists(copy):
-            subprocess.run(['objcopy', '--set-section-flags', '.rodata*=alloc,readonly,data', fix(name), copy], check=True,
-                           stderr=subprocess.DEVNULL)
+            p = subprocess.run(['objcopy', '--set-section-flags', '.rodata*=alloc,readonly,data', fix(name), copy],
+                               stderr=subprocess.DEVNULL)
+            if p.returncode:                            # (an archive with nothing in it)
+                shutil.copy(fix(name), copy)
         return copy
 
     # GNU's ld now, against ours
@@ -413,8 +478,8 @@ def gnu_tools(tools, tmp):
         out = os.path.join(g, gnu)
         libs = [unmerged(i) for i in inputs if i.endswith('.lib')]
         objs = [unmerged(i) for i in inputs if not i.endswith('.lib')]
-        r, _, err = run(['ld', '-m', 'elf_i386', '-nostdlib', '-T', os.path.join('user', 'user.ld')] + opts + ['-o', out] + objs +
-                        (['--start-group'] + libs + ['--end-group'] if libs else []))
+        line = objs + ['--start-group'] + libs + ['--end-group'] if gnu in GROUPED else [unmerged(i) for i in inputs]
+        r, _, err = run(['ld', '-m', 'elf_i386', '-nostdlib', '-T', os.path.join('user', 'user.ld')] + opts + ['-o', out] + line)
         if check(r == 0, f"GNU's ld {gnu}: status {r}: {err}"):
             bad = elfcmp.compare(out, os.path.join(tmp, gnu + '.ours'), commons)
             check(not bad, f"GNU's ld now, {gnu}: " + '; '.join(bad[:4]))

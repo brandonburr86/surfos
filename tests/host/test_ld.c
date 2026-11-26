@@ -9,17 +9,23 @@ runs a program or needs GNU's tools. What GNU's tools made is kept in tests/host
 GNU's nm printed, and the programs GNU's ld linked from those objects with user/user.ld. The tests:
 
   - every program GNU's ld linked, linked again here: the same entry, the same loaded sections at
-    the same addresses with the same bytes, the same program headers, every symbol at GNU's place
-    (the objects' common symbols apart, which GNU orders by its hash table); among them a library's
-    member taken for a common symbol, the start file taken from a library, symbols outside their
-    sections, and an empty aligned .bss both ways GNU lays it out;
+    the same addresses and the same places in the file with the same bytes, the same program
+    headers (their alignment and place in the file too), every symbol at GNU's place (the objects'
+    common symbols apart, which GNU orders by its hash table), the local symbols in GNU's order;
+    among them a library's member taken for a common symbol when it defines it as data and never
+    when it defines a function, a library that stands before the common symbol and gives nothing,
+    the start file taken from a library, symbols outside their sections, an empty aligned .bss
+    both ways GNU lays it out, a hole of whole pages, writable code, read-only zeroes;
+  - the shared symbols in the order the inputs first name them, whatever the entry is called;
   - the same bytes on every host: each output's checksum is a constant below, the same on the
     64-bit Mac and in the 32-bit build of the Docker image;
   - libraries in any order, without an index, in BSD's format, and one of 20000 members that each
     need the one before; weak and common symbols, each rule in both orders, on objects made here
     byte by byte; the relocations' arithmetic; --gc-sections through a chain 20000 sections long;
   - every message: an undefined reference with its object and function, a second definition with
-    both places, a relocation that does not fit or that ld does not do, by name;
+    both places, a relocation that does not fit or that ld does not do, by name; a library's
+    damaged member (an error) and its foreign one (a warning); names printed as UTF-8 with every
+    control and every byte that is none written out;
   - archives: the bytes ar writes are GNU ar's (ar rcsD), member for member; what it reads, lists,
     deletes and replaces; names that would leave the folder;
   - nm's text against GNU nm's;
@@ -79,7 +85,7 @@ static void diag_init(struct tc_diag *d, struct said *s) {
 
 /* --- files -------------------------------------------------------------------------------- */
 
-#define FILES_MAX 128
+#define FILES_MAX 192
 
 /* Every file the tools are handed here is in a block of exactly its size, so that a read one byte past a file's
    end is a read past its block, which the sanitizers see. A buffer that grew, or a block with room to spare,
@@ -204,11 +210,15 @@ static int differs(const char *what, const struct tc_buf *gnu, const struct tc_b
             printf("  %s: section %s differs from 0x%lx on\n", what, a.name, a.addr + k);
             bad++;
         }
+        if(a.offset != b.offset) {                      /* sh_offset, of a section of zeroes too */
+            printf("  %s: section %s is at 0x%lx in the file by its header; GNU's at 0x%lx\n", what, b.name, b.offset, a.offset);
+            bad++;
+        }
         i++;
         j++;
     }
 
-    /* the program headers: PT_LOAD's address, sizes and rights */
+    /* the program headers: PT_LOAD's address, sizes, rights, alignment and place in the file */
     gp = tc_get16(g.data + 44);
     tp = tc_get16(t.data + 44);
     for(i = 0, j = 0;;) {
@@ -231,6 +241,11 @@ static int differs(const char *what, const struct tc_buf *gnu, const struct tc_b
         }
         if((tc_get32(q + 4) - tc_get32(q + 8)) & 4095) {
             printf("  %s: program header at 0x%lx is at 0x%lx in the file\n", what, tc_get32(q + 8), tc_get32(q + 4));
+            bad++;
+        }
+        if(tc_get32(p + 4) != tc_get32(q + 4) || tc_get32(p + 28) != tc_get32(q + 28)) {       /* p_offset, p_align */
+            printf("  %s: program header at 0x%lx: offset 0x%lx aligned 0x%lx; GNU's offset 0x%lx aligned 0x%lx\n", what,
+                   tc_get32(q + 8), tc_get32(q + 4), tc_get32(q + 28), tc_get32(p + 4), tc_get32(p + 28));
             bad++;
         }
         i++;
@@ -274,6 +289,18 @@ static int differs(const char *what, const struct tc_buf *gnu, const struct tc_b
     }
     free(taken);
     if(g.nsym && gsyms != tsyms) { printf("  %s: %lu symbols, GNU %lu\n", what, tsyms, gsyms); bad++; }
+    /* the local symbols come in GNU's order (the shared ones cannot: GNU's order for those is its hash table's) */
+    for(k = 1, m = 1; !bad && g.nsym;) {
+        for(; k < g.nsym; k++) { elf_sym(&g, k, &x); if(x.bind == STB_LOCAL && x.type <= STT_FUNC && x.shndx != SHN_UNDEF) break; }
+        for(; m < t.nsym; m++) { elf_sym(&t, m, &y); if(y.bind == STB_LOCAL && y.type <= STT_FUNC && y.shndx != SHN_UNDEF) break; }
+        if(k >= g.nsym || m >= t.nsym) break;
+        if(strcmp(x.name, y.name)) {
+            printf("  %s: local symbol %lu is %s, GNU's %s\n", what, m, y.name, x.name);
+            bad++;
+        }
+        k++;
+        m++;
+    }
     return bad;
 }
 
@@ -292,6 +319,15 @@ static const char *const pull_prog[] = { "k_main.obj", "libk.lib", NULL };
 static const char *const entry_prog[] = { "k_user.obj", "libstart.lib", NULL };
 static const char *const entry_first[] = { "libstart.lib", "k_user.obj", NULL };
 static const char *const biased_prog[] = { "b_tab.obj", NULL };
+static const char *const com_fn[] = { "q_main.obj", "libfn.lib", NULL };
+static const char *const com_kinds[] = { "q_kinds.obj", "libkinds.lib", NULL };
+static const char *const lib_early[] = { "q_start.obj", "libdef.lib", "q_tent.obj", NULL };
+static const char *const lib_late[] = { "q_start.obj", "q_tent.obj", "libdef.lib", NULL };
+static const char *const lib_same[] = { "q_m3.obj", "libdf.lib", NULL };
+static const char *const lib_before[] = { "q_m3.obj", "libdef.lib", "libf.lib", NULL };
+static const char *const lib_empty[] = { "q_start.obj", "libempty.lib", NULL };
+static const char *const gap_prog[] = { "q_gap.obj", NULL }, *const wcode_prog[] = { "q_wx.obj", NULL };
+static const char *const rozero_prog[] = { "q_rz.obj", NULL };
 static const char *const say_prog[] = { "s_start.obj", "s_main.obj", "libsay.lib", NULL };
 static const char *const hello[] = { "crt0.obj", "hello.obj", "libmini.lib", NULL };
 
@@ -345,6 +381,24 @@ static void test_links(void) {
     one_link("entry.gnu", entry_prog, 0, 0, NULL, 0, 0xf74b0170ul);
     one_link("entry-first.gnu", entry_first, 0, 0, NULL, 0, 0x3edefa14ul);
     one_link("biased.gnu", biased_prog, 0, 0, NULL, 0, 0xc7c8f849ul);
+    /* a common symbol and the libraries, as GNU's ld was measured (11/26/26): a function's member is never taken
+       for it (com-fn: the program's "int index;" and a library's index()); a member that defines it as data is,
+       of any section, with or without a type, absolute too, and one that calls it a function is not (com-kinds);
+       a library read before the common symbol appeared is not gone back to (lib-early, lib-before), one read
+       after it gives its member (lib-late), and so does the library whose own member brought the common symbol,
+       on its next walk (lib-same) */
+    one_link("com-fn.gnu", com_fn, 0, 0, NULL, 0, 0xf0b6a271ul);
+    one_link("com-kinds.gnu", com_kinds, 0, 0, NULL, 0, 0x8eec6fc0ul);
+    one_link("lib-early.gnu", lib_early, 0, 0, NULL, 0, 0xed7ce143ul);
+    one_link("lib-late.gnu", lib_late, 0, 0, NULL, 0, 0xe0c9903cul);
+    one_link("lib-same.gnu", lib_same, 0, 0, NULL, 0, 0xac2674c7ul);
+    one_link("lib-before.gnu", lib_before, 0, 0, NULL, 0, 0xdd7fe334ul);
+    one_link("lib-empty.gnu", lib_empty, 0, 0, NULL, 0, 0x9168a024ul);    /* an archive with nothing in it: libm.a */
+    /* corners of the layout: two headers at a hole of whole pages, the second aligned as its section; writable
+       code with the data; read-only zeroes after .bss */
+    one_link("gap.gnu", gap_prog, 0, 0, NULL, 0, 0x21138e3dul);
+    one_link("wcode.gnu", wcode_prog, 0, 0, NULL, 0, 0x1599813dul);
+    one_link("rozero.gnu", rozero_prog, 0, 0, NULL, 0, 0xa63b98eaul);
 }
 
 /* --- objects made here, byte by byte ------------------------------------------------------ */
@@ -514,6 +568,7 @@ static int link_bufs(const struct ld_opts *o, struct tc_buf *const *bufs, int n,
     struct tc_diag d;
     int i, r;
 
+    memset(in, 0, sizeof(in));
     for(i = 0; i < n; i++) {
         in[i].name = names[i];
         in[i].data = exact_copy(bufs[i]->p, bufs[i]->len);
@@ -1278,6 +1333,130 @@ static int is(const struct tc_buf *b, const char *text) {
     return b->p && !strcmp(b->p, text);
 }
 
+/* --- where things are in the file, and in the symbol table ----------------------------------- */
+
+/* field f (0 type, 4 offset, 8 address, 16 size in the file, 20 in memory, 24 rights, 28 alignment) of the
+   program's n-th header */
+static u32 header_word(const struct tc_buf *prog, unsigned n, unsigned f) {
+    const unsigned char *p = (const unsigned char *)prog->p;
+
+    if(prog->len < 52 || n >= tc_get16(p + 44) || tc_get32(p + 28) + (n + 1) * 32ul > prog->len) return U32_MAX;
+    return tc_get32(p + tc_get32(p + 28) + n * 32 + f);
+}
+
+/* sh_offset of the program's section of that name; U32_MAX when it has none */
+static u32 file_place(const struct tc_buf *prog, const char *name) {
+    struct elf_view v;
+    struct elf_sec sec;
+    unsigned i;
+
+    if(elf_open(&v, "program", prog->p, prog->len, NULL)) return U32_MAX;
+    for(i = 1; i < v.shnum; i++) {
+        elf_sec(&v, i, &sec);
+        if(!strcmp(sec.name, name)) return sec.offset;
+    }
+    return U32_MAX;
+}
+
+/* the number of the symbol of that name in the program's table; 0 when it has none */
+static u32 symbol_number(const struct tc_buf *prog, const char *name) {
+    struct elf_view v;
+    struct elf_sym y;
+    u32 i;
+
+    if(elf_open(&v, "program", prog->p, prog->len, NULL)) return 0;
+    for(i = 1; i < v.nsym; i++) {
+        elf_sym(&v, i, &y);
+        if(!strcmp(y.name, name)) return i;
+    }
+    return 0;
+}
+
+/* What the section headers and the program headers say about the file, each value GNU's (the kept programs are
+   held to them whole in test_links(); here each rule is written down once, so that a change to one is a failure
+   that names it and not only another checksum):
+     - a header with nothing in the file has the offset of its address within its page (0 for a .bss alone),
+       and its section the place its bytes would have had;
+     - zeroes at a header's end are said to be where that header's bytes end in the file, unaligned, however
+       many sections of them there are;
+     - a header's alignment is its most aligned section's when that is more than a page, and its bytes are
+       placed in the file by that. */
+static void test_file_places(void) {
+    struct ld_opts o;
+    struct tc_buf out;
+    struct said s;
+
+    memset(&o, 0, sizeof(o));
+    tc_buf_init(&out);
+    CHECK(link_names(&o, edge_a, &out, &s) == 0);               /* .text, and a .bss on a page of its own */
+    CHECK(header_word(&out, 1, 4) == 0 && header_word(&out, 1, 16) == 0 && header_word(&out, 1, 8) == TC_LD_BASE + 0x1000);
+    CHECK(file_place(&out, ".bss") == 0x2000 && header_word(&out, 1, 28) == 0x1000);
+    out.len = 0;
+    CHECK(link_names(&o, edge_c, &out, &s) == 0);               /* 15 bytes of code and data, then .bss at 0x10 */
+    CHECK(file_place(&out, ".bss") == 0x100f && header_word(&out, 0, 16) == 0xf && header_word(&out, 0, 20) == 0x38);
+    out.len = 0;
+    CHECK(link_names(&o, orphans, &out, &s) == 0);              /* .bss and .mybss after it: the same place */
+    CHECK(file_place(&out, ".bss") == 0x1034 && file_place(&out, ".mybss") == 0x1034);
+    out.len = 0;
+    CHECK(link_names(&o, edge_f, &out, &s) == 0);               /* data aligned to 8192 at 0x40001000 */
+    CHECK(header_word(&out, 1, 28) == 0x2000 && header_word(&out, 1, 4) == 0x3000 && file_place(&out, ".data") == 0x3000);
+    CHECK(header_word(&out, 0, 28) == 0x1000 && header_word(&out, 0, 4) == 0x1000);
+    out.len = 0;
+    CHECK(link_names(&o, gap_prog, &out, &s) == 0);             /* three headers: the hole is in neither */
+    CHECK(header_word(&out, 2, 8) == TC_LD_BASE + 0x4000 && header_word(&out, 2, 4) == 0x4000 && header_word(&out, 2, 28) == 0x4000);
+    CHECK(header_word(&out, 1, 16) == 4 && out.len < 0x5000);
+    tc_buf_free(&out);
+    CLEAN();
+}
+
+/* The shared symbols are in the program's table in the order the inputs first name them, whatever the entry is
+   called: asking for the entry before anything is read gives it no place. (GNU's order is its hash table's, so
+   no kept program can hold this; the order is written down here.) */
+static void test_symbol_order(void) {
+    static const unsigned char code[8] = { 0xb8, 0, 0, 0, 0, 0xc3, 0x90, 0x90 };
+    static const struct bsec sec[] = { { ".text", SHT_PROGBITS, AX, 1, code, 8 } };
+    static const struct bsym a_syms[] = { { "_start", 0, 0, STB_GLOBAL, STT_FUNC, 1 }, { "zeta", 0, 0, STB_GLOBAL, STT_NOTYPE, 0 },
+                                          { "alpha", 4, 0, STB_GLOBAL, STT_FUNC, 1 } };
+    static const struct bsym b_syms[] = { { "beta", 0, 0, STB_GLOBAL, STT_FUNC, 1 }, { "zeta", 2, 0, STB_GLOBAL, STT_FUNC, 1 },
+                                          { "entry2", 4, 0, STB_GLOBAL, STT_FUNC, 1 } };
+    static const struct brel rel[] = { { 1, 1, 2, R_386_32 } };
+    static const char *const want[] = { "_start", "zeta", "alpha", "beta", "entry2" };
+    struct tc_buf a, b, out, *list[2];
+    struct ld_opts o;
+    struct said s;
+    unsigned k;
+    int pass;
+
+    tc_buf_init(&a);
+    tc_buf_init(&b);
+    tc_buf_init(&out);
+    build(&a, sec, 1, a_syms, 3, rel, 1, NULL);
+    build(&b, sec, 1, b_syms, 3, NULL, 0, NULL);
+    list[0] = &a;
+    list[1] = &b;
+    for(pass = 0; pass < 2; pass++) {                           /* the entry _start, then the entry entry2 */
+        memset(&o, 0, sizeof(o));
+        o.entry = pass ? "entry2" : NULL;
+        out.len = 0;
+        CHECK(link_bufs(&o, list, 2, &out, &s) == 0 && s.n == 0);
+        for(k = 0; k < 5; k++) CHECK(symbol_number(&out, want[k]) == k + 1);
+    }
+    /* the kept programs the review named: other_entry stays the fifteenth symbol, and user comes before _start */
+    memset(&o, 0, sizeof(o));
+    o.gc_sections = 1;
+    o.entry = "other_entry";
+    out.len = 0;
+    CHECK(link_names(&o, multi, &out, &s) == 0 && symbol_number(&out, "other_entry") == 15);
+    memset(&o, 0, sizeof(o));
+    out.len = 0;
+    CHECK(link_names(&o, entry_prog, &out, &s) == 0 && symbol_number(&out, "user") && symbol_number(&out, "_start"));
+    CHECK(symbol_number(&out, "user") < symbol_number(&out, "_start"));
+    tc_buf_free(&a);
+    tc_buf_free(&b);
+    tc_buf_free(&out);
+    CLEAN();
+}
+
 /* --- libraries and what is not yet defined ------------------------------------------------- */
 
 /* the first object and a library of one member (member.o), each made by build_x(), linked in that order (or the
@@ -1720,6 +1899,71 @@ static void test_map_steps(void) {
     CLEAN();
 }
 
+/* Sections of names of their own are put in the order in which each first has something kept. Looking that up
+   for every comparison of the sort walked the inputs --gc-sections had dropped again and again: 1,024 such
+   sections given by 400 objects, none of them reached, were 200 million steps. It is looked up once a section,
+   and ld_steps counts the walk and the sort. */
+static void test_order_steps(void) {
+    enum { SECTIONS = 1024, OBJECTS = 400 };
+    static const unsigned char code[8] = { 0xc3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+    static char names[SECTIONS][8];
+    static const struct bsec start_sec[] = { { ".text.startup", SHT_PROGBITS, AX, 1, code, 8 } };
+    static const struct bsym start_sym[] = { { "_start", 0, 1, STB_GLOBAL, STT_FUNC, 1 } };
+    struct bsec *secs = calloc(SECTIONS, sizeof(*secs));
+    struct ld_input *in = calloc(OBJECTS + 1, sizeof(*in));
+    struct tc_buf start, part, out;
+    struct ld_opts o;
+    struct tc_diag d;
+    struct said s;
+    void *copy_start, *copy_part;
+    unsigned i;
+
+    for(i = 0; i < SECTIONS; i++) {
+        snprintf(names[i], sizeof(names[i]), "own%u", i);
+        secs[i].name = names[i];
+        secs[i].type = SHT_PROGBITS;
+        secs[i].flags = SHF_ALLOC;
+        secs[i].align = 1;
+        secs[i].size = 1;
+    }
+    tc_buf_init(&start);
+    tc_buf_init(&part);
+    tc_buf_init(&out);
+    build(&start, start_sec, 1, start_sym, 1, NULL, 0, NULL);
+    build(&part, secs, SECTIONS, NULL, 0, NULL, 0, NULL);
+    copy_start = exact_copy(start.p, start.len);
+    copy_part = exact_copy(part.p, part.len);
+    in[0].name = "start.o";
+    in[0].data = copy_start;
+    in[0].len = start.len;
+    for(i = 1; i <= OBJECTS; i++) {                     /* the same object 400 times: it defines no symbol */
+        in[i].name = "part.o";
+        in[i].data = copy_part;
+        in[i].len = part.len;
+    }
+    memset(&o, 0, sizeof(o));
+    o.gc_sections = 1;
+    diag_init(&d, &s);
+    ld_steps = 0;
+    CHECK(ld_run(&o, in, OBJECTS + 1, &out, &d) == 0 && s.n == 0);
+    CHECK(ld_steps < 4ul * SECTIONS * OBJECTS);
+    if(ld_steps >= 4ul * SECTIONS * OBJECTS) printf("  %lu steps to order %d sections of %d objects\n", ld_steps, SECTIONS, OBJECTS);
+    /* and with everything kept, the order is the one they were given in */
+    o.gc_sections = 0;
+    out.len = 0;
+    ld_steps = 0;
+    CHECK(ld_run(&o, in, 3, &out, &d) == 0 && s.n == 0 && ld_steps < 4ul * SECTIONS * 2 + 100);
+    CHECK(file_place(&out, "own0") < file_place(&out, "own1") && file_place(&out, "own1022") < file_place(&out, "own1023"));
+    free(copy_start);
+    free(copy_part);
+    free(secs);
+    free(in);
+    tc_buf_free(&start);
+    tc_buf_free(&part);
+    tc_buf_free(&out);
+    CLEAN();
+}
+
 /* --- names from a file on their way to a terminal ----------------------------------------- */
 
 /* A member, a symbol and a section named with an escape sequence that clears the screen: ar, nm and ld print
@@ -1800,6 +2044,142 @@ static void test_escaped_names(void) {
     tc_buf_free(&out);
     tc_buf_free(&map);
     tc_buf_free(&said);
+    CLEAN();
+}
+
+/* nm's letter for zeroes is b whatever the section's rights, and t for code even when it is zeroes: GNU nm's
+   letters, measured (a read-only section of zeroes is what the kept program rozero has) */
+static void test_nm_zeroes(void) {
+    static const struct bsec secs[] = { { "rozero", SHT_NOBITS, SHF_ALLOC, 1, NULL, 4 }, { "zw", SHT_NOBITS, AW, 1, NULL, 4 },
+                                        { "zx", SHT_NOBITS, AX, 1, NULL, 4 }, { "ro", SHT_PROGBITS, SHF_ALLOC, 1, NULL, 4 } };
+    static const struct bsym syms[] = { { "a_ro", 0, 0, STB_GLOBAL, STT_NOTYPE, 1 }, { "b_w", 0, 0, STB_GLOBAL, STT_NOTYPE, 2 },
+                                        { "c_x", 0, 0, STB_GLOBAL, STT_NOTYPE, 3 }, { "d_r", 0, 0, STB_GLOBAL, STT_NOTYPE, 4 } };
+    struct tc_buf o, text;
+    struct nm_opts no;
+    struct tc_diag d;
+    struct said s;
+
+    tc_buf_init(&o);
+    tc_buf_init(&text);
+    build(&o, secs, 4, syms, 4, NULL, 0, NULL);
+    memset(&no, 0, sizeof(no));
+    diag_init(&d, &s);
+    CHECK(nm_list(&no, "z.o", o.p, o.len, 0, &text, &d) == 0 && s.n == 0 && tc_buf_terminate(&text) == 0);
+    CHECK(is(&text, "00000000 B a_ro\n00000000 B b_w\n00000000 T c_x\n00000000 R d_r\n"));
+    if(text.p && !is(&text, "00000000 B a_ro\n00000000 B b_w\n00000000 T c_x\n00000000 R d_r\n")) printf("  nm: %s", text.p);
+    tc_buf_free(&o);
+    tc_buf_free(&text);
+    CLEAN();
+}
+
+/* SurfOS's console draws UTF-8, and a terminal that does takes U+009B, one character, for the start of an escape
+   sequence as it takes ESC [. So a name's bytes go through only as well-formed UTF-8 of characters that are no
+   controls: C0, DEL, C1 (the byte alone, or U+0080 to U+009F encoded) and every byte that is part of no
+   well-formed sequence are written \xNN. */
+static void test_escaped_utf8(void) {
+    static const struct { const char *raw, *shown; } cases[] = {
+        { "plain_name.1", "plain_name.1" },
+        { "caf\xc3\xa9", "caf\xc3\xa9" },                               /* U+00E9, two bytes: as it is */
+        { "\xe2\x89\x8b" "wave", "\xe2\x89\x8b" "wave" },             /* U+224B, three */
+        { "\xf0\x9f\x8c\x8a", "\xf0\x9f\x8c\x8a" },                 /* U+1F30A, four */
+        { "l\x1b\x07\x9bt", "l\\x1b\\x07\\x9bt" },                 /* the review's symbol: C0, and a C1 byte alone */
+        { "a\xc2\x9b" "2J", "a\\xc2\\x9b" "2J" },                     /* U+009B in UTF-8: CSI in one character */
+        { "\xc2\x80\xc2\x9f\xc2\xa0", "\\xc2\\x80\\xc2\\x9f\xc2\xa0" },   /* U+0080, U+009F; U+00A0 is no control */
+        { "x\x7fy", "x\\x7fy" },
+        { "\xc0\x80", "\\xc0\\x80" },                                 /* overlong forms */
+        { "\xe0\x80\x80", "\\xe0\\x80\\x80" },
+        { "\xf0\x80\x80\x80", "\\xf0\\x80\\x80\\x80" },
+        { "\xed\xa0\x80", "\\xed\\xa0\\x80" },                     /* a surrogate */
+        { "\xf4\x90\x80\x80", "\\xf4\\x90\\x80\\x80" },         /* past U+10FFFF */
+        { "\xf5\x80\x80\x80", "\\xf5\\x80\\x80\\x80" },
+        { "a\x80z", "a\\x80z" },                                         /* a continuation byte alone */
+        { "a\xc3", "a\\xc3" },                                           /* cut before its second byte */
+        { "a\xe2\x89", "a\\xe2\\x89" },
+        { "\xc3(", "\\xc3(" },                                           /* a lead byte and no continuation */
+        { "\xff\xfe", "\\xff\\xfe" },
+    };
+    static const unsigned char code[8] = { 0xb8, 0, 0, 0, 0, 0xc3, 0x90, 0x90 };
+    static const struct bsec secs[] = { { ".text", SHT_PROGBITS, AX, 1, code, 8 } };
+    static const struct bsym syms[] = { { "_start", 0, 0, STB_GLOBAL, STT_FUNC, 1 }, { "l\x1b\x07\x9bt", 4, 0, STB_GLOBAL, STT_FUNC, 1 },
+                                        { "caf\xc3\xa9", 5, 0, STB_GLOBAL, STT_FUNC, 1 },
+                                        { "gone\xc2\x9b", 0, 0, STB_GLOBAL, STT_NOTYPE, 0 } };
+    static const struct brel rels[] = { { 1, 1, 4, R_386_32 } };
+    struct tc_buf o, ar, out, map, b;
+    struct ar_file f;
+    struct ld_input in[1];
+    struct ld_opts lo;
+    struct nm_opts no;
+    struct tc_diag d;
+    struct said s;
+    char text[80];
+    unsigned i;
+    size_t n;
+
+    tc_buf_init(&b);
+    for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        n = elf_escape(text, sizeof(text), cases[i].raw, strlen(cases[i].raw));
+        CHECK(n == strlen(cases[i].shown) && !strcmp(text, cases[i].shown));
+        if(strcmp(text, cases[i].shown)) printf("  case %u: %s\n", i, text);
+        b.len = 0;
+        elf_put_name(&b, cases[i].raw, strlen(cases[i].raw));
+        CHECK(b.len == strlen(cases[i].shown) && !memcmp(b.p, cases[i].shown, b.len));
+    }
+    /* what does not fit is cut between characters: never half of one, and never half an escape */
+    CHECK(elf_escape(text, 7, "caf\xc3\xa9\xc3\xa9", 7) == 5 && !strcmp(text, "caf\xc3\xa9"));
+    CHECK(elf_escape(text, 6, "ab\x1b\x1b", 4) == 2 && !strcmp(text, "ab"));
+    CHECK(elf_escape(text, 7, "ab\x1b\x1b", 4) == 6 && !strcmp(text, "ab\\x1b"));
+    tc_buf_free(&b);
+
+    /* through the tools: ar's listings of a member named with U+009B, nm, ld's map and a message */
+    tc_buf_init(&o);
+    tc_buf_init(&ar);
+    tc_buf_init(&out);
+    tc_buf_init(&map);
+    build(&o, secs, 1, syms, 3, NULL, 0, NULL);
+    f.name = "m\xc2\x9b" "1";
+    f.data = o.p;
+    f.len = o.len;
+    diag_init(&d, &s);
+    CHECK(ar_update(AR_OP_REPLACE, "u.a", NULL, 0, &f, 1, 1, &ar, &out, &d) == 0 && tc_buf_terminate(&out) == 0);
+    CHECK(is(&out, "a - m\\xc2\\x9b" "1\n"));
+    out.len = 0;
+    CHECK(ar_list("u.a", ar.p, ar.len, NULL, 0, 0, &out, &d) == 0 && tc_buf_terminate(&out) == 0 && is(&out, "m\\xc2\\x9b" "1\n"));
+    out.len = 0;
+    CHECK(ar_list("u.a", ar.p, ar.len, NULL, 0, 1, &out, &d) == 0 && tc_buf_terminate(&out) == 0 && has(&out, " 1970 m\\xc2\\x9b" "1\n"));
+    out.len = 0;
+    CHECK(ar_print("u.a", ar.p, ar.len, NULL, 0, 1, &out, &d) == 0 && out.len > 22 && !memcmp(out.p, "\n<m\\xc2\\x9b" "1>\n\n\177ELF", 19));
+    memset(&no, 0, sizeof(no));
+    out.len = 0;
+    CHECK(nm_list(&no, "u.a", ar.p, ar.len, 0, &out, &d) == 0 && tc_buf_terminate(&out) == 0);
+    CHECK(is(&out, "\nm\\xc2\\x9b" "1:\n00000000 T _start\n00000005 T caf\xc3\xa9\n00000004 T l\\x1b\\x07\\x9bt\n"));
+    if(out.p && !is(&out, "\nm\\xc2\\x9b" "1:\n00000000 T _start\n00000005 T caf\xc3\xa9\n00000004 T l\\x1b\\x07\\x9bt\n")) printf("  nm: %s", out.p);
+    memset(&lo, 0, sizeof(lo));
+    lo.map = &map;
+    in[0].name = "u.a";
+    in[0].data = ar.p;
+    in[0].len = ar.len;
+    out.len = 0;
+    CHECK(ld_run(&lo, in, 1, &out, &d) == 0 && s.n == 0 && tc_buf_terminate(&map) == 0);
+    CHECK(has(&map, " l\\x1b\\x07\\x9bt\n") && has(&map, " caf\xc3\xa9\n") && has(&map, " u.a(m\\xc2\\x9b" "1)\n") &&
+          map.p && !memchr(map.p, 0x9b, map.len) && !memchr(map.p, 033, map.len));
+    o.len = 0;
+    ar.len = 0;
+    out.len = 0;
+    build(&o, secs, 1, syms, 4, rels, 1, NULL);
+    f.data = o.p;
+    f.len = o.len;
+    CHECK(ar_update(AR_OP_REPLACE, "u.a", NULL, 0, &f, 1, 0, &ar, NULL, &d) == 0);
+    in[0].data = ar.p;
+    in[0].len = ar.len;
+    lo.map = NULL;
+    diag_init(&d, &s);
+    CHECK(ld_run(&lo, in, 1, &out, &d) == 1 && s.n == 1);
+    CHECK(strstr(s.text, "u.a(m\\xc2\\x9b" "1): error: in function '_start': undefined reference to 'gone\\xc2\\x9b'"));
+    CHECK(!strchr(s.text, 0x9b) && !strchr(s.text, 033));
+    tc_buf_free(&o);
+    tc_buf_free(&ar);
+    tc_buf_free(&out);
+    tc_buf_free(&map);
     CLEAN();
 }
 
@@ -2442,6 +2822,8 @@ int main(int argc, char **argv) {
     if(argc > 2) rnd_state = (u32)(strtoul(argv[2], NULL, 0) & U32_MAX) | 1;    /* other damage: test_ld long SEED */
 
     test_links();
+    test_file_places();
+    test_symbol_order();
     test_relocations();
     test_symbols();
     test_damaged();
@@ -2456,7 +2838,10 @@ int main(int argc, char **argv) {
     test_symbols_outside();
     test_colliding_names();
     test_map_steps();
+    test_order_steps();
     test_escaped_names();
+    test_escaped_utf8();
+    test_nm_zeroes();
     test_archives();
     test_bad_archives();
     test_nm();

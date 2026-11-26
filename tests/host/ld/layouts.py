@@ -9,7 +9,8 @@ their own, alignments, program headers. The kept fixtures hold each rule once. T
 of: one to three objects in assembly, each with up to eight sections drawn from the names user.ld knows, names it
 does not, and names it throws away, of sizes from 0 to 5000 and alignments from 1 to 65536, with a global symbol
 in each and words that refer to symbols of other sections; the first object has _start. Each is linked with and
-without --gc-sections by both linkers, and elfcmp.py compares: addresses, bytes, program headers, every symbol.
+without --gc-sections by both linkers, and elfcmp.py compares: addresses, bytes, places in the file, program
+headers with their alignment, every symbol.
 oracle.py runs seeds 1 to 100 wherever GNU's tools are (make unittest in the image).
 
 One thing is kept out on purpose: a section of zeroes (@nobits) is never empty here. With --gc-sections GNU's ld

@@ -7,15 +7,20 @@
 nothing with the linker's C, and held against each other:
 
   - the entry point;
-  - every section a program loads: its name, address, size, kind (bytes or zeroes), rights, and its bytes;
-  - every program header: address, sizes in the file and in memory, rights; and in the linker's file, that each
-    one's place in the file is its address modulo a page;
+  - every section a program loads: its name, address, size, kind (bytes or zeroes), rights, its bytes, and the
+    place in the file its header gives (sh_offset), for a section of zeroes too;
+  - every program header: address, sizes in the file and in memory, rights, its alignment and its place in the
+    file (p_offset), which for a header with no bytes in the file is GNU's too; and in the linker's file, that each one's place in
+    the file is its address modulo a page;
   - every symbol GNU's ld placed (functions, objects, labels; local and global): the same name has the same
     address, size, type, binding and section. Local names can repeat (two files' static functions), so the
-    symbols are compared as a multiset.
+    symbols are compared as a multiset;
+  - the order of the local symbols in the table, which is the objects' and their own order in both linkers.
 
-What is not compared: debug sections (this linker carries none over), the order of the symbol table, and
-symbols of sections (GNU's ld keeps some; they name nothing).
+What is not compared: debug sections (this linker carries none over), symbols of sections (GNU's ld keeps some;
+they name nothing), and the order of the shared symbols against GNU's: GNU's ld writes them in the order of its
+hash table, which no rule seen from outside gives. This linker's order is the order in which the inputs first
+name each symbol, and tests/host/test_ld.c holds that with programs whose order is written down.
 
 GNU's ld joins equal strings of sections marked for merging (.rodata.str1.1); this linker places them as they
 are. tests/host/ld/tcld.py and mkfix.sh therefore give GNU's ld copies of the objects with those marks taken off
@@ -57,7 +62,7 @@ class Elf:
         for i in range(phnum):
             t, off, vaddr, _, filesz, memsz, flags, align = struct.unpack_from('<8I', d, phoff + i * phentsize)
             if t == PT_LOAD:
-                self.segments.append(dict(offset=off, addr=vaddr, filesz=filesz, memsz=memsz, flags=flags))
+                self.segments.append(dict(offset=off, addr=vaddr, filesz=filesz, memsz=memsz, flags=flags, align=align))
         self.symbols = []
         for s in self.sections:
             if s['type'] != SHT_SYMTAB:
@@ -105,7 +110,7 @@ def compare(gnu_path, tc_path, commons=False):
         if a['name'] != b['name']:
             continue
         rights = SHF_WRITE | SHF_ALLOC | SHF_EXEC
-        for key in ('addr', 'size'):
+        for key in ('addr', 'size', 'offset'):
             if a[key] != b[key] and not (commons and key == 'size' and a['name'] == '.bss'):
                 bad.append(f"{a['name']}: {key} GNU 0x{a[key]:x}, ours 0x{b[key]:x}")
         if (a['type'] == SHT_NOBITS) != (b['type'] == SHT_NOBITS):
@@ -118,14 +123,21 @@ def compare(gnu_path, tc_path, commons=False):
             bad.append(f"{a['name']}: the bytes differ from 0x{a['addr'] + at:x} on "
                        f"(GNU {x[at:at + 8].hex()}, ours {y[at:at + 8].hex()})")
 
-    key = lambda s: (s['addr'], s['filesz'], 0 if commons else s['memsz'], s['flags'])
+    key = lambda s: (s['addr'], s['filesz'], 0 if commons else s['memsz'], s['flags'], s['offset'], s['align'])
     if [key(s) for s in g.segments] != [key(s) for s in t.segments]:
-        show = lambda e: [f"0x{s['addr']:x}+0x{s['filesz']:x}/0x{s['memsz']:x} {s['flags']}" for s in e.segments]
+        show = lambda e: [f"0x{s['addr']:x}+0x{s['filesz']:x}/0x{s['memsz']:x} {s['flags']} at 0x{s['offset']:x} align 0x{s['align']:x}"
+                          for s in e.segments]
         bad.append(f'program headers: GNU {show(g)}, ours {show(t)}')
     for s in t.segments:
         if (s['offset'] - s['addr']) % 4096:
             bad.append(f"program header at 0x{s['addr']:x}: its place in the file, 0x{s['offset']:x}, is not its "
                        'address modulo a page')
+
+    local = lambda e: [(n, v, size, typ, sec) for n, v, size, typ, bind, sec in e.placed() if bind == 0]
+    gl, tl = local(g), local(t)
+    if gl != tl and sorted(gl) == sorted(tl):           # (when they are not the same symbols, that is said below)
+        at = next(i for i in range(len(gl)) if gl[i] != tl[i])
+        bad.append(f"local symbols: the same, in another order from number {at} on (GNU {gl[at][0]}, ours {tl[at][0]})")
 
     gp, tp = sorted(g.placed()), sorted(t.placed())
     if commons:                                         # a place inside .bss may differ: the address is left out

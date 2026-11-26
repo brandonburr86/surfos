@@ -37,7 +37,8 @@ gcc $CF -O2 -g -c $SRC/m_util.c -o $W/m_util.o                                  
 gcc -m32 -march=i486 -ffreestanding -fno-builtin -nostdlib -nostdinc -fno-pie -fno-pic -fno-stack-protector \
     -fno-asynchronous-unwind-tables -fcf-protection=none -O0 -c $SRC/m_strong.c -o $W/m_strong.o     # plain sections
 for f in start m_asm o_start o_body o_more c_body c_more e_got e_group n_start x_a x_b x_c x_d x_e x_f s_start s_say \
-         x_pa x_pb x_z8 k_main k_def k_weak k_common k_user k_start b_tab; do
+         x_pa x_pb x_z8 k_main k_def k_weak k_common k_user k_start b_tab \
+         q_main q_strfn q_kinds q_tn q_do q_df q_ab q_start q_tent q_def q_m3 q_f q_gap q_wx q_rz; do
     gcc $AF -c $SRC/$f.S -o $W/$f.o
 done
 gcc -m64 -ffreestanding -fno-pie -c $SRC/l_unused.c -o $W/e_x64.o               # an object for another machine
@@ -48,12 +49,16 @@ gcc -m64 -ffreestanding -fno-pie -c $SRC/l_unused.c -o $W/e_x64.o               
         && ar rcsD mixed.a notes.txt l_a.o odd.txt a_very_long_member_name_indeed.o \
         && ar rcSD noindex.a l_a.o l_unused.o l_c.o a_very_long_member_name_indeed.o \
         && cp s_say.o say.o && cp s_unused.o unused.o && ar rcsD libsay.a unused.o say.o && rm say.o unused.o \
-        && ar rcsD libk.a k_weak.o k_common.o k_def.o && ar rcsD libstart.a l_unused.o k_start.o )
+        && ar rcsD libk.a k_weak.o k_common.o k_def.o && ar rcsD libstart.a l_unused.o k_start.o \
+        && ar rcsD libfn.a q_strfn.o && ar rcsD libkinds.a q_tn.o q_do.o q_df.o q_ab.o \
+        && ar rcsD libdef.a q_def.o && ar rcsD libdf.a q_def.o q_f.o && ar rcsD libf.a q_f.o \
+        && ar rcsD libempty.a )
 
 # what GNU's ld is given: the same files with the merge marks off
 mkdir $W/g
 for f in $W/*.o $W/*.a; do
-    objcopy --set-section-flags '.rodata*=alloc,readonly,data' $f $W/g/$(basename $f) 2> /dev/null   # (text members)
+    objcopy --set-section-flags '.rodata*=alloc,readonly,data' $f $W/g/$(basename $f) 2> /dev/null ||
+        cp $f $W/g/$(basename $f)               # (text members; an archive with nothing in it)
 done
 G=$W/g
 LD="ld -m elf_i386 -nostdlib -T user/user.ld"
@@ -73,6 +78,18 @@ $LD -o $OUT/pull.gnu $G/k_main.o $G/libk.a                                     #
 $LD -o $OUT/entry.gnu $G/k_user.o $G/libstart.a                                # the start file from a library
 $LD -o $OUT/entry-first.gnu $G/libstart.a $G/k_user.o
 $LD -o $OUT/biased.gnu $G/b_tab.o                                              # symbols outside their section
+# a common symbol and the libraries (11/26/26): never a function's member; never a library read before it
+$LD -o $OUT/com-fn.gnu $G/q_main.o $G/libfn.a
+$LD -o $OUT/com-kinds.gnu $G/q_kinds.o $G/libkinds.a 2> /dev/null              # (warnings: the alignments)
+$LD -o $OUT/lib-early.gnu $G/q_start.o $G/libdef.a $G/q_tent.o
+$LD -o $OUT/lib-late.gnu $G/q_start.o $G/q_tent.o $G/libdef.a
+$LD -o $OUT/lib-same.gnu $G/q_m3.o $G/libdf.a
+$LD -o $OUT/lib-before.gnu $G/q_m3.o $G/libdef.a $G/libf.a
+$LD -o $OUT/lib-empty.gnu $G/q_start.o $G/libempty.a                           # a library with nothing in it (libm.a)
+# corners of the layout, each held to GNU's ld
+$LD -o $OUT/gap.gnu $G/q_gap.o                                                 # a hole of whole pages: two headers
+$LD -o $OUT/wcode.gnu $G/q_wx.o 2> /dev/null                                   # writable code: with the data
+$LD -o $OUT/rozero.gnu $G/q_rz.o                                               # read-only zeroes: after .bss
 for c in a b c d e f; do                        # one object each: which of user.ld's sections are empty
     $LD -o $OUT/edge-$c.gnu $G/x_$c.o 2> /dev/null
 done
