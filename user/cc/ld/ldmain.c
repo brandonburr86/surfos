@@ -137,7 +137,7 @@ int main(int argc, char **argv) {
                 !strcmp(a, "--start-group") || !strcmp(a, "--end-group") || !strcmp(a, "-(") || !strcmp(a, "-)") ||
                 !strcmp(a, "-melf_i386")) ;             /* what a link line for GNU's ld carries, and is so here anyway */
         else if(!strcmp(a, "-r") || !strcmp(a, "--relocatable")) {
-            fprintf(stderr, "ld: -r: objects are not joined into an object here; ar makes a library of them\n");
+            fprintf(stderr, "ld: %s: objects are not joined into an object here; ar makes a library of them\n", a);
             goto done;
         }
         else if(!strcmp(a, "-e") || !strcmp(a, "--entry") || !strcmp(a, "-entry")) {

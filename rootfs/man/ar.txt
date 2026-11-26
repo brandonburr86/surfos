@@ -47,8 +47,9 @@ DESCRIPTION
     it defines. Other files are members like any, and nothing is
     said.
 
-    A member's name is printed with any control character in it
-    written as \xNN, and x does not write a member with such a name.
+    A member's name is printed with every control character in it
+    written as \xNN, and every byte that is not part of well-formed
+    UTF-8; x does not write a member with such a name.
 
     What ar does not do: the letters m, q and u, positions (a, b,
     i), thin archives, members' dates and owners. They are refused.
