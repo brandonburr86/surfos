@@ -34,7 +34,7 @@ What it does: macros `= := ::= ?= += !=`, `$(X)`, `${X}`, `$X`, `$(X:a=b)` and `
 (`$($(X))`), `define ... endef`, `override`, `export`/`unexport`, `undefine`; the automatic `$@ $< $^ $+ $? $* $|` and
 their `D`/`F` forms; rules with several targets, prerequisites after `|`, a command after `;`, wildcards in names; `%`
 pattern rules with chains, static pattern rules (`a.o b.o: %.o: %.c`), the old suffix rules; `.PHONY .SUFFIXES .DEFAULT
-.SILENT .IGNORE .DELETE_ON_ERROR .PRECIOUS .EXPORT_ALL_VARIABLES` (and `.SECONDARY .INTERMEDIATE .NOTPARALLEL .POSIX`
+.SILENT .IGNORE .DELETE_ON_ERROR .PRECIOUS .EXPORT_ALL_VARIABLES .SECONDARY .INTERMEDIATE` (and `.NOTPARALLEL .POSIX`
 taken without effect); `include`, `-include`, `sinclude`; `ifeq ifneq ifdef ifndef else endif` with `else ifeq`; the
 functions `subst patsubst strip findstring filter filter-out sort word wordlist words firstword lastword dir notdir suffix
 basename addsuffix addprefix join wildcard foreach if or and call origin flavor value shell error warning info`; the
@@ -84,9 +84,9 @@ follows one in a makefile is too often its echo (a tab line after a rule that wa
 the line, never something silently ignored that changes what the program means") is kept here. Refused with the line:
 rules with `::`, a macro for one target (`target: NAME = value`), several pattern targets in one rule, `vpath`, `override
 define`, `.ONESHELL`, `.SECONDEXPANSION`, the functions `eval file realpath abspath let intcmp guile`, and `-t` (nothing
-can set a file's time). Taken without effect, because they do not change what is built here: `.SECONDARY`,
-`.INTERMEDIATE` (nothing is ever deleted), `.NOTPARALLEL`, `.POSIX`, `-j` (one command at a time is always a correct
-build). Not known at all, and said in the page: `VPATH` (a macro like any other: the build then stops with "No rule to
+can set a file's time). Taken without effect, because they do not change what is built here: `.NOTPARALLEL`, `.POSIX`,
+`-j` (one command at a time is always a correct build). (`.SECONDARY` and `.INTERMEDIATE` were among these until the
+chain files of the third fix round: they change what is built, and now do.) Not known at all, and said in the page: `VPATH` (a macro like any other: the build then stops with "No rule to
 make target"), archive members `lib(x.o)`. `SHELL` is the shell the commands run through and cannot be changed.
 
 **The commands' environment.** A macro from the environment is a *simple* macro: its value is not expanded (GNU's
@@ -109,9 +109,8 @@ whose target matches, the one whose `%` matched least first, then the first in t
 the first); `%`-alone rules only for a target searched for itself, with no known suffix, that no other pattern matches;
 first a rule whose prerequisites all exist or ought to exist, then one whose missing prerequisites another rule can make,
 no rule twice in a chain. Files in the middle of a chain are **not** deleted afterwards (GNU prints `rm x.c`): nothing
-`make` did not write is removed. They are files like any other here, so one that is missing is made, and what is made
-from it after it; GNU make leaves a missing one alone while what is made from it is up to date ("The third fix round",
-what is left open).
+`make` did not write is removed. One that is missing is not made for its own sake, as in GNU make ("Chain files", after
+the third fix round).
 
 **`makefile` and `Makefile`** (and since the fix round `GNUmakefile` before them). On FAT the two are one file. `main.c` reads the folder and takes the spelling that is
 there (`makefile` first, as POSIX orders them), so `MAKEFILE_LIST` and the messages name the file as it is called; any
@@ -171,7 +170,7 @@ and a make started by a make say "Entering directory"; of two pattern rules the 
 
 ## The tests
 
-**`tests/host/test_make.c`** (21,047 checks; `make unittest`): the files but `main.c` against files, a clock and
+**`tests/host/test_make.c`** (23,279 checks; `make unittest`): the files but `main.c` against files, a clock and
 commands of the test's own. The time rule at older, equal and newer; `$?`; the wait (4 waits for a two-level build of
 fresh sources, none when commands take their time, 3 for a clock that stands still, none under `-n` and `-q`), and that
 the second make then does nothing; the bare rule's repeat under `--no-wait`; a prerequisite ahead of the clock, said
@@ -179,14 +178,15 @@ once; failures with and without `-k` and `-i`, a command that cannot start, no r
 `.DELETE_ON_ERROR`; the commands' environment; `-p`; 34 makefiles that are refused or mistaken, each with its file and
 line; every limit; four runs with every allocation refused in turn; the reviews' findings, each one (`test_review()`,
 `test_review2()`, `test_review3()`: the rule search's written-out cases with GNU make's answers, the shapes and their
-step counts, both nets, a file system that folds case and one that does not);
-the command line and `MAKEFLAGS` there and back; the matchers and the sort; 17,700 makefiles of the corpus damaged at
+step counts, both nets, a file system that folds case and one that does not; `test_chain()`: files in the middle of a
+chain under SurfOS's rule for times);
+the command line and `MAKEFLAGS` there and back; the matchers and the sort; 19,900 makefiles of the corpus damaged at
 random and 2,000 made of pieces of the language in any order. Under the Mac's sanitizers (address and undefined) by hand,
-as its header says: clean, also with `long` (20 times the damaged makefiles: 395,347 checks).
+as its header says: clean, also with `long` (20 times the damaged makefiles: 439,379 checks).
 
 **`tests/test_make.py`** (`make unittest`): the host tool against GNU make, process against process, on the corpus: the
 same files with the same times and the same command line, then the same standard output, status and files afterwards.
-**181 cases; 351 runs against GNU make 4.3 in the devenv, 325 against 3.81 on the Mac (14 cases need 4): none differ.**
+**203 cases; 424 runs against GNU make 4.3 in the devenv, 398 against 3.81 on the Mac (14 cases need 4): none differ.**
 The test drives the times so that neither the rule nor the wait shows: files start 10 seconds apart; after every run the
 files that run wrote are set 10 seconds apart again in the order the oracle wrote them, in both folders alike; this make
 runs with `--no-wait`. Standard error is not compared (the wording is each make's own), only that this make says
@@ -382,7 +382,8 @@ itself:
 250 makefiles of pattern rules made from numbers (chains, circles between rules, several rules for one pattern, rules
 for any name, a suffix inside a suffix, prefixes under GNU 4, files there at random, the goals in either order), each run
 with `-n` and for real, where earlier commands make files that later searches find. For every run: the same status,
-and every target GNU make makes is made here by the same rule from the same prerequisites. `--generated N --first SEED`
+and the same targets made, each by the same rule from the same prerequisites (since "Chain files" below; until then a
+target only this make made was counted and let pass). `--generated N --first SEED`
 runs more: 1,750 against 4.3 and 1,750 against 3.81 (without prefix rules: 3.81 does not order by the stem), each twice:
 no difference. A search changed on purpose is caught: by the generated makefiles when a rule left lower down is kept
 over one taken higher up (2 of the 250); by the written-out cases `search-left-behind*` and `search-impossible` when a
@@ -443,15 +444,8 @@ as's: `make -n`, since this branch has no cc).
 
 **Left open, with what was measured.**
 
-- *A missing file in the middle of a chain is made here; GNU make leaves it* while what is made from it is up to date
-  (its manual says so too: this is this make's own, the other side of not deleting such files, which the first review
-  accepted). `all: x.c`, `%.c: %.b`, `%.b: %.a`, a file `x.a`: after one build, remove `x.b`: GNU make has nothing to
-  do, this make makes `x.b` and `x.c` again. It also shows where a file exists that some rule could make from a chain
-  that was never built. It is the only difference from GNU make left in the generated makefiles: in 204 of 3,500 runs
-  against 3.81 this make made more than GNU make did (`tests/test_make.py` counts them and says so), and in 1,200 of
-  those runs looked at one by one (`build/`, not kept) every such target was a file no makefile line or goal names, or
-  made from one. Doing it GNU's way is a change to `update()`, not to the search, and to the accepted decision beside
-  it, so it is put to the integrator rather than done here.
+- *A missing file in the middle of a chain was made here and left by GNU make.* Put to the integrator, who decided
+  for GNU's way: done, "Chain files" below.
 - GNU make deletes the middle files and says `rm`; it remakes a makefile and an included file and reads again; its list
   of built-in rules is longer. As before.
 - `MK_GRAPH_DEPTH`, 200 levels of prerequisites below one target, is unchanged: a chain of 1,500 pattern rules is found
@@ -460,6 +454,60 @@ as's: `make -n`, since this branch has no cc).
 **The gates of the third fix round** run on the commit that holds this account, the branch's tip; their lines (checks
 counted, exit codes) are in the round's report to the integrator. A commit cannot hold the result of its own gate, and
 this account no longer promises a later one.
+
+## Chain files (after the third fix round)
+
+The integrator's decision on what the third round left open: do as GNU make and its manual ("Chains of Implicit
+Rules"). Done in `mkbuild.c`'s `update()`; the search is untouched but for one flag.
+
+**The rule.** A file that the search found its rule as some rule's missing prerequisite, and that no makefile names
+(`mk_file.chain`), is not made for its own sake. When it is missing, `update()` brings up to date what it would be made
+from and leaves it *waiting*, with the time of the newest file below it as its own (through any number of waiting files
+in a row). What is made from it is then out of date only when it is missing itself or not newer than that time, or for
+any other reason; only then are the waiting files among its prerequisites made (`make_waiting()`), the ones below them
+first, just before its own commands. With `all: x.c`, `%.c: %.b`, `%.b: %.a` and a file `x.a`: build, remove `x.b`,
+run again: nothing to do, and `-n` and `-q` say so (status 0). `x.a` touched: `x.b` and `x.c` again. A file that is there,
+whose rule goes through a middle file that was never built, is left alone while it is newer than the chain's sources.
+`-B` makes everything. `-t` stays refused, as before.
+
+SurfOS's rule for times goes through the missing file as through any other: a top that is as old as the chain's source
+is out of date (`test_chain()` in `test_make.c`, which GNU make cannot be asked).
+
+**What GNU make was asked** (3.81 and 4.3, 22 new corpus cases: `chain-*`, `secondary-*`, `intermediate-named`,
+`special-named-*`; none was known from reading). The generated makefiles, 1,750 against each GNU and each twice, make
+the same targets by the same rules with the same status: no difference.
+
+- *The order.* The files that waited are made after the prerequisites that do not wait, in their own order, also when
+  the top is missing: `%.t: %.b e.out` with `%.b: %.a` and an explicit `e.out:` gives e.out, x.b, x.t. So a waiting file
+  is never made at its place in the list; this make does the same.
+- *Two tops.* A waiting file under two targets is looked at for each: with `x.t` newer than the source and `x.u` older,
+  `make x.t x.u` makes x.b and x.u and leaves x.t; `make x.u x.t` makes all three (x.b is there, and new, when x.t is
+  looked at). Both GNUs, and this make.
+- *A rule without prerequisites* in the middle (`%.g:`): nothing below is newer, so it is not made while the top is there.
+- *A middle file that a makefile names* (`extra: x.b`) is no chain file: missing, it is made, and the top after it.
+- *`.SECONDARY` and `.INTERMEDIATE`*, which were taken without effect, do what GNU make does with them as far as this
+  rule goes: the files they name wait like chain files, and after `.SECONDARY:` with no names every target does, but a
+  phony one and a goal. This was not asked for; the corpus made it necessary: fifteen of its cases say `.SECONDARY:` to
+  keep GNU make from deleting, and there GNU make's order (every waiting target after the phony ones, explicit ones
+  included) and its errors differed from this make's as soon as chain files waited and explicit targets did not. A
+  name with no rule that waits is a mistake only when it is needed: `.SECONDARY:` / `all: a` / `a: b zz` with `a` there
+  and newer than `b` is "Nothing to be done" in GNU make, though nothing makes `zz`; and when `a` must be made, `b` is
+  made before `zz` is found out. A target that waited under another and is a goal itself later in the run is made then
+  (`secondary-goal-later`). Deleting stays as it was: nothing is deleted, `.INTERMEDIATE`'s files neither.
+- *A name under a special target ought to exist.* Found on the way: `.INTERMEDIATE: x.b` (or `.SECONDARY`, `.PRECIOUS`,
+  `.SILENT`, `.IGNORE`) names x.b in a makefile, so `%.c: %.b` applies before `%.c: %.z` although only x.z is there.
+  This make passed such names over in the search; it does not now (`special-named-*`).
+
+**The differential has no excused class left.** `tests/test_make.py` fails on any target that only one of the two
+makes. A corpus case can say `@gone NAME...` before a run: files GNU make deletes when the run ends, saying `rm`; the
+line is taken out of GNU's output and the files out of this make's folder before the two are compared (so the plain
+shapes are compared whole, without `.SECONDARY`).
+
+**What it disturbed.** Two expectations of `test_review3()` changed with the rule, both to what GNU make prints: seed
+124971 no longer makes x.d, x.a and x.b (files in the middle that are not there, below an x.b that is), and in the
+"impossible" makefile the explicit `y.b` is made before the chain y.d, y.c, y.a. The corpus case `search-impossible`
+failed until `.SECONDARY:` alone meant what it means (above). Nothing else moved: the other 180 cases that
+were there before pass as they did.
 
 ## For the integrator
 
