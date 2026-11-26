@@ -297,6 +297,7 @@ int cpp_is(const struct tok *t, int punct);
 void cpp_say(struct cpp *c, int kind, int line, const char *fmt, ...) TC_PRINTF(4, 5);
 void cpp_say_at(struct cpp *c, int kind, const struct fname *file, int line, const char *fmt, ...) TC_PRINTF(5, 6);
 void cpp_emit_pragma(struct cpp *c, struct fname *file, int line, const char *text, size_t n);
+void cpp_emit_comment(struct cpp *c, struct fname *file, int line, const char *text, size_t n);
 
 /* direct.c */
 enum { READ_ON, READ_PAREN, READ_ARGS };     /* how cpp_read_token() is asked: see there */

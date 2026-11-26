@@ -3,7 +3,7 @@ SurfOS user program: cpp
 ----------------------
 File: main.c    Date: 11/22/26
 ----------------------
-cpp [-P] [-I dir] [-D name[=value]] [-U name] [-o out] [file]: the C preprocessor as a program.
+cpp [-P] [-I dir] [-D name[=value]] [-U name] [-x language] [-o out] [file]: the C preprocessor as a program.
 It reads the file, or standard input when there is none or it is -, and writes the text the
 compiler proper would read: macros replaced, #include files in place, with # 12 "file" lines
 that say where the text is from (-P leaves them out).
@@ -97,7 +97,7 @@ static int write_stdout(const struct tc_buf *b) {
 
 static int usage(const char *why, const char *what) {
     if(why) fprintf(stderr, "cpp: %s%s%s\n", why, what ? ": " : "", what ? what : "");
-    fprintf(stderr, "usage: cpp [-P] [-I dir] [-D name[=value]] [-U name] [-o out] [file]\n");
+    fprintf(stderr, "usage: cpp [-P] [-I dir] [-D name[=value]] [-U name] [-x assembler-with-cpp] [-o out] [file]\n");
     return 2;
 }
 
@@ -112,7 +112,7 @@ int main(int argc, char **argv) {
     struct tc_buf out;
     struct tm *tm;
     time_t t;
-    int i, ni = 0, nd = 0, nu = 0, no_markers = 0, status;
+    int i, ni = 0, nd = 0, nu = 0, no_markers = 0, assembler = 0, status;
 
     inc = tc_malloc((size_t)argc * sizeof(*inc));
     def = tc_malloc((size_t)argc * sizeof(*def));
@@ -127,10 +127,14 @@ int main(int argc, char **argv) {
             if(path) return usage("one file at a time", a);
             path = a;
         } else if(!strcmp(a, "-P")) no_markers = 1;
-        else if(a[1] == 'I' || a[1] == 'D' || a[1] == 'U' || a[1] == 'o') {
+        else if(a[1] == 'I' || a[1] == 'D' || a[1] == 'U' || a[1] == 'o' || a[1] == 'x') {
             v = a[2] ? a + 2 : i + 1 < argc ? argv[++i] : NULL;
             if(!v) return usage("this option needs something after it", a);
-            if(a[1] == 'I') inc[ni++] = v;
+            if(a[1] == 'x') {                           /* GCC's spelling, so that what calls GCC's cpp can call this */
+                if(!strcmp(v, "assembler-with-cpp")) assembler = 1;
+                else if(!strcmp(v, "c")) assembler = 0;
+                else return usage("-x takes c or assembler-with-cpp, not", v);
+            } else if(a[1] == 'I') inc[ni++] = v;
             else if(a[1] == 'D') def[nd++] = v;
             else if(a[1] == 'U') undef[nu++] = v;
             else outpath = v;
@@ -167,6 +171,7 @@ int main(int argc, char **argv) {
     o.undefs = undef;
     o.n_undefs = nu;
     o.no_markers = no_markers;
+    o.assembler = assembler;
     o.date = date[0] ? date : NULL;
     o.time = clock[0] ? clock : NULL;
 

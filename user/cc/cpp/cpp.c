@@ -342,9 +342,10 @@ static void out_sync(struct cpp *c, struct fname *file, int line) {
     c->obol = 1;
 }
 
-/* t is written. A line of the text that begins with # is a marker or a #pragma of this file's own, and
-   whoever reads the text takes it so: a token # (or %:, which is the same token) that comes to stand first
-   on a line, after a splice or out of a macro, gets a space before it. */
+/* t is written. A line of the text that begins with # is a marker or a #pragma of this file's own (or, in
+   assembly, a comment that went through whole), and whoever reads the text takes it so: a token # (or %:,
+   which is the same token) that comes to stand first on a line, after a splice or out of a macro, gets a
+   space before it. */
 static void emit(struct cpp *c, const struct tok *t) {
     struct tc_buf *o = c->out;
     int i;
@@ -362,8 +363,8 @@ static void emit(struct cpp *c, const struct tok *t) {
     c->plast = t->n ? t->s[t->n - 1] : 0;
 }
 
-/* A #pragma the preprocessor does not know goes on to the compiler, on a line of its own. */
-void cpp_emit_pragma(struct cpp *c, struct fname *file, int line, const char *text, size_t n) {
+/* A line of the text's that is written whole, as line of file: first, then text[0..n). */
+static void emit_line(struct cpp *c, struct fname *file, int line, const char *first, const char *text, size_t n) {
     struct tc_buf *o = c->out;
 
     out_sync(c, file, line);
@@ -371,12 +372,27 @@ void cpp_emit_pragma(struct cpp *c, struct fname *file, int line, const char *te
         tc_buf_putc(o, '\n');
         if(c->oline < CPP_LINE_MAX) c->oline++;
     }
-    tc_buf_puts(o, "#pragma");
-    if(n) tc_buf_putc(o, ' ');
+    tc_buf_puts(o, first);
     tc_buf_put(o, text, n);
     tc_buf_putc(o, '\n');
     if(c->oline < CPP_LINE_MAX) c->oline++;
     c->obol = 1;
+}
+
+/* A #pragma the preprocessor does not know goes on to the compiler, on a line of its own. */
+void cpp_emit_pragma(struct cpp *c, struct fname *file, int line, const char *text, size_t n) {
+    emit_line(c, file, line, n ? "#pragma " : "#pragma", text, n);
+}
+
+/* In assembly, a line that begins with # and is no directive is the assembler's comment: text[0..n), from
+   its # on, goes through as it is. One whose words begin with a digit would read as a marker of this
+   file's own (# 12 "file") to whoever takes the text next, so it gets a second #, which keeps it a comment
+   and is the only byte ever added. */
+void cpp_emit_comment(struct cpp *c, struct fname *file, int line, const char *text, size_t n) {
+    size_t i;
+
+    for(i = 1; i < n && (text[i] == ' ' || text[i] == '\t'); i++) { }
+    emit_line(c, file, line, i < n && text[i] >= '0' && text[i] <= '9' ? "#" : "", text, n);
 }
 
 /* _Pragma("text") in the text, after macros: the same as #pragma text (C99 6.10.9). name is the _Pragma. */
@@ -513,6 +529,7 @@ static void options(struct cpp *c) {
 
     tc_buf_init(&b);
     tc_buf_puts(&b, predefined);
+    if(o->assembler) tc_buf_puts(&b, "#define __ASSEMBLER__ 1\n");     /* as GCC has it: headers ask */
     run_lines(c, "<built-in>", 1, &b);
 
     c->option = 1;

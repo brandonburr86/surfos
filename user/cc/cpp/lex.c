@@ -8,6 +8,9 @@ its newline, as C's second phase has it, and the places are kept so that lines a
 as the file has them. After that a token is always a run of bytes of the text, and cpp_lex() cuts
 the text into the preprocessing tokens of C99 6.4, a comment counting as white space.
 
+In assembly (cpp_opts' assembler) a quote that is not closed is not said at all: a comment may say
+"don't". The rest of what that mode does is in direct.c.
+
 Two things are taken that C99's letter does not have, because every other compiler takes them and a
 program must not come to mean something else here without a word: a backslash with blanks between
 it and its newline still joins the lines, with a warning (but inside a comment, where it changes
@@ -231,7 +234,8 @@ void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags) {
             q = p;                                      /* is the next token: that call says what is wrong */
             r->kind = T_IDENT;
         } else if(!q) {                                 /* never closed: one token to the line's end, as other */
-            if(!(flags & LEX_NOQUOTE)) cpp_say(c, TC_ERROR, r->line, "missing terminating %c character", ch);
+            if(!(flags & LEX_NOQUOTE) && !(c->o && c->o->assembler))    /* in assembly an apostrophe is prose */
+                cpp_say(c, TC_ERROR, r->line, "missing terminating %c character", ch);
             for(q = p + 1; q < end && *q != '\n'; q++) { }      /* compilers have it: nothing in it opens a comment */
             r->kind = T_OTHER;
         }

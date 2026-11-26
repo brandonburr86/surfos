@@ -1556,6 +1556,10 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 # where there is no GCC). Sanitizer runs are the Mac's: test_cpp.c's header says how.
 # 11/22/26 (the review's round): oracle.py also holds the tool to tests/host/cpp/kept/, hard sources with what GCC made
 # of each kept beside it, with or without a GCC; where there is one, the kept text is held to it too.
+# 11/25/26 (the second round): puzzles.py makes 772 programs of macros that name themselves and each other and holds
+# the tool to what clang made of each (kept/puzzles.clang; with a clang, the kept text is held to it too); asm.py puts
+# libsurf's .S files and kept/mixed.S through -x assembler-with-cpp and assembles what comes out; cpp_write0 is the
+# program built so that a write to a file writes nothing (tests/host/cpp/write0.h), for tool.py to see what it says.
 TCCPP_HOST_SRC = $(TCCPP_LIB_SRC) user/cc/tcbuf.c
 TCCPP_HOST_DEP = $(TCCPP_HOST_SRC) user/cc/cpp/cpp.h user/cc/tc.h
 $(BUILD)/host/tc/cpp: user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_DEP) user/bin/saveutil.h tests/host/cli/cli_host.h
@@ -1578,6 +1582,7 @@ unittest-tc-cpp: $(BUILD)/host/test_cpp $(BUILD)/host/tc/cpp $(BUILD)/host/cpp_w
 	$(BUILD)/host/test_cpp
 	$(PYTHON) tests/host/cpp/tool.py $(BUILD)/host/tc/cpp $(BUILD)/host/cpp_write0
 	$(PYTHON) tests/host/cpp/puzzles.py $(BUILD)/host/tc/cpp
+	$(PYTHON) tests/host/cpp/asm.py $(BUILD)/host/tc/cpp
 	$(PYTHON) tests/host/cpp/oracle.py $(BUILD)/host/tc/cpp
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \

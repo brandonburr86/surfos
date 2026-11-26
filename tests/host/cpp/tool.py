@@ -3,7 +3,7 @@
 
     python3 tests/host/cpp/tool.py build/O0/host/tc/cpp [build/O0/host/cpp_write0]
 
-Options in both their forms, standard input, -o (the file replaced only when all went well, and nothing left
+Options in both their forms, standard input, -x, -o (the file replaced only when all went well, and nothing left
 beside it), the folder SURFCC_INCLUDE names, __DATE__ and __TIME__ in C's shape, and the three statuses. The
 preprocessing itself is test_cpp's and oracle.py's. The second program, when it is given, is the same cpp built
 so that a write to a file writes nothing (tests/host/cpp/write0.h).
@@ -102,7 +102,13 @@ def main(argv):
         check('a file that is not there is trouble: status 2', r[0] == 2 and r[1] == '' and r[2].startswith('cpp: error: cannot read nothere.c: '), r)
         r = run(['-P', '-DX\n#define Y 2', '-U', 'A\n#define Z 3', 'a.h'], b'')
         check('-D and -U take a name', r[0] == 1 and r[1] == '' and r[2].count('must be a name') == 2, r)
-        for args, said in ((['-x', 'a.c'], 'cpp: unknown option: -x\n'), (['a.c', '-I'], 'cpp: this option needs something after it: -I\n'),
+        r = run(['-P', '-x', 'assembler-with-cpp', '-DR=%eax'], b"# it's a comment\n#ifdef __ASSEMBLER__\n    pushl R\n#endif\n")
+        check('-x assembler-with-cpp', r == (0, "# it's a comment\n    pushl %eax\n", ''), r)
+        r = run(['-P', '-xassembler-with-cpp', '-x', 'c'], b"__ASSEMBLER__\n")
+        check('-x c, the last -x counts', r == (0, "__ASSEMBLER__\n", ''), r)
+        for args, said in ((['-z', 'a.c'], 'cpp: unknown option: -z\n'), (['a.c', '-I'], 'cpp: this option needs something after it: -I\n'),
+                           (['-x'], 'cpp: this option needs something after it: -x\n'),
+                           (['-x', 'pascal', 'a.c'], 'cpp: -x takes c or assembler-with-cpp, not: pascal\n'),
                            (['a.c', 'a.h'], 'cpp: one file at a time: a.h\n'), (['--help'], 'cpp: unknown option: --help\n')):
             r = run(args)
             check('usage: %s' % ' '.join(args), r[0] == 2 and r[1] == '' and r[2].startswith(said + 'usage: cpp [-P]'), r)

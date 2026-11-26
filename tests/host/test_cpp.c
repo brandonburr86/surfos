@@ -15,6 +15,7 @@ the files are an array of strings, the messages are kept, and the memory is coun
   - two tokens written side by side are never read back as others (every pair of punctuators and
     of the other kinds, read back with the preprocessor's own lexer: one check, 4356 pairs);
   - the hide sets' operations against a model, with numbers close together and far apart;
+  - assembly (cpp_opts' assembler): the assembler's # comments among the preprocessor's lines;
   - work that is counted (cpp_steps) stays far under what lists and searches cost: chains of macros,
     arguments handed down, many names, many #line names, many headers;
   - every allocation of a run refused in turn: status 2, a message, nothing left allocated;
@@ -79,14 +80,14 @@ static void keep(void *ctx, int kind, const char *file, int line, const char *te
 }
 
 static const char *opt_inc[4], *opt_sys[4], *opt_def[8], *opt_undef[8];
-static int n_inc, n_sys, n_def, n_undef, opt_markers;
+static int n_inc, n_sys, n_def, n_undef, opt_markers, opt_asm;
 static const char *opt_date, *opt_time;
 
 static struct tc_buf out;               /* the last run's text, with a 0 after it */
 static int status;
 
 static void reset_opts(void) {
-    n_inc = n_sys = n_def = n_undef = opt_markers = 0;
+    n_inc = n_sys = n_def = n_undef = opt_markers = opt_asm = 0;
     opt_date = opt_time = NULL;
 }
 
@@ -113,6 +114,7 @@ static void go(const char *path) {
     o.undefs = opt_undef;
     o.n_undefs = n_undef;
     o.no_markers = !opt_markers;
+    o.assembler = opt_asm;
     o.date = opt_date;
     o.time = opt_time;
     d.say = keep;
@@ -656,6 +658,39 @@ static void test_directives(void) {
     SAYS("x = 'a /* b */ // c\ny /* d */ z\n", "x = 'a /* b */ // c\ny z\n", 1, "t.c:1: error: missing terminating ' character\n");
     SAYS("#define C(a,b) a##b\n#define X(a,b) C(a,b)\n#define Q '\nX(Q,x)|\n", "'x|\n", 1,
          "t.c:3: error: missing terminating ' character\nt.c:4: error: ## of \"'\" and \"x\" does not make one token\n");
+}
+
+/* --- assembly ------------------------------------------------------------------------------- */
+
+/* cpp_opts' assembler: a line that begins with # and is no directive is the assembler's comment and goes
+   through whole; a quote need not close; __ASSEMBLER__ is 1. Everything else as for C. */
+static void test_assembly(void) {
+    /* as C, the two lines the driver's first .S file met are mistakes */
+    SAYS("# a comment\n# don't\nx\n", "x\n", 1, "t.c:1: error: unknown directive #a\nt.c:2: error: unknown directive #don\n");
+    OK("__ASSEMBLER__\n", "__ASSEMBLER__\n");
+    opt_asm = 1;
+    ONLY("# a comment\n# don't\nx\n", "# a comment\n# don't\nx\n", 0, "");
+    ONLY("__ASSEMBLER__\n#ifdef __ASSEMBLER__\nyes\n#endif\n", "1\nyes\n", 0, "");
+    /* directives, macros and conditionals among the comments; a comment is not looked into: no macro in it is
+       replaced, no quote of it is asked for, nothing in it opens a comment */
+    ONLY("# the frame: it's REG's\n#define REG %eax\n#define PUSH(r) pushl r\n  #  REG is \"saved\n#ifdef REG\n"
+         "    PUSH(REG)   # it's REG\n# see /* here\n    popl REG\n#else\n# not /* this\nnor this\n#endif\n#\n    ret // done\n",
+         "# the frame: it's REG's\n#  REG is \"saved\n    pushl %eax # it's REG\n# see /* here\n    popl %eax\n#\n    ret\n", 0, "");
+    /* a comment whose first word is a number would read as a line marker to whoever takes the text: one # more */
+    ONLY("# 5 \"x\"\n#12\n   #\t7 apples\n# x 5\n#!\n", "## 5 \"x\"\n##12\n##\t7 apples\n# x 5\n#!\n", 0, "");
+    /* a comment in a group that is left out is left out, and opens nothing either */
+    ONLY("#if 0\n# see /* here\n# don't\nit's \"x\n#else\nkept /* c */\n#endif\n", "kept\n", 0, "");
+    /* a quote need not close anywhere on a line, and takes the rest of the line as it is */
+    ONLY("    movl $1, %eax # it's /* fine */ here\n    .ascii \"a#b\" /* c */ // d\nnext 'x' \"y\n",
+         "    movl $1, %eax # it's /* fine */ here\n    .ascii \"a#b\"\nnext 'x' \"y\n", 0, "");
+    /* a comment that begins with a directive's name is the directive, as in GCC's mode */
+    ONLY("# define X 1\nX\n# if 0\nno\n# endif\n# error handling comes next\n", "1\n", 1, "t.c:6: error: #error handling comes next\n");
+    /* its line is a line of the text: the lines after it keep their numbers, and it is joined by \ as any line */
+    opt_markers = 1;
+    ONLY("a\n# c1\n\n\n# c2 \\\nmore\n__LINE__\n#define F(x) [x]\nF\n# c3\n(1)\n",
+         "# 1 \"t.c\"\na\n# c1\n\n\n# c2 more\n\n7\n\nF\n# c3\n(1)\n", 0, "");
+    reset_opts();
+    OK("# define X # x\nX\n", " # x\n");                                        /* and C is as it was */
 }
 
 /* --- options -------------------------------------------------------------------------------- */
@@ -1622,6 +1657,7 @@ int main(int argc, char **argv) {
     test_conditionals();
     test_arithmetic();
     test_directives();
+    test_assembly();
     test_options();
     test_files();
     test_guards();

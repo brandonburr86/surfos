@@ -12,6 +12,10 @@ so that a ( forgotten in a header is said at the header's end and does not eat t
 A file is read whole through the caller's struct tc_files, and the files open inside one another
 are a list, not calls inside calls: 64 deep costs no stack.
 
+When the text is assembly (cpp_opts' assembler), a line that begins with # and is no directive is
+the assembler's comment: it goes through to the output whole, from its # on, nothing in it looked
+at, replaced or said. Everything else is as for C.
+
 A header whose whole text sits inside #ifndef NAME ... #endif is remembered with its NAME, and
 one that says #pragma once: a later #include of the same path while NAME is defined reads nothing.
 Paths are compared as text, and found through the table of names, in one step.
@@ -569,6 +573,22 @@ static void directive(struct cpp *c) {
 
 /* --- the text's tokens -------------------------------------------------------------------- */
 
+/* In assembly: 1 when the # at hash, the first thing on its line, begins a directive: one of the names
+   above follows it, after blanks. Anything else is the assembler's comment, "# like this", and no
+   directive at all, not even an unknown one. (A comment whose first word is a directive's name is taken
+   for the directive, as GCC takes it: "# if this fails" is an #if.) */
+static int asm_directive(const char *hash, const char *end) {
+    const char *p = hash + 1, *q;
+    int d;
+
+    while(p < end && (*p == ' ' || *p == '\t')) p++;
+    for(q = p; q < end && *q >= 'a' && *q <= 'z'; q++) { }              /* every directive's name is small letters */
+    if(q < end && ((*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9') || *q == '_')) return 0;    /* a longer word */
+    for(d = 0; d < D_COUNT; d++)
+        if(strlen(dir_name[d]) == (size_t)(q - p) && !memcmp(dir_name[d], p, (size_t)(q - p))) return 1;
+    return 0;
+}
+
 /* The next token of the text, directives obeyed on the way; NULL at the end of the first file, or when
    the run is ending. READ_PAREN: a macro's name was read and its ( is looked for: the ( if the next token
    is one, and NULL otherwise, with that token (or directive, or the file's end) still to come: it is
@@ -597,6 +617,14 @@ struct tok *cpp_read_token(struct cpp *c, int how) {
             if(r.kind != T_PUNCT || r.punct != P_LPAREN) return NULL;
             cpp_lex(c, &s->lx, &r, 0);                  /* it is the (: read once more, to keep */
         } else if(r.bol && r.kind == T_PUNCT && (r.punct == P_HASH || r.punct == P_HASH2)) {
+            if(c->o->assembler && r.punct == P_HASH && !asm_directive(r.s, s->lx.end)) {
+                s->lx.p = memchr(r.s, '\n', (size_t)(s->lx.end - r.s));        /* there is one: the text ends in it */
+                if(!c->skipping) {                      /* a comment of the assembler's: its line goes through whole */
+                    if(s->guard != GUARD_INSIDE) s->guard = GUARD_NONE;
+                    cpp_emit_comment(c, s->name, r.line, r.s, (size_t)(s->lx.p - r.s));
+                }
+                continue;
+            }
             directive(c);
             continue;
         }
