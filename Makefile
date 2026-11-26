@@ -1596,16 +1596,32 @@ unittest-tc-ld: $(BUILD)/host/test_ld $(BUILD)/host/tc/ld $(BUILD)/host/tc/ar $(
 # TC_LD=1: every user program is linked by $(BUILD)/host/tc/ld instead of GNU's ld (tests/host/ld/tcld.py stands in
 # for $(LD) and takes "-T user/user.ld" out: that layout is built into the linker), so that the smoke test runs from
 # an initrd SurfOS's own linker made. TC_LD=check: and each program is held against GNU's link of the same objects,
-# byte for byte (tcld.py --check). Without TC_LD nothing here changes the build. The programs are linked again
-# whenever the linker changes hands: a stamp in $(BUILD)/user/bin says who linked them last.
+# byte for byte (tcld.py --check). Any other value is refused, 0 too. Without TC_LD nothing here changes the build.
+# With it the programs depend on the linker and on tcld.py as on their objects, so a changed linker links them again.
+# Who linked them last is written in a file beside them, and the programs depend on that file too: when the linker
+# changes hands, in either direction, the file's text changes and they are linked again. That happens when make
+# builds, never while it reads this file: make -n deletes and writes nothing. A tree in which TC_LD was never used
+# has no such file, and its default build has no rule for one.
 TCLD_STAMP = $(BUILD)/user/bin/.linked-by-tc-ld
-ifneq ($(TC_LD),)
-$(shell test -f $(TCLD_STAMP) || { rm -f $(USER_BINS); mkdir -p $(BUILD)/user/bin; : > $(TCLD_STAMP); })
-$(USER_BINS): LD = $(PYTHON) tests/host/ld/tcld.py $(if $(filter check,$(TC_LD)),--check) $(BUILD)/host/tc/ld --
-$(USER_BINS): | $(BUILD)/host/tc/ld
-else
-$(shell test -f $(TCLD_STAMP) && rm -f $(USER_BINS) $(TCLD_STAMP))
+ifneq ($(filter-out 1 check,$(TC_LD)),)
+$(error TC_LD=$(TC_LD): only TC_LD=1 (the user programs linked by SurfOS's own ld) and TC_LD=check (and each held against GNU's link))
 endif
+ifneq ($(TC_LD),)
+TCLD_BY = SurfOS's ld
+$(USER_BINS): LD = $(PYTHON) tests/host/ld/tcld.py $(if $(filter check,$(TC_LD)),--check) $(BUILD)/host/tc/ld --
+$(USER_BINS): $(BUILD)/host/tc/ld tests/host/ld/tcld.py tests/host/ld/elfcmp.py $(TCLD_STAMP)
+else
+TCLD_BY = GNU's ld
+ifneq ($(wildcard $(TCLD_STAMP)),)
+$(USER_BINS): $(TCLD_STAMP)
+endif
+endif
+ifneq ($(TC_LD)$(wildcard $(TCLD_STAMP)),)
+$(TCLD_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@echo "$(TCLD_BY)" | cmp -s - $@ || echo "$(TCLD_BY)" > $@
+endif
+# (the end of TC_LD's block: tests/host/ld/oracle.py runs these lines in a makefile of its own)
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
