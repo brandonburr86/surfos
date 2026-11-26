@@ -28,6 +28,7 @@ DESCRIPTION
     v   Say what is done to each member (a added, r replaced, d
         deleted, x written out). With t, a line as ls -l gives; with
         p, each member's name before its bytes.
+    D   Taken and means nothing new: see below.
 
     A member's name is the file's name without its folders. A member
     is written with the date 0, the owner 0/0 and the mode 644, as
@@ -39,8 +40,18 @@ DESCRIPTION
     stays as it was. x never writes outside the current folder: a
     member whose name is a path is refused and the others are done.
 
+    The index has the symbols of the members that are i386 objects.
+    A member that is an ELF file of another kind (an object for
+    another machine, a damaged one, a program) is kept and left out
+    of the index, which ar says as a warning: ld will not find what
+    it defines. Other files are members like any, and nothing is
+    said.
+
+    A member's name is printed with any control character in it
+    written as \xNN, and x does not write a member with such a name.
+
     What ar does not do: the letters m, q and u, positions (a, b,
-    i), thin archives, members' dates and owners.
+    i), thin archives, members' dates and owners. They are refused.
 
 STATUS
     0; 1 when the archive is damaged or a named member is not in it

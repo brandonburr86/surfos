@@ -17,7 +17,9 @@ DESCRIPTION
 
     A capital letter is a symbol other files can use, a small one a
     symbol of its own file only. The order is by name. Symbols that
-    only name a section or a source file are left out.
+    only name a section or a source file are left out. A common
+    symbol is listed with its size. A control character in a name is
+    written as \xNN.
 
     What nm does not do: debug symbols (-a), sizes (-S), the names
     of C++, and the other output formats.

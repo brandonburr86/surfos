@@ -19,9 +19,29 @@ DESCRIPTION
     program has, and the only one: there are no linker scripts.
 
     A library gives only the members that define a symbol something
-    still asks for. Libraries are searched again until none gives
-    more, so their order does not matter, and a library named twice
-    is read once more for nothing.
+    still asks for: one that is undefined, or one that so far is
+    only a common symbol (int limit; in one file) while the member
+    defines it outright (int limit = 100;). The start symbol counts
+    as asked for, so crt0.o may be a library's member.
+
+    Libraries are searched again until none gives more, so their
+    order does not matter, and a library named twice is read once
+    more for nothing. GNU's ld reads each library once, where it
+    stands. A library early on the line can therefore give a member
+    here that GNU's would not: with
+
+        ld -o p crt0.o main.o liba.a libb.a
+
+    where libb's member needs baz and liba's member has baz and also
+    hook, of which main.o has a weak definition, liba's member is
+    taken once libb has been read, and its hook replaces main.o's
+    weak one. GNU's ld never goes back to liba (baz stays undefined,
+    or unneeded under --gc-sections), and the program keeps main.o's
+    hook. Put a library after everything that needs it and the two
+    linkers agree.
+
+    A member of a library that is no i386 object (one built for
+    another machine, a damaged one) is passed over with a warning.
 
     The program is written beside its name and renamed into place.
     When the link fails the file that was there stays as it was.
@@ -50,8 +70,11 @@ OPTIONS
                     named later and /initrd/lib.
     -l name         The library lib<name>.a.
 
-    -m elf_i386, -nostdlib, -static and --no-gc-sections are taken,
-    so that a makefile written for GNU's ld needs no change.
+    -m elf_i386, -melf_i386, -nostdlib, -static, --no-undefined,
+    --no-gc-sections, --start-group and --end-group are taken and
+    mean nothing new, so that a link line written for GNU's ld needs
+    no change. Any other option is refused by its name. -e's name
+    may be joined to it (-e_start).
 
 MESSAGES
     hello.o: error: in function 'main': undefined reference to 'f'
@@ -69,6 +92,9 @@ MESSAGES
     front too) are the ends of the code, the data and the program,
     and the start of the zeroed data, for a program that asks for
     them and does not define them.
+
+    A name from a file (a symbol, a section, a library's member) is
+    printed with any control character in it written as \xNN.
 
 STATUS
     0; 1 when the objects do not link; 2 for a file that cannot be
