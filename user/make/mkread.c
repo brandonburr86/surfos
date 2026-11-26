@@ -16,9 +16,9 @@ describe:
   - A rule: targets : prerequisites [| order-only ones] [; command]. A % in the first target
     makes it a pattern rule; "targets : pattern : prerequisites" is a static pattern rule; names
     with * ? [ become the files that match. The targets that begin with a dot and mean something
-    (.PHONY .SUFFIXES .DEFAULT .SILENT .IGNORE .DELETE_ON_ERROR .PRECIOUS; .SECONDARY
-    .INTERMEDIATE .NOTPARALLEL .POSIX taken and without effect here, where make deletes no
-    file of a chain and runs one command at a time) are acted on.
+    (.PHONY .SUFFIXES .DEFAULT .SILENT .IGNORE .DELETE_ON_ERROR .PRECIOUS .SECONDARY
+    .INTERMEDIATE; .NOTPARALLEL .POSIX taken and without effect here, where make runs one
+    command at a time) are acted on.
 
 What this make does not do is said with the line and stops the reading, never passed over: rules
 with ::, a macro for one target (target: NAME = value), several pattern targets in one rule, vpath,
@@ -583,13 +583,13 @@ static int directive(struct reader *r, const char *s) {
 
 /* A target that begins with a dot and means something: 1 when t is one, and it is acted on. */
 static int special(struct reader *r, const char *t, const struct tc_buf *deps) {
-    static const char *const quiet[] = { ".SECONDARY", ".INTERMEDIATE", ".NOTPARALLEL", ".POSIX", ".LOW_RESOLUTION_TIME", NULL };
+    static const char *const quiet[] = { ".NOTPARALLEL", ".POSIX", ".LOW_RESOLUTION_TIME", NULL };
     static const char *const absent[] = { ".ONESHELL", ".SECONDEXPANSION", NULL };
     struct mk *m = r->m;
     const char *s = deps->p, *end = s ? s + deps->len : s;
     struct mk_file *f;
     int i, phony = !strcmp(t, ".PHONY"), silent = !strcmp(t, ".SILENT"), ignore = !strcmp(t, ".IGNORE");
-    int precious = !strcmp(t, ".PRECIOUS");
+    int precious = !strcmp(t, ".PRECIOUS"), waits = !strcmp(t, ".SECONDARY") || !strcmp(t, ".INTERMEDIATE");
 
     if(t[0] != '.') return 0;
     for(i = 0; quiet[i]; i++) if(!strcmp(t, quiet[i])) return 1;
@@ -610,9 +610,10 @@ static int special(struct reader *r, const char *t, const struct tc_buf *deps) {
             if(mk_known_suffix(m, s, strlen(s))) continue;
             if(tc_buf_put(&m->suffixes, s, strlen(s) + 1)) { mk_nomem(m); break; }
         }
-    } else if(phony || silent || ignore || precious) {
+    } else if(phony || silent || ignore || precious || waits) {
         if(s == end && silent) m->all_silent = 1;
         if(s == end && ignore) m->all_ignore = 1;
+        if(s == end && waits && t[1] == 'S') m->all_secondary = 1;      /* .SECONDARY alone: every target (mkbuild.c) */
         for(; s < end; s += strlen(s) + 1) {
             /* .PRECIOUS, as GNU's has it: the targets it names are never deleted, and a pattern there (%.o) is
                for every target made by an implicit rule with that target pattern (mk_implicit() marks them).
@@ -626,8 +627,10 @@ static int special(struct reader *r, const char *t, const struct tc_buf *deps) {
             }
             f = mk_file_get(m, s, strlen(s), 1);
             if(!f) break;
+            f->mentioned = 1;                   /* a makefile names it: it ought to exist, for the rule search (GNU's too) */
             if(precious) f->precious = 1;
-            if(phony) f->phony = f->mentioned = f->is_target = 1;       /* a target that needs no rule */
+            if(waits) f->chain = 1;             /* missing, it is made only when something needs it (mkbuild.c) */
+            if(phony) f->phony = f->is_target = 1;      /* a target that needs no rule */
             if(silent) f->silent = 1;
             if(ignore) f->ignore = 1;
         }

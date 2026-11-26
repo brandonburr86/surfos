@@ -1,0 +1,13 @@
+A name that .IGNORE lists is named by a makefile: it ought to exist, and the first rule that needs it applies.
+@file Makefile
+.IGNORE: x.b
+all: x.c
+%.c: %.b
+	@echo $@ from $^ R1; touch $@
+%.c: %.z
+	@echo $@ from $^ R2; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+@touch x.a x.z
+@run -r -n
+@run -r

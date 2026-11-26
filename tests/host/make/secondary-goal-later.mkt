@@ -1,0 +1,12 @@
+A target that waited under another is made when it is a goal itself later in the same run.
+@file Makefile
+.SECONDARY: b
+all: a
+a: b
+	@echo $@ from $^; touch $@
+b: src
+	@echo $@ from $^; touch $@
+@touch src a
+@run -n all b
+@run all b
+@run all b

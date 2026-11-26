@@ -463,6 +463,7 @@ static int search(struct mk *m, struct mk_file *f, int depth, struct cand *how) 
                 if(apply(m, g, &v[k].how)) goto fail;
                 g->mentioned = 1;
                 g->searched = 1;
+                g->chain = 1;
             }
             *how = c[i];
             tc_buf_free(&cb);

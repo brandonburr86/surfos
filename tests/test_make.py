@@ -18,6 +18,9 @@ A case (NAME.mkt) is text. Lines until the first @ are its description.
     @run ARGS...    run both makes so and compare; the files stay as the run left them
     @fresh          the files as they were at the start again
     @rm NAME...     after a run: these are removed (and @file, @touch, @dir after a run write anew, newest of all)
+    @gone NAME...   before a run: files in the middle of a chain of rules, which GNU make deletes when the run ends,
+                    saying "rm NAME..."; SurfOS's make deletes none, so the line is taken out of GNU's output and
+                    the files out of SurfOS's folder before the two are compared
 
 Times. SurfOS's make calls a target out of date when it is NOT NEWER than a prerequisite, GNU's when it is older, and
 SurfOS's make waits for the clock so that what it builds is newer. Neither must show here, so the test drives the times:
@@ -31,7 +34,7 @@ and -p. After the corpus come a few checks of the program alone, which no other 
 started by a relative path or from a folder with a blank in its name, and MAKEFLAGS as another make, or a hand, would
 have left it. And last, makefiles of pattern rules made from numbers (--generated, 250 unless said), each run without
 its commands and with them: the rule search is GNU make's, also where its manual says otherwise (user/make/mkrule.c),
-so every target GNU make makes must be made here by the same rule from the same prerequisites, with the same status."""
+so the two must make the same targets, each by the same rule from the same prerequisites, and end with the same status."""
 
 import os
 import re
@@ -67,7 +70,6 @@ OURS = os.path.abspath(args[0])
 ONLY = set(args[1:])
 
 checks = failures = skipped = 0
-chain_only = 0                                  # generated runs in which this make made a file GNU make left alone
 OWN = 25                                        # own_checks()'s
 BIN = OURS
 
@@ -129,6 +131,8 @@ def parse(path):
                 steps.extend(('rm', n) for n in rest.split())
             elif word == '@fresh':
                 steps.append(('fresh',))
+            elif word == '@gone':
+                steps.append(('gone', rest.split()))
             elif word == '@needs':
                 needs = int(rest)
             else:
@@ -255,6 +259,7 @@ def run_case(path):
     gnu, ours = Folder(ORACLE_PATH, []), Folder(BIN, ['--no-wait'])
     initial, started = [], False
     env = {}
+    gone = []
     try:
         for s in steps:
             if s[0] in ('file', 'dir') and not started:
@@ -271,12 +276,22 @@ def run_case(path):
                     env.pop(s[1], None)
                 else:
                     env[s[1]] = s[2]
+            if s[0] == 'gone':
+                gone = s[1]
             if s[0] != 'run':
                 continue
             checks += 1
             a_out, a_err, a_rc = gnu.run(s[1], env)
             b_out, b_err, b_rc = ours.run(s[1], env)
             a_out = gnu_text(a_out)
+            if gone:
+                names = set(n.encode() for n in gone)
+                a_out = b'\n'.join(line for line in a_out.split(b'\n')
+                                   if not (line.startswith(b'rm ') and set(line.split()[1:]) <= names))
+                for n in gone:
+                    if os.path.lexists(os.path.join(ours.root, n)):
+                        os.remove(os.path.join(ours.root, n))
+                gone = []
             a_tree, b_tree = tree(gnu.root), tree(ours.root)
             bad = []
             if a_out != b_out:
@@ -452,10 +467,8 @@ def generated(seed):
 
 def generated_checks(count, first=1):
     """Generated makefiles through both makes, without the commands (-n) and with them (files appear as the run goes):
-    the same status; every target GNU make makes, this make makes, by the same rule from the same prerequisites.
-    (Not the reverse: a file in the middle of a chain that is missing while what is made from it is up to date is
-    made again here and not by GNU make, the account's "chain files".)"""
-    global checks, failures, chain_only
+    the same status and the same targets made, each by the same rule from the same prerequisites."""
+    global checks, failures
 
     def run(prog, extra, text, files, args):
         d = tempfile.mkdtemp(prefix='mkgen')
@@ -494,9 +507,8 @@ def generated_checks(count, first=1):
             if g[0] < 0:
                 continue                                # the oracle gave no answer: nothing to compare with
             a, b = chosen(g[1]), chosen(o[1])
-            if any(t not in a for t in b):
-                chain_only += 1
             bad = [f'{t}: GNU {a[t]}, SurfOS {b.get(t, "does not make it")}' for t in a if a[t] != b.get(t)]
+            bad += [f'{t}: SurfOS {b[t]}, GNU does not make it' for t in b if t not in a]
             if g[0] != o[0]:
                 bad.append(f'status: GNU {g[0]}, SurfOS {o[0]}')
             if 'Sanitizer' in o[2] or 'runtime error' in o[2]:
@@ -537,9 +549,7 @@ def main():
     print(f'test_make.py: {checks} checks: {len(cases)} cases against GNU make {VERSION[0]}.{VERSION[1]}, run by run, '
           f'{0 if ONLY else OWN} of the program itself, {0 if ONLY else GENERATED} generated makefiles rule for rule (twice each): '
           f'{failures} failed, {skipped} cases skipped')
-    if chain_only:
-        print(f'test_make.py: in {chain_only} of the generated runs this make also made a file in the middle of a chain '
-              'that GNU make left alone (the account, "chain files")')
+
     return 1 if failures else 0
 
 

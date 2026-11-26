@@ -211,6 +211,12 @@ struct mk_file {
     unsigned char searched;     /* the implicit rule search was made (or a search for a target above gave it its rule) */
     unsigned char spelled;      /* on a host that folds case: the folder has the name in exactly this spelling */
     unsigned char impossible;   /* its search as a rule's missing prerequisite failed once: never made by an implicit rule in this run */
+    unsigned char chain;        /* a file in the middle of a chain of implicit rules: the search found it its rule and no makefile
+                                   names it; or one that .SECONDARY or .INTERMEDIATE names */
+    unsigned char waiting;      /* such a file that is missing and was not made: it is made when something needs it (mkbuild.c) */
+    unsigned char below_new;    /* while it waits: something it would be made from was made in this run; */
+    unsigned char below_any;    /* something it would be made from is a file, */
+    unsigned long below_time;   /* the newest of them: the time the missing file counts as having */
     unsigned char suffix_rule;  /* ".c.o": a rule's name, no file */
     unsigned char is_goal;
 };
@@ -255,6 +261,7 @@ struct mk {
     int nomem;                                  /* memory ran out: said once, and everything ends */
     int stop;                                   /* a mistake was said: the reading or the build ends */
     int all_silent, all_ignore;                 /* .SILENT: and .IGNORE: with no names */
+    int all_secondary;                          /* .SECONDARY: with no names: every missing target waits until it is needed */
     int delete_on_error;
     struct tc_buf precious;                     /* .PRECIOUS's patterns, each followed by a 0 */
     struct tc_buf own_suffixes;                 /* the suffixes the makefiles named: all that -r leaves */

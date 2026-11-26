@@ -1,0 +1,13 @@
+A middle file that a makefile names is no chain file: missing, it is made, and what is made from it after it.
+@file Makefile
+all: x.c
+extra: x.b
+%.c: %.b
+	@echo $@ from $^; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+@touch x.a
+@run -r
+@rm x.b
+@run -r -n
+@run -r

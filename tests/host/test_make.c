@@ -1234,6 +1234,87 @@ static void test_review2(void) {
 
 static int parse(struct mk_cmdline *c, const char *line);
 
+/* A file in the middle of a chain of implicit rules that is not there is not made for its own sake (mkbuild.c).
+   The corpus asks GNU make about the shapes; here is what only this make has: the missing file counts as being as
+   old as the newest file below it, and SurfOS's rule for times goes through it (not newer is out of date). */
+static void test_chain(void) {
+    static const char rules[] = "all: x.c\n%.c: %.b\n\tsay c\n\ttouch $@\n%.b: %.a\n\tsay b\n\ttouch $@\n";
+    struct mk_opts o;
+
+    memset(&o, 0, sizeof(o));
+    o.no_wait = 1;
+    o.no_builtin = 1;
+    world();
+    tick = 1;
+    now = 100;
+    fs_put("Makefile", rules, 1);
+    fs_put("x.a", "", 10);
+    fs_put("x.c", "", 20);                      /* newer than x.a: nothing to do, and x.b is not made */
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+    OUT("make: Nothing to be done for 'all'.\n");
+    CHECK(!fs_find("x.b"));
+    o.question = 1;
+    CHECK(make(&o, NULL, NULL) == 0);
+    o.question = 0;
+    o.always = 1;                               /* -B: everything, the middle file too */
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say b\ntouch x.b\nsay c\ntouch x.c\n");
+    o.always = 0;
+    fs_remove("x.b");
+    fs_put("x.c", "", 10);                      /* as old as x.a: out of date, through the file that is not there */
+    o.question = 1;
+    CHECK(make(&o, NULL, NULL) == 1);
+    CMDS("");
+    o.question = 0;
+    o.dry_run = 1;
+    CHECK(make(&o, NULL, NULL) == 0);
+    OUT("say b\ntouch x.b\nsay c\ntouch x.c\n");
+    CHECK(!fs_find("x.b"));
+    o.dry_run = 0;
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say b\ntouch x.b\nsay c\ntouch x.c\n");
+    ERR("");
+    fs_remove("x.b");                           /* and now there is nothing to do again: x.c is newer than x.a */
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+    /* two middle files, the upper one there and older than the source: the lower is made for it, then the rest */
+    world();
+    now = 100;
+    fs_put("Makefile", "all: x.d\n%.d: %.c\n\tsay d\n\ttouch $@\n%.c: %.b\n\tsay c\n\ttouch $@\n%.b: %.a\n\tsay b\n\ttouch $@\n", 1);
+    fs_put("x.c", "", 10);
+    fs_put("x.a", "", 20);
+    fs_put("x.d", "", 30);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say b\ntouch x.b\nsay c\ntouch x.c\nsay d\ntouch x.d\n");
+    /* the commands of a file that waited fail: what needed it is not made, with -k and without */
+    world();
+    now = 100;
+    fs_put("Makefile", "all: x.c other\n%.c: %.b\n\tsay c\n%.b: %.a\n\tfalse\nother:\n\tsay other\n", 1);
+    fs_put("x.a", "", 10);
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("false\n");
+    ERR("make: *** [x.b] Error 1\n");
+    o.keep_going = 1;
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("false\nsay other\n");
+    SAYS("make: *** [x.b] Error 1");
+    o.keep_going = 0;
+    /* .SECONDARY with no names: a target with commands of its own waits too; a goal never does */
+    world();
+    now = 100;
+    fs_put("Makefile", ".SECONDARY:\nall: a\na: b\n\tsay a\n\ttouch $@\nb: src\n\tsay b\n\ttouch $@\n", 1);
+    fs_put("src", "", 10);
+    fs_put("a", "", 20);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+    CHECK(make(&o, "b", NULL) == 0);
+    CMDS("say b\ntouch b\n");
+    CHECK(make(&o, NULL, NULL) == 0);           /* b is there now, and newer than a */
+    CMDS("say a\ntouch a\n");
+    ERR("");
+}
+
 static void test_review3(void) {
     struct mk_cmdline c;
     struct tc_diag d;
@@ -1299,7 +1380,7 @@ static void test_review3(void) {
                        "%.b: %.c %.a\n\tsay r6 $@ from $^\n%.b: %\n\tsay r7 $@ from $^\n%.d: %.e %.d\n\tsay r8 $@ from $^\n"
                        "y.b:\n\tsay explicit $@\n", 1);
     CHECK(make(&o, NULL, NULL) == 2);
-    OUT("say r1 y.d from \nsay r4 y.c from y.d\nsay r5 y.a from y.c\nsay explicit y.b\nsay r2 y.e from y.a y.b\n");
+    OUT("say explicit y.b\nsay r1 y.d from \nsay r4 y.c from y.d\nsay r5 y.a from y.c\nsay r2 y.e from y.a y.b\n");
     ERR("make: Circular y.d <- y.e dependency dropped.\nmake: *** No rule to make target 'x.e', needed by 'all'.  Stop.\n");
     /* A rule taken for a name replaces one that a search further down left for the same name: all.a is found
        "%.a: %.b" while it is all.c's prerequisite, and then gets "%.a: %.c", by which it was being searched for. */
@@ -1326,8 +1407,9 @@ static void test_review3(void) {
     fs_put("px.b", "", 454);
     fs_put("x", "", 359);
     CHECK(make(&o, "px.e x.e", NULL) == 0);
-    OUT("say r7 px.c from \nsay r9 px.e from px.c\nsay r2 x.d from \nsay r3 x.a from x.d\nsay r5 x.b from x.a\nsay r0 x.c from x.b\n"
-        "say r9 x.e from x.c\n");
+    /* (x.d and x.a are files in the middle of a chain that are not there, and x.b is newer than nothing below them:
+       none of the three is made, test_chain()) */
+    OUT("say r7 px.c from \nsay r9 px.e from px.c\nsay r0 x.c from x.b\nsay r9 x.e from x.c\n");
     ERR("make: Circular x.d <- x.b dependency dropped.\nmake: Circular x.d <- x.e dependency dropped.\n");
     o.keep_going = 0;
     /* seed 1357866: rules that make names longer ("%.a: %.a.a") end by themselves, in few steps */
@@ -1936,6 +2018,7 @@ int main(int argc, char **argv) {
     test_review2();
     test_args();
     test_review3();
+    test_chain();
     if(argc > 1) test_damaged(argv[1], argc > 2 ? 2000 : 100);
     fs_clear();
     free(out.p); free(err.p); free(cmds.p); free(envlog.p);

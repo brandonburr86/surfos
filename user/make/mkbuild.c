@@ -133,9 +133,11 @@ static void ahead_of_clock(struct mk *m, struct mk_file *dep) {
     tc_say(m->diag, TC_WARNING, NULL, 0, "the time of '%s' is ahead of the clock: is the clock right?", dep->name);
 }
 
-/* Is dep a reason to make f again? f's file is there. */
+/* Is dep a reason to make f again? f's file is there. A file in the middle of a chain that is
+   missing and waits counts as being as old as the newest file it would be made from. */
 static int newer(struct mk *m, struct mk_file *f, struct mk_file *dep) {
     if(dep->newest) return 1;
+    if(dep->waiting) return dep->below_new || (dep->below_any && dep->below_time >= f->mtime);
     if(dep->phony || !mk_exists(m, dep)) return 0;
     return dep->mtime >= f->mtime;
 }
@@ -315,12 +317,63 @@ static int fail(struct mk *m, struct mk_file *f) {
     return m->o.keep_going ? 1 : -1;
 }
 
+/* A file in the middle of a chain of implicit rules, one that the search found its rule and no
+   makefile names (mk_file.chain), is not made for its own sake: GNU make's rule, and its manual's
+   ("Chains of Implicit Rules"). When it is missing, update() brings what it would be made from up
+   to date and leaves it waiting, with the time of the newest of those files as its own. What is
+   made from it is then out of date only when it is missing itself or not newer than that time (or
+   for any other reason), and only then are the waiting files among its prerequisites made, just
+   before its own commands and in their order: after the prerequisites that do not wait, which is
+   GNU make's order too. A waiting file under two targets is looked at for each.
+
+   The same goes for a file that .SECONDARY or .INTERMEDIATE names, and after .SECONDARY with no
+   names for every target but a phony one and a goal: GNU make's "secondary" files, as it treats
+   them. GNU make also deletes the chain files and .INTERMEDIATE's when it ends; this make deletes
+   nothing. */
+
+/* f has no rule and is not there: said for the target that needs it. As update(). */
+static int no_rule(struct mk *m, struct mk_file *f, struct mk_file *parent) {
+    if(parent) tc_say(m->diag, TC_ERROR, NULL, 0, "*** No rule to make target '%s', needed by '%s'.%s", f->name,
+                      parent->name, m->o.keep_going ? "" : "  Stop.");
+    else tc_say(m->diag, TC_ERROR, NULL, 0, "*** No rule to make target '%s'.%s", f->name, m->o.keep_going ? "" : "  Stop.");
+    return fail(m, f);
+}
+
+/* f waited and parent needs it now: the waiting files below it first, then its commands. One
+   that has no rule is the mistake it is only now. As update(). */
+static int make_waiting(struct mk *m, struct mk_file *f, struct mk_file *parent) {
+    struct mk_dep *d;
+    int r, failed = 0;
+
+    f->waiting = 0;
+    for(d = f->deps; d; d = d->next) {
+        if(d->dropped || !d->file->waiting) continue;
+        r = make_waiting(m, d->file, f);
+        if(r < 0) return -1;
+        if(r) failed = 1;
+    }
+    if(failed) {
+        f->failed = 1;
+        return 1;
+    }
+    if(!f->is_target && !f->cmd) return no_rule(m, f, parent);
+    r = f->cmd ? run_recipe(m, f) : 0;
+    if(r < 0) return -1;
+    if(r) return fail(m, f);
+    mk_restat(f);
+    if(m->o.dry_run || !mk_exists(m, f)) f->newest = 1;
+    return 0;
+}
+
 /* 0: up to date now. 1: it failed and the build goes on (-k). -1: the build ends. */
 static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int depth) {
     struct mk_dep *d;
-    int r, failed = 0, must, exists;
+    int r, failed = 0, must, exists, waits;
 
-    if(f->state == MK_DONE) return f->failed;
+    if(f->state == MK_DONE) {
+        if(f->waiting && !parent) return make_waiting(m, f, NULL);      /* it waited, and is asked for itself now */
+        return f->failed;
+    }
     if(depth > MK_GRAPH_DEPTH) {
         tc_say(m->diag, TC_ERROR, NULL, 0, "*** the prerequisites of '%s' are more than %d deep.  Stop.", f->name, MK_GRAPH_DEPTH);
         return -1;
@@ -343,23 +396,46 @@ static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int d
         return 1;
     }
     exists = !f->phony && mk_exists(m, f);
+    waits = (f->chain || m->all_secondary) && !exists && !f->phony && parent && !m->o.always;
     if(!f->is_target && !f->cmd) {              /* no rule makes it: a source */
         if(!exists && m->default_cmd) f->cmd = m->default_cmd;
-        else if(!exists) {
-            if(parent) tc_say(m->diag, TC_ERROR, NULL, 0, "*** No rule to make target '%s', needed by '%s'.%s", f->name,
-                              parent->name, m->o.keep_going ? "" : "  Stop.");
-            else tc_say(m->diag, TC_ERROR, NULL, 0, "*** No rule to make target '%s'.%s", f->name, m->o.keep_going ? "" : "  Stop.");
-            return fail(m, f);
-        } else {
+        else if(!exists && !waits) return no_rule(m, f, parent);
+        else if(exists) {
             f->state = MK_DONE;
             return 0;
         }
+    }
+    if(waits) {                                 /* above */
+        for(d = f->deps; d; d = d->next) {
+            if(d->order_only || d->dropped) continue;
+            ahead_of_clock(m, d->file);
+            if(d->file->newest || (d->file->waiting && d->file->below_new)) f->below_new = 1;
+            else if(d->file->waiting ? d->file->below_any : !d->file->phony && mk_exists(m, d->file)) {
+                if(!f->below_any || (d->file->waiting ? d->file->below_time : d->file->mtime) > f->below_time)
+                    f->below_time = d->file->waiting ? d->file->below_time : d->file->mtime;
+                f->below_any = 1;
+            }
+        }
+        f->waiting = 1;
+        f->state = MK_DONE;
+        return 0;
     }
     must = !exists || m->o.always;
     for(d = f->deps; d; d = d->next) {
         if(d->order_only || d->dropped) continue;
         ahead_of_clock(m, d->file);
         if(!must && newer(m, f, d->file)) must = 1;
+    }
+    for(d = must ? f->deps : NULL; d; d = d->next) {            /* the files that waited for this */
+        if(d->dropped || !d->file->waiting) continue;
+        r = make_waiting(m, d->file, f);
+        if(r < 0) return -1;
+        if(r) failed = 1;
+    }
+    if(failed) {
+        f->failed = 1;
+        f->state = MK_DONE;
+        return 1;
     }
     if(must && f->cmd) {
         r = run_recipe(m, f);

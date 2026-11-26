@@ -1,0 +1,22 @@
+.INTERMEDIATE: b: b waits (GNU make also deletes it afterwards).
+@file Makefile
+.INTERMEDIATE: b
+all: a
+a: b c
+	@echo $@ from $^; touch $@
+b: src
+	@echo $@ from $^; touch $@
+c:
+	@echo $@ from $^; touch $@
+@touch src c a
+@run -n
+@run
+@touch src
+@gone b
+@run -n
+@gone b
+@run
+@run
+@rm a
+@gone b
+@run
