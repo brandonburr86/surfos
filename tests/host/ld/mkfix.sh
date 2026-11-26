@@ -36,7 +36,8 @@ done
 gcc $CF -O2 -g -c $SRC/m_util.c -o $W/m_util.o                                  # one object with debug sections
 gcc -m32 -march=i486 -ffreestanding -fno-builtin -nostdlib -nostdinc -fno-pie -fno-pic -fno-stack-protector \
     -fno-asynchronous-unwind-tables -fcf-protection=none -O0 -c $SRC/m_strong.c -o $W/m_strong.o     # plain sections
-for f in start m_asm o_start o_body o_more c_body c_more e_got e_group n_start x_a x_b x_c x_d x_e x_f s_start s_say; do
+for f in start m_asm o_start o_body o_more c_body c_more e_got e_group n_start x_a x_b x_c x_d x_e x_f s_start s_say \
+         x_pa x_pb x_z8 k_main k_def k_weak k_common k_user k_start b_tab; do
     gcc $AF -c $SRC/$f.S -o $W/$f.o
 done
 gcc -m64 -ffreestanding -fno-pie -c $SRC/l_unused.c -o $W/e_x64.o               # an object for another machine
@@ -46,7 +47,8 @@ gcc -m64 -ffreestanding -fno-pie -c $SRC/l_unused.c -o $W/e_x64.o               
         && printf 'a text file in a library\n' > notes.txt && printf 'odd' > odd.txt \
         && ar rcsD mixed.a notes.txt l_a.o odd.txt a_very_long_member_name_indeed.o \
         && ar rcSD noindex.a l_a.o l_unused.o l_c.o a_very_long_member_name_indeed.o \
-        && cp s_say.o say.o && cp s_unused.o unused.o && ar rcsD libsay.a unused.o say.o && rm say.o unused.o )
+        && cp s_say.o say.o && cp s_unused.o unused.o && ar rcsD libsay.a unused.o say.o && rm say.o unused.o \
+        && ar rcsD libk.a k_weak.o k_common.o k_def.o && ar rcsD libstart.a l_unused.o k_start.o )
 
 # what GNU's ld is given: the same files with the merge marks off
 mkdir $W/g
@@ -65,6 +67,12 @@ $LD -o $OUT/orphans-all.gnu $G/o_start.o $G/o_body.o $G/o_more.o 2> /dev/null   
 $LD --gc-sections -o $OUT/commons.gnu $G/o_start.o $G/c_body.o $G/c_more.o 2> /dev/null
 ld -m elf_i386 -nostdlib -T $SRC/names.ld -o $OUT/names.gnu $G/n_start.o
 $LD --gc-sections -o $OUT/say.gnu $G/s_start.o $G/s_main.o $G/libsay.a        # the smoke test's program
+$LD -o $OUT/pad-a.gnu $G/x_pa.o $G/x_z8.o 2> /dev/null                         # an empty, aligned .bss: kept as padding,
+$LD -o $OUT/pad-b.gnu $G/x_pb.o $G/x_z8.o 2> /dev/null                         # and left out unpadded
+$LD -o $OUT/pull.gnu $G/k_main.o $G/libk.a                                     # a member taken for a common symbol
+$LD -o $OUT/entry.gnu $G/k_user.o $G/libstart.a                                # the start file from a library
+$LD -o $OUT/entry-first.gnu $G/libstart.a $G/k_user.o
+$LD -o $OUT/biased.gnu $G/b_tab.o                                              # symbols outside their section
 for c in a b c d e f; do                        # one object each: which of user.ld's sections are empty
     $LD -o $OUT/edge-$c.gnu $G/x_$c.o 2> /dev/null
 done
@@ -92,7 +100,7 @@ for f in $W/*.o; do cp $f $OUT/$(basename $f .o).obj; done
 for f in $W/*.a; do cp $f $OUT/$(basename $f .a).lib; done
 
 # what GNU's nm prints, for nm's tests
-for f in m_main.obj m_asm.obj c_body.obj liba1.lib multi-gc.gnu; do
+for f in m_main.obj m_asm.obj c_body.obj b_tab.obj liba1.lib multi-gc.gnu; do
     LC_ALL=C nm $OUT/$f > $OUT/$f.nm
     LC_ALL=C nm -g $OUT/$f > $OUT/$f.nm-g
     LC_ALL=C nm -u $OUT/$f > $OUT/$f.nm-u

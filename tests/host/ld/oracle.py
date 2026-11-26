@@ -13,14 +13,19 @@ programs as a person would, on files, from the repository's top:
     - ar makes each kept archive again, the same bytes; lists, prints, extracts, deletes; a member whose name is a
       path is not written;
     - nm prints what GNU's nm printed;
-    - the statuses: 0, 1 for what is in the files, 2 for a file that is not there or a mistake in the command.
+    - the statuses: 0, 1 for what is in the files, 2 for a file that is not there or a mistake in the command;
+    - an option is never taken for another (-export-dynamic is no entry), names from a file reach the terminal
+      without their control characters, a library's member that is no i386 object is passed over with a warning;
+    - the Makefile's TC_LD lines, run by make in a small makefile: the programs are linked again when the linker
+      changes or changes hands, make -n deletes nothing, TC_LD=0 is refused.
 
   where GNU's binutils for the i386 are installed (the build's Docker image; not the Mac), against the tools
   themselves, both ways:
     - GNU's ld links the kept objects now, and that program is the one SurfOS's ld links;
     - GNU's ar lists and GNU's ld links from an archive SurfOS's ar wrote; SurfOS's ar and ld read one GNU's ar
       writes now, and the two archives are the same bytes;
-    - GNU's nm and readelf read a program SurfOS's ld linked: the same symbols, and no complaint.
+    - GNU's nm and readelf read a program SurfOS's ld linked: the same symbols, and no complaint;
+    - a hundred random programs of sections of every kind (layouts.py), linked by both: the same programs.
   Without them this says so and checks the kept files only.
 
 Exit status 0 when every check passes.
@@ -78,6 +83,11 @@ LINKS = [
     ('edge-f.gnu', [], ['x_f.obj'], False),
     ('hello.gnu', ['--gc-sections'], ['crt0.obj', 'hello.obj', 'libmini.lib'], False),
     ('say.gnu', ['--gc-sections'], ['s_start.obj', 's_main.obj', 'libsay.lib'], False),
+    ('pad-a.gnu', [], ['x_pa.obj', 'x_z8.obj'], False),
+    ('pad-b.gnu', [], ['x_pb.obj', 'x_z8.obj'], False),
+    ('pull.gnu', [], ['k_main.obj', 'libk.lib'], False),
+    ('entry.gnu', [], ['k_user.obj', 'libstart.lib'], False),
+    ('biased.gnu', [], ['b_tab.obj'], False),
 ]
 A1 = ['l_a', 'l_unused', 'l_c', 'a_very_long_member_name_indeed']
 
@@ -100,6 +110,11 @@ def kept_files(tools, tmp):
     out = os.path.join(tmp, 'names.ours')
     r, _, err = run([ld, '-o', out, fix('n_start.obj')])
     check(r == 0 and not elfcmp.compare(fix('names.gnu'), out), f'ld names: status {r}: {err}')
+
+    # the start file from a library that comes first on the line, as GNU's ld links it
+    out = os.path.join(tmp, 'entry-first.ours')
+    r, _, err = run([ld, '-o', out, fix('libstart.lib'), fix('k_user.obj')])
+    check(r == 0 and not err and not elfcmp.compare(fix('entry-first.gnu'), out), f'ld entry-first: status {r}: {err}')
 
     # -L and -l, joined and apart; -o joined; -M; and GNU's spellings that mean nothing new here
     lib = os.path.join(tmp, 'lib')
@@ -129,11 +144,37 @@ def kept_files(tools, tmp):
     check(r == 1 and "multiple definition of 'pick'" in err and 'm_main.obj' in err and 'e_dup.obj' in err,
           f'ld twice: status {r}: {err}')
     for args, words in (([os.path.join(tmp, 'not-there.o')], 'not-there.o'), (['-T', 'x.ld', objs[0]], 'no linker scripts'),
-                        (['-r', objs[0]], '-r'), (['--frobnicate', objs[0]], 'unknown option'), ([], 'usage'),
+                        (['-r', objs[0]], '-r'), (['--frobnicate', objs[0]], 'unknown option --frobnicate'), ([], 'usage'),
                         (['-m', 'elf_x86_64', objs[0]], 'only elf_i386'), (['-Ttext', 'soon', objs[0]], 'no address'),
-                        (['-o'], 'needs a value')):
+                        (['-o'], 'needs a value'),
+                        # an option is never taken for another: none of these is an entry, an output or a library
+                        (['-export-dynamic', objs[0]], 'unknown option -export-dynamic'),
+                        (['-emit-relocs', objs[0]], 'unknown option -emit-relocs'),
+                        (['-oformat=binary', objs[0]], 'unknown option -oformat=binary'),
+                        (['-z', 'noexecstack', objs[0]], 'unknown option -z'),
+                        (['-Map=x.map', objs[0]], 'unknown option -Map=x.map'),
+                        (['--entry'], 'needs a value')):
         r, _, err = run([ld] + args)
         check(r == 2 and words in err, f'ld {args}: status {r}: {err}')
+    check(not os.path.exists('xport-dynamic') and not os.path.exists('format=binary'), 'ld wrote a file for an option')
+    # what a link line for GNU's ld carries for a static i386 program: taken, and the program is the same
+    out = os.path.join(tmp, 'multi-gnu-line')
+    r, _, err = run([ld, '-melf_i386', '-static', '--no-undefined', '--gc-sections', '-o', out] + objs +
+                    ['--start-group', fix('liba1.lib'), fix('liba2.lib'), '--end-group'])
+    check(r == 0 and not err and read(out) == read(os.path.join(tmp, 'multi-gc.gnu.ours')), f"ld with GNU's words: {r} {err}")
+    for entry in (['-e', 'other_entry'], ['-eother_entry'], ['--entry=other_entry'], ['-entry', 'other_entry'],
+                  ['--entry', 'other_entry']):
+        r, _, err = run([ld, '--gc-sections', '-o', out] + entry + objs + [fix('liba1.lib'), fix('liba2.lib')])
+        check(r == 0 and read(out) == read(os.path.join(tmp, 'multi-entry.gnu.ours')), f'ld {entry}: {r} {err}')
+    # a library member that is no i386 object is passed over with a warning that names it
+    mixed = os.path.join(tmp, 'foreign.a')
+    for n in ('l_a', 'l_c', 'e_x64'):
+        shutil.copy(fix(n + '.obj'), os.path.join(tmp, n + '.o'))
+    r, _, err = run([ar, 'rc', mixed, os.path.join(tmp, 'l_a.o'), os.path.join(tmp, 'e_x64.o'), os.path.join(tmp, 'l_c.o')])
+    check(r == 0 and 'e_x64.o: warning: left out of the index: not a 32-bit little-endian ELF file' in err, f'ar of a foreign object: {r} {err}')
+    r, _, err = run([ld, '--gc-sections', '-o', out] + objs + [mixed, fix('liba2.lib')])
+    check(r == 0 and 'foreign.a(e_x64.o): warning: passed over' in err and err.count('\n') == 1 and
+          read(out) == read(os.path.join(tmp, 'multi-gc.gnu.ours')), f'ld with a foreign member: {r} {err}')
 
     # ar: each kept archive again, the same bytes
     work = os.path.join(tmp, 'ar')
@@ -185,9 +226,21 @@ def kept_files(tools, tmp):
     check(r == 2 and 'none.a' in err, f'ar t none: {r} {err}')
     r, _, err = run([ar, 'rc', 'x.a', 'not-there.o'], cwd=work)
     check(r == 2 and not os.path.exists(os.path.join(work, 'x.a')), f'ar r of no file: {r} {err}')
-    for args in (['t'], ['q', 'a1.a'], ['rd', 'a1.a'], []):
+    for args in (['t'], ['q', 'a1.a'], ['rd', 'a1.a'], ['ru', 'a1.a', 'l_a.o'], ['m', 'a1.a'], []):
         r, _, err = run([ar] + args, cwd=work)
         check(r == 2 and 'usage' in err, f'ar {args}: status {r}: {err}')
+    r, _, err = run([ar, 'rcsD', 'd.a', 'l_a.o'], cwd=work)                             # D: taken, since it is how ar works
+    check(r == 0 and not err, f'ar rcsD: {r} {err}')
+    # a member's name with an escape sequence in it: listed, and said, with the escape written out
+    esc = b'!<arch>\n' + b'ctl\x1b[2Jx/'.ljust(16) + b'0           0     0     644     4         `\nevil'
+    with open(os.path.join(work, 'esc.a'), 'wb') as f:
+        f.write(esc)
+    for args in (['t'], ['tv'], ['pv'], ['x']):
+        r, text, err = run([ar] + args + ['esc.a'], cwd=work)
+        check(b'\x1b' not in text and '\x1b' not in err and (b'ctl\\x1b[2Jx' in text or 'ctl\\x1b[2Jx' in err),
+              f'ar {args} of an escape in a name: {text!r} {err!r}')
+    r, text, err = run([nm, 'esc.a'], cwd=work)
+    check(b'\x1b' not in text and '\x1b' not in err, 'nm of an escape in a name')
     # a member whose name is a path is never written, and the others are
     evil = b'!<arch>\n//' + b' ' * 46 + b'18        `\n' + b'../../escaped.txt/'.ljust(18, b'\n')
     evil += b'/0              0           0     0     644     4         `\nevil'
@@ -206,7 +259,7 @@ def kept_files(tools, tmp):
         check(read(os.path.join(share, copy)) == read(fix(kept)), f'rootfs/share/ld/{copy} is not tests/host/ld/fix/{kept}')
 
     # nm: what GNU's nm printed
-    for name in ('m_main.obj', 'm_asm.obj', 'c_body.obj', 'liba1.lib', 'multi-gc.gnu'):
+    for name in ('m_main.obj', 'm_asm.obj', 'c_body.obj', 'b_tab.obj', 'liba1.lib', 'multi-gc.gnu'):
         for opt in ('', '-g', '-u', '-n'):
             r, text, err = run([nm] + ([opt] if opt else []) + [fix(name)])
             check(r == 0 and text == read(fix(name + '.nm' + opt)), f'nm {opt} {name}: status {r}: {err}')
@@ -222,10 +275,91 @@ def kept_files(tools, tmp):
     check(r == 2 and 'usage' in err, f'nm -z: {r} {err}')
 
 
+TOY = '''BUILD = {b}
+PYTHON = python3
+LD = gnu-ld
+USER_PROGS = p1 p2
+USER_BINS = $(USER_PROGS:%=$(BUILD)/user/bin/%)
+all: $(USER_BINS)
+FORCE:
+$(BUILD)/user/bin/%: {d}/src.o
+\t@mkdir -p $(dir $@)
+\t@echo "$(LD) $<" > $@
+$(BUILD)/host/tc/ld: {d}/link.c
+\t@mkdir -p $(dir $@)
+\t@cp $< $@
+'''
+
+
+def tcld_switch(tmp):
+    """The Makefile's TC_LD lines, run by make itself in a small makefile whose "linking" writes who linked: the
+    lines are taken out of the real Makefile, so it is those that are tested."""
+    if not shutil.which('make'):
+        print('oracle.py: no make here: the TC_LD switch is not checked')
+        return
+    text = open(os.path.join(HERE, '..', '..', '..', 'Makefile'), encoding='utf-8').read()
+    block = text[text.index('TCLD_STAMP = '):text.index("# (the end of TC_LD's block")]
+    d = os.path.join(tmp, 'mk')
+    b = os.path.join(d, 'b')
+    os.makedirs(d)
+    for name in ('src.o', 'link.c'):
+        open(os.path.join(d, name), 'w').close()
+    toy = os.path.join(d, 'toy.mk')
+    with open(toy, 'w') as f:
+        f.write(TOY.format(b=b, d=d) + block)
+    p1, stamp, tc = os.path.join(b, 'user/bin/p1'), os.path.join(b, 'user/bin/.linked-by-tc-ld'), os.path.join(b, 'host/tc/ld')
+    said = lambda: open(p1).read()
+
+    def make(*more):
+        """make, some time after whatever was made before: every file is first made 100 seconds older, so that
+        nothing here rests on two files written within one tick of a file system's clock"""
+        for folder, _, names in os.walk(d):
+            for name in names:
+                path = os.path.join(folder, name)
+                when = os.stat(path).st_mtime - 100
+                os.utime(path, (when, when))
+        return run(['make', '-f', toy] + list(more))
+
+    def linked():
+        return os.stat(p1).st_mtime
+
+    r, _, err = make()
+    check(r == 0 and said() == f'gnu-ld {d}/src.o\n' and not os.path.exists(stamp), f'TC_LD: the default build: {r} {err} {said()!r}')
+    r, _, err = make('TC_LD=1')
+    check(r == 0 and 'tcld.py' in said() and '--check' not in said() and said().endswith(f'host/tc/ld -- {d}/src.o\n') and
+          os.path.exists(stamp), f'TC_LD=1: {r} {err} {said()!r}')
+    r, _, err = make('TC_LD=1')
+    was = linked()
+    r, _, err = make('TC_LD=1')                         # nothing changed: nothing is linked
+    check(r == 0 and linked() == was - 100, f'TC_LD=1 links again every time: {r} {err}')
+    # the linker changes: the programs are linked again (they depend on it, not only on its being there)
+    os.utime(os.path.join(d, 'link.c'), None)
+    was = linked()
+    r, _, err = make('TC_LD=1')
+    check(r == 0 and linked() > was, f'TC_LD=1: a changed linker did not link the programs again: {r} {err}')
+    # a default make -n afterwards deletes nothing and writes nothing
+    before = (said(), open(stamp).read(), sorted(os.listdir(os.path.dirname(p1))))
+    r, _, err = make('-n')
+    check(r == 0 and before == (said(), open(stamp).read(), sorted(os.listdir(os.path.dirname(p1)))) and 'tcld.py' in said(),
+          f'make -n changed something: {err}')
+    # the default build takes the programs back, once
+    r, _, err = make()
+    check(r == 0 and said() == f'gnu-ld {d}/src.o\n' and open(stamp).read() == "GNU's ld\n", f'the default build after TC_LD: {r} {err} {said()!r}')
+    was = linked()
+    r, _, err = make()
+    check(r == 0 and linked() == was - 100, 'the default build links again every time')
+    r, _, err = make('TC_LD=check')
+    check(r == 0 and '--check' in said(), f'TC_LD=check: {r} {err} {said()!r}')
+    for value in ('0', 'yes', '2'):
+        was = said()
+        r, _, err = make('TC_LD=' + value)
+        check(r != 0 and 'TC_LD=' + value in err and said() == was, f'TC_LD={value} was taken: {r} {err}')
+
+
 def have_gnu():
     for args, words in ((['ld', '-m', 'elf_i386', '--version'], b'GNU ld'), (['ar', '--version'], b'GNU ar'),
                         (['nm', '--version'], b'GNU nm'), (['objcopy', '--version'], b'GNU objcopy'),
-                        (['readelf', '--version'], b'GNU readelf')):
+                        (['readelf', '--version'], b'GNU readelf'), (['as', '--32', '--version'], b'GNU assembler')):
         try:
             r, text, _ = run(args)
         except OSError:
@@ -305,6 +439,14 @@ def gnu_tools(tools, tmp):
               f"GNU's nm of our {gnu} differs from ours")
         p = subprocess.run(['readelf', '-a', '-W', prog], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         check(p.returncode == 0 and not p.stderr, f"GNU's readelf of our {gnu}: {p.stderr.decode()[:200]}")
+    # a hundred random programs, each linked by both with and without --gc-sections (layouts.py)
+    import layouts
+    lay = os.path.join(tmp, 'layouts')
+    os.mkdir(lay)
+    for seed in range(1, 101):
+        bad = layouts.compare(ld, seed, lay, os.path.join('user', 'user.ld'))
+        check(not bad, 'layouts.py: ' + '; '.join(bad[:3]))
+
     for name in sorted(os.listdir(FIX)):
         if not name.endswith(('.obj', '.lib')) or name == 'e_x64.obj':
             continue
@@ -323,6 +465,7 @@ def main(argv):
     tmp = tempfile.mkdtemp(prefix='tc-ld-oracle-')
     try:
         kept_files(tools, tmp)
+        tcld_switch(tmp)
         gnu = have_gnu()
         if gnu:
             gnu_tools(tools, tmp)

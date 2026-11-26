@@ -10,7 +10,9 @@ GNU's nm printed, and the programs GNU's ld linked from those objects with user/
 
   - every program GNU's ld linked, linked again here: the same entry, the same loaded sections at
     the same addresses with the same bytes, the same program headers, every symbol at GNU's place
-    (the objects' common symbols apart, which GNU orders by its hash table);
+    (the objects' common symbols apart, which GNU orders by its hash table); among them a library's
+    member taken for a common symbol, the start file taken from a library, symbols outside their
+    sections, and an empty aligned .bss both ways GNU lays it out;
   - the same bytes on every host: each output's checksum is a constant below, the same on the
     64-bit Mac and in the 32-bit build of the Docker image;
   - libraries in any order, without an index, in BSD's format, and one of 20000 members that each
@@ -79,17 +81,29 @@ static void diag_init(struct tc_diag *d, struct said *s) {
 
 #define FILES_MAX 128
 
+/* Every file the tools are handed here is in a block of exactly its size, so that a read one byte past a file's
+   end is a read past its block, which the sanitizers see. A buffer that grew, or a block with room to spare,
+   would hide it. */
+static void *exact_copy(const void *p, size_t n) {
+    void *q = malloc(n);
+
+    if(n && !q) { printf("FAIL: no memory\n"); exit(1); }
+    if(n) memcpy(q, p, n);
+    return q;
+}
+
 static struct {
     char name[64];
-    struct tc_buf b;
+    struct tc_buf b;                            /* p is exact_copy()'s, len and cap the file's length */
 } files[FILES_MAX];
 static int nfiles;
-static long held;                               /* blocks the kept fixtures hold: what tc_alloc_live is at rest */
+static long held;                               /* what tc_alloc_live is at rest: nothing */
 
 #define CLEAN() CHECK(tc_alloc_live == held)
 
 /* a fixture, read once and kept until the end */
 static const struct tc_buf *fix(const char *name) {
+    struct tc_buf b;
     char path[160];
     int i;
 
@@ -97,19 +111,20 @@ static const struct tc_buf *fix(const char *name) {
     if(nfiles == FILES_MAX) { printf("FAIL: too many fixtures\n"); exit(1); }
     snprintf(files[nfiles].name, sizeof(files[nfiles].name), "%s", name);
     snprintf(path, sizeof(path), FIX "%s", name);
-    tc_buf_init(&files[nfiles].b);
-    held -= tc_alloc_live;
-    if(tc_load_file(path, &files[nfiles].b, 0)) {
+    tc_buf_init(&b);
+    if(tc_load_file(path, &b, 0)) {
         printf("FAIL: cannot read %s (run from the repository's top)\n", path);
         exit(1);
     }
-    held += tc_alloc_live;
+    files[nfiles].b.p = exact_copy(b.p, b.len);
+    files[nfiles].b.len = files[nfiles].b.cap = b.len;
+    files[nfiles].b.failed = 0;
+    tc_buf_free(&b);
     return &files[nfiles++].b;
 }
 
 static void free_files(void) {
-    while(nfiles) tc_buf_free(&files[--nfiles].b);
-    held = 0;
+    while(nfiles) free(files[--nfiles].b.p);
 }
 
 static struct ld_input input_of(const char *name) {
@@ -272,6 +287,11 @@ static const char *const names_prog[] = { "n_start.obj", NULL };
 static const char *const edge_a[] = { "x_a.obj", NULL }, *const edge_b[] = { "x_b.obj", NULL };
 static const char *const edge_c[] = { "x_c.obj", NULL }, *const edge_d[] = { "x_d.obj", NULL };
 static const char *const edge_e[] = { "x_e.obj", NULL }, *const edge_f[] = { "x_f.obj", NULL };
+static const char *const pad_a[] = { "x_pa.obj", "x_z8.obj", NULL }, *const pad_b[] = { "x_pb.obj", "x_z8.obj", NULL };
+static const char *const pull_prog[] = { "k_main.obj", "libk.lib", NULL };
+static const char *const entry_prog[] = { "k_user.obj", "libstart.lib", NULL };
+static const char *const entry_first[] = { "libstart.lib", "k_user.obj", NULL };
+static const char *const biased_prog[] = { "b_tab.obj", NULL };
 static const char *const say_prog[] = { "s_start.obj", "s_main.obj", "libsay.lib", NULL };
 static const char *const hello[] = { "crt0.obj", "hello.obj", "libmini.lib", NULL };
 
@@ -319,6 +339,12 @@ static void test_links(void) {
     one_link("edge-f.gnu", edge_f, 0, 0, NULL, 0, 0x093de72ful);
     one_link("hello.gnu", hello, 1, 0, NULL, 0, 0xde23913dul);
     one_link("say.gnu", say_prog, 1, 0, NULL, 0, 0xe3e51445ul);
+    one_link("pad-a.gnu", pad_a, 0, 0, NULL, 0, 0x7f1e241bul);
+    one_link("pad-b.gnu", pad_b, 0, 0, NULL, 0, 0xf2b612b8ul);
+    one_link("pull.gnu", pull_prog, 0, 0, NULL, 0, 0x464004d9ul);
+    one_link("entry.gnu", entry_prog, 0, 0, NULL, 0, 0xb4b8cd6eul);
+    one_link("entry-first.gnu", entry_first, 0, 0, NULL, 0, 0x3edefa14ul);
+    one_link("biased.gnu", biased_prog, 0, 0, NULL, 0, 0xc7c8f849ul);
 }
 
 /* --- objects made here, byte by byte ------------------------------------------------------ */
@@ -486,15 +512,17 @@ static int link_bufs(const struct ld_opts *o, struct tc_buf *const *bufs, int n,
     static const struct ld_opts plain;
     struct ld_input in[4];
     struct tc_diag d;
-    int i;
+    int i, r;
 
     for(i = 0; i < n; i++) {
         in[i].name = names[i];
-        in[i].data = bufs[i]->p;
+        in[i].data = exact_copy(bufs[i]->p, bufs[i]->len);
         in[i].len = bufs[i]->len;
     }
     diag_init(&d, s);
-    return ld_run(o ? o : &plain, in, n, out, &d);
+    r = ld_run(o ? o : &plain, in, n, out, &d);
+    for(i = 0; i < n; i++) free((void *)in[i].data);
+    return r;
 }
 
 /* a symbol of a linked program: 1 when it is there, with its value, size and section's name */
@@ -1234,6 +1262,468 @@ static int same(const struct tc_buf *a, const struct tc_buf *b) {
     return a->len == b->len && !memcmp(a->p, b->p, a->len);
 }
 
+/* a text the tools wrote (ended with a 0 by tc_buf_terminate()) holds these words, or is them; never true of a
+   buffer that a failed call left empty */
+static int has(const struct tc_buf *b, const char *words) {
+    return b->p && strstr(b->p, words) != NULL;
+}
+
+static int is(const struct tc_buf *b, const char *text) {
+    return b->p && !strcmp(b->p, text);
+}
+
+/* --- libraries and what is not yet defined ------------------------------------------------- */
+
+/* the first object and a library of one member (member.o), each made by build_x(), linked in that order (or the
+   library first): where x ended up, and whether the member was taken (it defines "user", or "_start") */
+static int link_x_lib(int first, int first_start, int member, int lib_first, u32 *size, const char **section, int *taken,
+                      struct said *s) {
+    static char kept[64];
+    struct tc_buf oa, om, lib, out;
+    struct ar_file f;
+    struct ld_input in[2];
+    struct ld_opts o;
+    struct tc_diag d;
+    int r;
+
+    tc_buf_init(&oa);
+    tc_buf_init(&om);
+    tc_buf_init(&lib);
+    tc_buf_init(&out);
+    build_x(&oa, first, first_start);
+    build_x(&om, member, !first_start);
+    f.name = "member.o";
+    f.data = om.p;
+    f.len = om.len;
+    diag_init(&d, s);
+    CHECK(ar_update(AR_OP_REPLACE, "lib.a", NULL, 0, &f, 1, 0, &lib, NULL, &d) == 0 && s->n == 0);
+    in[lib_first ? 1 : 0].name = "first.o";
+    in[lib_first ? 1 : 0].data = exact_copy(oa.p, oa.len);
+    in[lib_first ? 1 : 0].len = oa.len;
+    in[lib_first ? 0 : 1].name = "lib.a";
+    in[lib_first ? 0 : 1].data = exact_copy(lib.p, lib.len);
+    in[lib_first ? 0 : 1].len = lib.len;
+    memset(&o, 0, sizeof(o));
+    diag_init(&d, s);
+    r = ld_run(&o, in, 2, &out, &d);
+    *size = 0;
+    *section = "";
+    if(!r && !find_symbol(&out, "x", NULL, size, section)) *section = "(none)";
+    snprintf(kept, sizeof(kept), "%s", *section);
+    *section = kept;
+    *taken = !r && find_symbol(&out, first_start ? "user" : "_start", NULL, NULL, NULL);
+    free((void *)in[0].data);
+    free((void *)in[1].data);
+    tc_buf_free(&oa);
+    tc_buf_free(&om);
+    tc_buf_free(&lib);
+    tc_buf_free(&out);
+    return r;
+}
+
+/* A common symbol takes the member of a library that defines it outright, as GNU's ld does: the toolchain's own
+   compiler writes .comm for "int limit;", and the library's "int limit = 100;" is the value the program must
+   see. A member that has it only as a common symbol, or weakly, is not taken for it. */
+static void test_common_library(void) {
+    struct said s;
+    const char *sec;
+    u32 size;
+    int taken;
+
+    CHECK(link_x_lib(X_COMMON8, 1, X_STRONG, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".data") && size == 4);
+    CHECK(link_x_lib(X_COMMON8, 1, X_STRONG, 1, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".data"));
+    CHECK(link_x_lib(X_COMMON8, 1, X_WEAK, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss") && size == 8);
+    CHECK(link_x_lib(X_COMMON8, 1, X_COMMON16, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".bss") && size == 8);
+    /* undefined: any member that has it is taken, one that has it as a common symbol too */
+    CHECK(link_x_lib(X_UNDEF, 1, X_COMMON16, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".bss") && size == 16);
+    CHECK(link_x_lib(X_UNDEF, 1, X_WEAK, 0, &size, &sec, &taken, &s) == 0 && taken && !strcmp(sec, ".data"));
+    /* a weak reference, or a definition of the program's own, takes nothing */
+    CHECK(link_x_lib(X_WEAKREF, 1, X_STRONG, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, "(none)"));
+    CHECK(link_x_lib(X_WEAK, 1, X_STRONG, 0, &size, &sec, &taken, &s) == 0 && !taken && !strcmp(sec, ".data"));
+    CHECK(link_x_lib(X_STRONG, 1, X_STRONG, 0, &size, &sec, &taken, &s) == 0 && !taken);
+
+    /* the entry is asked for from the start: the start file may be the library's member, wherever the library is */
+    CHECK(link_x_lib(X_STRONG, 0, X_UNDEF, 0, &size, &sec, &taken, &s) == 0 && taken && s.n == 0);
+    CHECK(link_x_lib(X_STRONG, 0, X_UNDEF, 1, &size, &sec, &taken, &s) == 0 && taken && s.n == 0);
+    CLEAN();
+}
+
+/* A member that is an ELF file and no i386 object (one for another machine, a cut one) is passed over with a
+   warning that names it, and the link goes on: here nothing needs it. When something does, that is an undefined
+   reference, after the warning. */
+static void test_foreign_member(void) {
+    static const char *const members[][2] = { { "l_a.o", "l_a.obj" }, { "x64.o", "e_x64.obj" }, { "l_c.o", "l_c.obj" },
+                                              { "cut.o", "l_unused.obj" } };
+    struct ar_file f[4];
+    struct ld_input in[8];
+    struct ld_opts o;
+    struct tc_buf lib, out, want;
+    struct tc_diag d;
+    struct said s;
+    int i, n;
+
+    tc_buf_init(&lib);
+    tc_buf_init(&out);
+    tc_buf_init(&want);
+    for(i = 0; i < 4; i++) f[i] = file_of(members[i][0], members[i][1]);
+    f[3].len = 300;                                     /* its section headers are past this */
+    diag_init(&d, &s);
+    CHECK(ar_update(AR_OP_REPLACE, "odd.a", NULL, 0, f, 4, 0, &lib, NULL, &d) == 0 && s.n == 2 && d.warnings == 2 && d.errors == 0);
+    CHECK(strstr(s.text, "x64.o: warning: left out of the index: not a 32-bit little-endian ELF file"));
+    CHECK(strstr(s.text, "cut.o: warning: left out of the index: the section headers lie outside the file"));
+    memset(&o, 0, sizeof(o));
+    o.gc_sections = 1;
+    for(n = 0; n < 5; n++) in[n] = input_of(multi[n]);
+    in[5].name = "odd.a";
+    in[5].data = exact_copy(lib.p, lib.len);
+    in[5].len = lib.len;
+    in[6] = input_of("liba2.lib");
+    diag_init(&d, &s);
+    CHECK(ld_run(&o, in, 7, &out, &d) == 0 && s.n == 2 && d.warnings == 2 && d.errors == 0);
+    CHECK(strstr(s.text, "odd.a(x64.o): warning: passed over: not a 32-bit little-endian ELF file"));
+    CHECK(strstr(s.text, "odd.a(cut.o): warning: passed over: the section headers lie outside the file"));
+    CHECK(link_names(&o, multi, &want, &s) == 0 && same(&out, &want));
+    /* what only the cut member had is missing, and said so */
+    out.len = 0;
+    in[1] = input_of("l_unused.obj");                   /* (in place of m_main: nothing else of it matters) */
+    in[0] = input_of("start.obj");
+    {
+        static const unsigned char call[8] = { 0xe8, 0xfc, 0xff, 0xff, 0xff, 0xc3, 0x90, 0x90 };
+        static const struct bsec sec[] = { { ".text", SHT_PROGBITS, AX, 1, call, 8 } };
+        static const struct bsym syms[] = { { "main", 0, 6, STB_GLOBAL, STT_FUNC, 1 }, { "asm_tail", 5, 0, STB_GLOBAL, STT_FUNC, 1 },
+                                            { "lib_unused", 0, 0, STB_GLOBAL, STT_NOTYPE, 0 } };
+        static const struct brel rel[] = { { 1, 1, 3, R_386_PC32 } };
+        struct tc_buf obj;
+        void *copy;
+
+        tc_buf_init(&obj);
+        build(&obj, sec, 1, syms, 3, rel, 1, NULL);
+        copy = exact_copy(obj.p, obj.len);
+        in[1].name = "needs.o";
+        in[1].data = copy;
+        in[1].len = obj.len;
+        in[2].name = "odd.a";
+        in[2].data = in[5].data;
+        in[2].len = lib.len;
+        diag_init(&d, &s);
+        CHECK(ld_run(&o, in, 3, &out, &d) == 1 && d.warnings == 2 && d.errors == 1 && out.len == 0);
+        CHECK(strstr(s.text, "needs.o: error: in function 'main': undefined reference to 'lib_unused'"));
+        free(copy);
+        tc_buf_free(&obj);
+    }
+    free((void *)in[5].data);
+    tc_buf_free(&lib);
+    tc_buf_free(&out);
+    tc_buf_free(&want);
+    CLEAN();
+}
+
+/* A symbol may lie outside its section: "table + 400" as a biased base, "table - 4". GNU's as writes them, the
+   format sets no bound, and the value is only ever added to an address. ld links them, nm lists them, and ar's
+   index has them. */
+static void test_symbols_outside(void) {
+    static const unsigned char code[8] = { 0xb8, 0, 0, 0, 0, 0xc3, 0x90, 0x90 };
+    static const struct bsec secs[] = {
+        { ".text.startup", SHT_PROGBITS, AX, 1, code, 8 },
+        { ".data", SHT_PROGBITS, AW, 4, NULL, 16 },
+    };
+    static const struct bsym syms[] = {
+        { "_start", 0, 6, STB_GLOBAL, STT_FUNC, 1 },
+        { "table", 0, 16, STB_GLOBAL, STT_OBJECT, 2 },
+        { "biased", 400, 0, STB_GLOBAL, STT_NOTYPE, 2 },
+        { "before", 0xfffffffcul, 0, STB_GLOBAL, STT_NOTYPE, 2 },
+    };
+    static const struct brel rels[] = { { 1, 1, 3, R_386_32 } };
+    struct tc_buf o, out, lib, text, *list[1];
+    struct ar_file f;
+    struct nm_opts no;
+    struct tc_diag d;
+    struct said s;
+    const unsigned char *code_out;
+    u32 table = 0, v = 0;
+
+    tc_buf_init(&o);
+    tc_buf_init(&out);
+    tc_buf_init(&lib);
+    tc_buf_init(&text);
+    build(&o, secs, 2, syms, 4, rels, 1, NULL);
+    list[0] = &o;
+    CHECK(link_bufs(NULL, list, 1, &out, &s) == 0 && s.n == 0);
+    if(s.n) printf("  %s", s.text);
+    CHECK(find_symbol(&out, "table", &table, NULL, NULL) && table == TC_LD_BASE + 0x1000);
+    CHECK(find_symbol(&out, "biased", &v, NULL, NULL) && v == table + 400);
+    CHECK(find_symbol(&out, "before", &v, NULL, NULL) && v == table - 4);
+    code_out = section_bytes(&out, ".text", NULL, NULL);
+    CHECK(code_out && tc_get32(code_out + 1) == table + 400);
+    memset(&no, 0, sizeof(no));
+    diag_init(&d, &s);
+    CHECK(nm_list(&no, "b.o", o.p, o.len, 0, &text, &d) == 0 && s.n == 0 && tc_buf_terminate(&text) == 0);
+    CHECK(has(&text, "fffffffc D before\n") && has(&text, "00000190 D biased\n"));
+    f.name = "b.o";
+    f.data = o.p;
+    f.len = o.len;
+    CHECK(ar_update(AR_OP_REPLACE, "b.a", NULL, 0, &f, 1, 0, &lib, NULL, &d) == 0 && s.n == 0);
+    CHECK(lib.len > 80 && lib.p[8] == '/' && tc_get32(lib.p + 68) == 0x04000000ul);        /* an index of four symbols */
+    tc_buf_free(&o);
+    tc_buf_free(&out);
+    tc_buf_free(&lib);
+    tc_buf_free(&text);
+    CLEAN();
+}
+
+/* --- names that are made to collide, and a count of steps ---------------------------------- */
+
+/* n names whose FNV-1a hashes agree in their low 20 bits (the reviewer's collide.c: a last character that makes
+   them so), 10 characters each with the 0 */
+static char *colliding_names(unsigned n) {
+    const u32 prime = 16777619ul, mask = 0xffffful;
+    char *names = malloc((size_t)n * 10);
+    u32 inv = prime, want, h, c, i;
+    unsigned found = 0;
+    int j, k;
+
+    for(k = 0; k < 5; k++) inv = (inv * ((2 - prime * inv) & U32_MAX)) & U32_MAX;       /* the prime's inverse mod 2^32 */
+    want = (0x12345ul * inv) & mask;
+    for(i = 0; found < n; i++) {
+        char *t = names + (size_t)found * 10;
+
+        snprintf(t, 9, "s%07lx", i);
+        h = 2166136261ul;
+        for(j = 0; j < 8; j++) h = ((h ^ (unsigned char)t[j]) * prime) & U32_MAX;
+        c = (h ^ want) & 0xff;
+        if(c < 0x21 || c > 0x7e || ((h ^ c) & mask) != want) continue;
+        t[8] = (char)c;
+        t[9] = 0;
+        found++;
+    }
+    return names;
+}
+
+/* The linker's searches take a bounded number of steps whatever the names are. 20,000 names whose hashes agree
+   in their low 20 bits were one chain of a hash table: 200 million steps to link the object that defines them,
+   and as many again for the library whose index has them. In a balanced tree and a sorted index each lookup is a
+   few dozen. The count is ld_steps; no clock is read. */
+static void test_colliding_names(void) {
+    enum { N = 20000, ASKED = 2000 };
+    char *names = colliding_names(N);
+    struct bsec sec[1];
+    struct bsym *syms = calloc(N + 1, sizeof(*syms));
+    struct brel *rels = calloc(ASKED, sizeof(*rels));
+    struct tc_buf obj, start, lib, out, *list[1];
+    struct ar_file f;
+    struct ld_input in[2];
+    struct ld_opts o;
+    struct tc_diag d;
+    struct said s;
+    u32 v = 0, text = 0;
+    unsigned i;
+
+    memset(sec, 0, sizeof(sec));
+    sec[0].name = ".text";
+    sec[0].type = SHT_PROGBITS;
+    sec[0].flags = AX;
+    sec[0].align = 4;
+    sec[0].size = N * 4;
+    for(i = 0; i < N; i++) {
+        syms[i].name = names + (size_t)i * 10;
+        syms[i].bind = STB_GLOBAL;
+        syms[i].type = STT_FUNC;
+        syms[i].shndx = 1;
+        syms[i].value = i * 4;
+    }
+    syms[N].name = "_start";
+    syms[N].bind = STB_GLOBAL;
+    syms[N].shndx = 1;
+    tc_buf_init(&obj);
+    tc_buf_init(&start);
+    tc_buf_init(&lib);
+    tc_buf_init(&out);
+    build(&obj, sec, 1, syms, N + 1, NULL, 0, NULL);
+    list[0] = &obj;
+    ld_steps = 0;
+    CHECK(link_bufs(NULL, list, 1, &out, &s) == 0 && s.n == 0);
+    CHECK(ld_steps < 100ul * N);
+    if(ld_steps >= 100ul * N) printf("  %lu steps for %d colliding names in an object\n", ld_steps, N);
+    CHECK(find_symbol(&out, names + 10 * 12345, &v, NULL, NULL) && v == TC_LD_BASE + 4 * 12345);
+
+    /* the same names in a library's index, and a program that asks for 2000 of them */
+    obj.len = 0;
+    build(&obj, sec, 1, syms, N, NULL, 0, NULL);
+    f.name = "many.o";
+    f.data = obj.p;
+    f.len = obj.len;
+    diag_init(&d, &s);
+    CHECK(ar_update(AR_OP_REPLACE, "many.a", NULL, 0, &f, 1, 0, &lib, NULL, &d) == 0 && s.n == 0);
+    sec[0].name = ".text.startup";
+    sec[0].size = ASKED * 4;
+    syms[0].name = "_start";
+    syms[0].type = STT_NOTYPE;
+    syms[0].value = 0;
+    for(i = 0; i < ASKED; i++) {
+        syms[i + 1].name = names + (size_t)(i * 7) * 10;
+        syms[i + 1].shndx = SHN_UNDEF;
+        syms[i + 1].value = 0;
+        syms[i + 1].type = STT_NOTYPE;
+        rels[i].sec = 1;
+        rels[i].off = i * 4;
+        rels[i].sym = i + 2;
+        rels[i].type = R_386_32;
+    }
+    build(&start, sec, 1, syms, ASKED + 1, rels, ASKED, NULL);
+    in[0].name = "start.o";
+    in[0].data = exact_copy(start.p, start.len);
+    in[0].len = start.len;
+    in[1].name = "many.a";
+    in[1].data = exact_copy(lib.p, lib.len);
+    in[1].len = lib.len;
+    memset(&o, 0, sizeof(o));
+    out.len = 0;
+    diag_init(&d, &s);
+    ld_steps = 0;
+    CHECK(ld_run(&o, in, 2, &out, &d) == 0 && s.n == 0);
+    CHECK(ld_steps < 100ul * N);
+    if(ld_steps >= 100ul * N) printf("  %lu steps for %d colliding names in a library\n", ld_steps, N);
+    CHECK(find_symbol(&out, names + 10 * 7, &v, NULL, NULL) && section_bytes(&out, ".text", &text, NULL) &&
+          v == text + ASKED * 4 + 4 * 7);
+    free((void *)in[0].data);
+    free((void *)in[1].data);
+    tc_buf_free(&obj);
+    tc_buf_free(&start);
+    tc_buf_free(&lib);
+    tc_buf_free(&out);
+    free(syms);
+    free(rels);
+    free(names);
+    CLEAN();
+}
+
+/* The map of an object with 20,000 sections and a symbol in each: each symbol is passed once (a search of all
+   the symbols for every section was 400 million steps here, and 11 seconds for 60,000) */
+static void test_map_steps(void) {
+    enum { N = 20000 };
+    static char names[N][8];
+    struct bsec *secs = calloc(N, sizeof(*secs));
+    struct bsym *syms = calloc(N, sizeof(*syms));
+    struct tc_buf o, out, map, *list[1];
+    struct ld_opts opts;
+    struct said s;
+    unsigned i;
+
+    for(i = 0; i < N; i++) {
+        snprintf(names[i], sizeof(names[i]), i ? "m%u" : "_start", i);
+        secs[i].name = i ? ".text.part" : ".text.startup";
+        secs[i].type = SHT_PROGBITS;
+        secs[i].flags = AX;
+        secs[i].align = 1;
+        secs[i].size = 2;
+        syms[i].name = names[i];
+        syms[i].bind = STB_GLOBAL;
+        syms[i].type = STT_FUNC;
+        syms[i].shndx = i + 1;
+    }
+    tc_buf_init(&o);
+    tc_buf_init(&out);
+    tc_buf_init(&map);
+    build(&o, secs, N, syms, N, NULL, 0, NULL);
+    list[0] = &o;
+    memset(&opts, 0, sizeof(opts));
+    opts.map = &map;
+    ld_steps = 0;
+    CHECK(link_bufs(&opts, list, 1, &out, &s) == 0 && s.n == 0 && tc_buf_terminate(&map) == 0);
+    CHECK(ld_steps < 100ul * N);
+    if(ld_steps >= 100ul * N) printf("  %lu steps for the map of %d sections\n", ld_steps, N);
+    CHECK(has(&map, " m19999\n") && has(&map, " m1\n"));
+    tc_buf_free(&o);
+    tc_buf_free(&out);
+    tc_buf_free(&map);
+    free(secs);
+    free(syms);
+    CLEAN();
+}
+
+/* --- names from a file on their way to a terminal ----------------------------------------- */
+
+/* A member, a symbol and a section named with an escape sequence that clears the screen: ar, nm and ld print
+   the names with every control character written out as \xNN, in listings, in the map and in messages. */
+static void test_escaped_names(void) {
+    static const unsigned char code[8] = { 0xb8, 0, 0, 0, 0, 0xc3, 0x90, 0x90 };
+    static const struct bsec secs[] = { { ".text\033[2J", SHT_PROGBITS, AX, 1, code, 8 } };
+    static const struct bsym syms[] = { { "_start", 0, 0, STB_GLOBAL, STT_FUNC, 1 }, { "sy\033[2Jm", 4, 0, STB_GLOBAL, STT_FUNC, 1 },
+                                        { "gone\033\a", 0, 0, STB_GLOBAL, STT_NOTYPE, 0 } };
+    static const struct brel rels[] = { { 1, 1, 3, R_386_32 } };
+    struct tc_buf o, ar, out, map, said;
+    struct ar_file f;
+    struct ld_input in[1];
+    struct ld_opts lo;
+    struct nm_opts no;
+    struct tc_diag d;
+    struct said s;
+    const char *names[1];
+
+    tc_buf_init(&o);
+    tc_buf_init(&ar);
+    tc_buf_init(&out);
+    tc_buf_init(&map);
+    tc_buf_init(&said);
+    build(&o, secs, 1, syms, 2, NULL, 0, NULL);
+    f.name = "ctl\033[2Jx";
+    f.data = o.p;
+    f.len = o.len;
+    diag_init(&d, &s);
+    CHECK(ar_update(AR_OP_REPLACE, "e.a", NULL, 0, &f, 1, 1, &ar, &said, &d) == 0 && tc_buf_terminate(&said) == 0);
+    CHECK(is(&said, "a - ctl\\x1b[2Jx\n"));
+    CHECK(ar_list("e.a", ar.p, ar.len, NULL, 0, 0, &out, &d) == 0 && tc_buf_terminate(&out) == 0 && is(&out, "ctl\\x1b[2Jx\n"));
+    out.len = 0;
+    CHECK(ar_list("e.a", ar.p, ar.len, NULL, 0, 1, &out, &d) == 0 && tc_buf_terminate(&out) == 0);
+    CHECK(has(&out, " 1970 ctl\\x1b[2Jx\n") && out.p && !memchr(out.p, 033, out.len));
+    out.len = 0;
+    CHECK(ar_print("e.a", ar.p, ar.len, NULL, 0, 1, &out, &d) == 0 && out.len > 20 && !memcmp(out.p, "\n<ctl\\x1b[2Jx>\n\n\177ELF", 20));
+    out.len = 0;
+    names[0] = "no\033such";
+    CHECK(ar_list("e.a", ar.p, ar.len, names, 1, 0, &out, &d) == 1 && strstr(s.text, "no member no\\x1bsuch") && !strchr(s.text, 033));
+    ar.len -= 20;                                       /* cut: the message names the archive, whose name is the user's */
+    diag_init(&d, &s);
+    CHECK(ar_list("e\033.a", ar.p, ar.len, NULL, 0, 0, &out, &d) == 1 && strstr(s.text, "e\\x1b.a: error: ") && !strchr(s.text, 033));
+    ar.len += 20;
+
+    memset(&no, 0, sizeof(no));
+    out.len = 0;
+    diag_init(&d, &s);
+    CHECK(nm_list(&no, "e.a", ar.p, ar.len, 0, &out, &d) == 0 && tc_buf_terminate(&out) == 0);
+    CHECK(is(&out, "\nctl\\x1b[2Jx:\n00000000 T _start\n00000004 T sy\\x1b[2Jm\n"));
+
+    /* ld: the map, and a message that names a symbol, a section and a member */
+    memset(&lo, 0, sizeof(lo));
+    lo.map = &map;
+    in[0].name = "e.a";
+    in[0].data = ar.p;
+    in[0].len = ar.len;
+    out.len = 0;
+    CHECK(ld_run(&lo, in, 1, &out, &d) == 0 && s.n == 0 && tc_buf_terminate(&map) == 0);
+    CHECK(has(&map, " .text\\x1b[2J ") && has(&map, " sy\\x1b[2Jm\n") && has(&map, " e.a(ctl\\x1b[2Jx)\n") &&
+          map.p && !memchr(map.p, 033, map.len));
+    o.len = 0;
+    ar.len = 0;
+    out.len = 0;
+    build(&o, secs, 1, syms, 3, rels, 1, NULL);
+    f.data = o.p;
+    f.len = o.len;
+    CHECK(ar_update(AR_OP_REPLACE, "e.a", NULL, 0, &f, 1, 0, &ar, NULL, &d) == 0);
+    in[0].data = ar.p;
+    in[0].len = ar.len;
+    lo.map = NULL;
+    diag_init(&d, &s);
+    CHECK(ld_run(&lo, in, 1, &out, &d) == 1 && s.n == 1);
+    CHECK(strstr(s.text, "e.a(ctl\\x1b[2Jx): error: in function '_start': undefined reference to 'gone\\x1b\\x07'"));
+    CHECK(!strchr(s.text, 033) && !strchr(s.text, '\a'));
+    tc_buf_free(&o);
+    tc_buf_free(&ar);
+    tc_buf_free(&out);
+    tc_buf_free(&map);
+    tc_buf_free(&said);
+    CLEAN();
+}
+
 /* an archive with BSD's long names and BSD's index, made by hand from the fixtures' objects */
 static void bsd_archive(struct tc_buf *o) {
     static const char *const members[][2] = { { "l_a.o", "l_a.obj" }, { "l_unused.o", "l_unused.obj" }, { "l_c.o", "l_c.obj" },
@@ -1466,7 +1956,8 @@ static void test_archives(void) {
 }
 
 /* archives that are damaged, each said with what is wrong */
-static void bad_archive(const char *bytes, size_t len, const char *words) {
+static void bad_archive(const char *literal, size_t len, const char *words) {
+    char *bytes = exact_copy(literal, len);
     struct tc_buf out;
     struct tc_diag d;
     struct said s;
@@ -1493,6 +1984,7 @@ static void bad_archive(const char *bytes, size_t len, const char *words) {
         CHECK(ld_run(&o, in, 2, &out, &d) == 1 && strstr(s.text, words) && out.len == 0);
     }
     tc_buf_free(&out);
+    free(bytes);
     CLEAN();
 }
 
@@ -1678,7 +2170,8 @@ static void quiet(void *ctx, int kind, const char *file, int line, const char *t
 
 /* damaged bytes through everything that reads a file: as the input in place slot of the program "multi" (or of
    hello, for slot 7 and up), as an archive for ar, as a file for nm. Nothing may crash, and nothing stay allocated. */
-static void feed(const char *data, size_t len, int slot) {
+static void feed(const char *given, size_t len, int slot) {
+    char *data = exact_copy(given, len);                /* a block of exactly len bytes: see exact_copy() */
     struct ld_input in[8];
     struct ld_opts o;
     struct tc_diag d;
@@ -1735,6 +2228,7 @@ static void feed(const char *data, size_t len, int slot) {
     ar_update(AR_OP_REPLACE, "liba1.lib", fix("liba1.lib")->p, fix("liba1.lib")->len, &f, 1, 0, &out, NULL, &d);
     tc_buf_free(&out);
     tc_buf_free(&said);
+    free(data);
     fuzz_runs++;
     if(tc_alloc_live != held) {
         CHECK(tc_alloc_live == held);
@@ -1878,6 +2372,12 @@ int main(int argc, char **argv) {
     test_messages();
     test_libraries();
     test_long_library();
+    test_common_library();
+    test_foreign_member();
+    test_symbols_outside();
+    test_colliding_names();
+    test_map_steps();
+    test_escaped_names();
     test_archives();
     test_bad_archives();
     test_nm();
