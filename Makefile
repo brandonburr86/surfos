@@ -1533,7 +1533,9 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 # (tests/host/cc1/expect, digests.txt), refused allocations, limits, damaged input. Where the host runs i386 programs (the
 # devenv's Docker image; not the Mac) tests/host/cc1/oracle.sh runs the corpus tests/host/cc1/run against GCC's output, the
 # mixing test of the two compilers' objects in all four pairings, libsurf's, bc's and awk's own host tests on objects cc1
-# made, and cc1 compiled by itself. No sanitizer build here: test_cc1.c's header says how to run them on the Mac.
+# made, cc1 compiled by itself, and programs tests/host/cc1/gen.py writes by seed (initialisers, bit-field layouts, a very
+# large function). GCC is the reference as -std=c99: floating evaluation is FLT_EVAL_METHOD 2 on both sides.
+# No sanitizer build here: test_cc1.c's header says how to run them on the Mac.
 TC_CC1_LIB  = $(filter-out user/cc/cc1/main.c,$(wildcard user/cc/cc1/*.c)) user/cc/tcbuf.c user/cc/tcfile.c
 TC_CC1_HDR  = user/cc/tc.h user/cc/cc1/cc1.h
 $(BUILD)/host/tc/cc1: user/cc/cc1/main.c $(TC_CC1_LIB) $(TC_CC1_HDR)
@@ -1549,7 +1551,7 @@ unittest: unittest-tc-cc1
 unittest-tc-cc1: $(BUILD)/host/test_cc1 $(BUILD)/host/tc/cc1
 	$(BUILD)/host/test_cc1 tests/host/cc1
 ifneq ($(HOST32),)
-	HOSTCC="$(HOSTCC)" sh tests/host/cc1/oracle.sh $(BUILD)/host/tc/cc1 $(BUILD)/host/tc/cc1-oracle
+	HOSTCC="$(HOSTCC)" PYTHON="$(PYTHON)" sh tests/host/cc1/oracle.sh $(BUILD)/host/tc/cc1 $(BUILD)/host/tc/cc1-oracle
 else
 	@echo "cc1: the execution oracle, the mixing test and the self-compilation are skipped: this host does not run i386 programs"
 endif
