@@ -52,11 +52,13 @@ static char letter_of(const struct elf_view *v, const struct elf_sym *s) {
     if(s->bind == STB_WEAK) return s->type == STT_OBJECT ? 'V' : 'W';
     if(s->shndx == SHN_ABS) c = 'A';
     else {
+        /* in GNU nm's order (measured on sections of every right): code first, then zeroes whatever their
+           rights (read-only zeroes are "b", not "r"), then what a program does not load */
         elf_sec(v, s->shndx, &sec);
-        if(!(sec.flags & SHF_ALLOC)) c = 'N';
-        else if(sec.flags & SHF_EXECINSTR) c = 'T';
-        else if(!(sec.flags & SHF_WRITE)) c = 'R';
+        if((sec.flags & SHF_ALLOC) && (sec.flags & SHF_EXECINSTR)) c = 'T';
         else if(sec.type == SHT_NOBITS) c = 'B';
+        else if(!(sec.flags & SHF_ALLOC)) c = 'N';
+        else if(!(sec.flags & SHF_WRITE)) c = 'R';
         else c = 'D';
     }
     return s->bind == STB_LOCAL ? (char)(c + ('a' - 'A')) : c;
