@@ -107,11 +107,13 @@ void elf_put_name(struct tc_buf *b, const char *name, size_t len) {
     tc_buf_put(b, name + from, len - from);
 }
 
-size_t elf_escape(char *out, size_t size, const char *name, size_t len) {
+/* elf_escape(), and *used is how many of the name's bytes were written */
+static size_t escape_some(char *out, size_t size, const char *name, size_t len, size_t *used) {
     static const char hex[] = "0123456789abcdef";
     const unsigned char *p = (const unsigned char *)name;
     size_t i = 0, n = 0, k;
 
+    *used = 0;
     if(!size) return 0;
     while(i < len) {
         k = passes(p + i, len - i);
@@ -129,18 +131,36 @@ size_t elf_escape(char *out, size_t size, const char *name, size_t len) {
         i++;
     }
     out[n] = 0;
+    *used = i;
     return n;
 }
 
+size_t elf_escape(char *out, size_t size, const char *name, size_t len) {
+    size_t used;
+
+    return escape_some(out, size, name, len, &used);
+}
+
+/* tc_vsay() cuts a message at 512 bytes, at a fixed byte, which may be the middle of a character. So a message
+   is cut here first, between characters (and never inside a \xNN), short enough that tc_vsay() takes it whole:
+   SAID_MAX bytes of it and "..." when there was more. The text is formatted into twice that and more, so the
+   place where vsnprintf() itself may cut (in a character too) is never reached by what is kept. */
+#define SAID_MAX 504
+
 void elf_vsay(struct tc_diag *d, int kind, const char *file, const char *fmt, va_list ap) {
-    char raw[512], text[2100], where[600];
-    int n;
+    char raw[1200], text[SAID_MAX + 4], where[600];
+    size_t used;
+    int n, cut = 0;
 
     if(!d) return;
     n = vsnprintf(raw, sizeof(raw), fmt, ap);
     if(n < 0) n = 0;
-    if((size_t)n >= sizeof(raw)) n = (int)sizeof(raw) - 1;
-    elf_escape(text, sizeof(text), raw, (size_t)n);
+    if((size_t)n >= sizeof(raw)) {
+        n = (int)sizeof(raw) - 1;
+        cut = 1;
+    }
+    escape_some(text, SAID_MAX + 1, raw, (size_t)n, &used);
+    if(cut || used < (size_t)n) strcat(text, "...");
     if(file) elf_escape(where, sizeof(where), file, strlen(file));
     tc_say(d, kind, file ? where : NULL, 0, "%s", text);
 }

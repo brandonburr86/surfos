@@ -2333,6 +2333,52 @@ static void test_nm_zeroes(void) {
     CLEAN();
 }
 
+/* A message longer than a line of the tools can be is cut between characters and ends in "...": never in the
+   middle of a UTF-8 character or of a \xNN, wherever the cut falls. (tc_vsay() cuts at a fixed byte; elf_vsay()
+   cuts first.) */
+static void test_long_message(void) {
+    static const unsigned char code[8] = { 0xb8, 0, 0, 0, 0, 0xc3, 0x90, 0x90 };
+    static const struct bsec secs[] = { { ".text", SHT_PROGBITS, AX, 1, code, 8 } };
+    static const struct brel rels[] = { { 1, 1, 2, R_386_32 } };
+    static char name[1024];
+    struct bsym syms[2];
+    struct tc_buf o, out, *list[1];
+    struct said s;
+    unsigned pad, i;
+    size_t n, k;
+    int ctl;
+
+    memset(syms, 0, sizeof(syms));
+    syms[0].name = "_start";
+    syms[0].bind = syms[1].bind = STB_GLOBAL;
+    syms[0].type = STT_FUNC;
+    syms[0].shndx = 1;
+    syms[1].name = name;
+    list[0] = &o;
+    tc_buf_init(&o);
+    tc_buf_init(&out);
+    for(ctl = 0; ctl < 2; ctl++) {
+        for(pad = 0; pad < 4; pad++) {                  /* the cut falls at each byte of a character in turn */
+            memset(name, 'x', pad + 1);
+            for(i = 0; i < 250; i++) memcpy(name + pad + 1 + 3 * i, ctl ? "\033\a\x9b" : "\xe2\x82\xac", 3);
+            name[pad + 1 + 750] = 0;
+            o.len = 0;
+            build(&o, secs, 1, syms, 2, rels, 1, NULL);
+            CHECK(link_bufs(NULL, list, 1, &out, &s) == 1 && s.n == 1);
+            n = strlen(s.text);
+            CHECK(n > 400 && n < 540 && !strcmp(s.text + n - 4, "...\n") && strstr(s.text, "undefined reference to 'x"));
+            /* what stands before the "..." is whole: a euro sign, or a \xNN */
+            if(ctl) CHECK(n > 8 && s.text[n - 8] == '\\' && s.text[n - 7] == 'x');
+            else CHECK(n > 7 && !memcmp(s.text + n - 7, "\xe2\x82\xac", 3));
+            for(k = 0; k < n; k++) if((unsigned char)s.text[k] < 32 && s.text[k] != '\n') break;
+            CHECK(k == n);
+        }
+    }
+    tc_buf_free(&o);
+    tc_buf_free(&out);
+    CLEAN();
+}
+
 /* SurfOS's console draws UTF-8, and a terminal that does takes U+009B, one character, for the start of an escape
    sequence as it takes ESC [. So a name's bytes go through only as well-formed UTF-8 of characters that are no
    controls: C0, DEL, C1 (the byte alone, or U+0080 to U+009F encoded) and every byte that is part of no
@@ -3105,6 +3151,7 @@ int main(int argc, char **argv) {
     test_escaped_names();
     test_escaped_utf8();
     test_nm_zeroes();
+    test_long_message();
     test_archives();
     test_bad_archives();
     test_nm();

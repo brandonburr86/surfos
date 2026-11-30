@@ -127,7 +127,9 @@ const char *elf_reloc_name(u32 type, char *buf);
      elf_escape()    the same into out, at most size bytes with the 0 that ends it; what does not fit is cut,
                      between characters
      elf_vsay()      a message through d, as tc_vsay() gives it, with its file name and its text written so:
-                     the names a message holds need no care where it is made */
+                     the names a message holds need no care where it is made. A message of more than 504
+                     bytes is cut there, between characters, and ends in "...": tc_vsay() would cut it at a
+                     fixed byte */
 int elf_name_plain(const char *name, size_t len);       /* 1 when nothing in it would be written \xNN */
 void elf_put_name(struct tc_buf *b, const char *name, size_t len);
 size_t elf_escape(char *out, size_t size, const char *name, size_t len);
