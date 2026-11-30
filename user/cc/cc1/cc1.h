@@ -199,6 +199,7 @@ struct sym {
     unsigned char implicit;     /* declared by a call */
     unsigned char is_param;
     unsigned char kr_float;     /* an old-style definition's float that arrives as a double */
+    unsigned char outside;      /* declared inside a function, with linkage: a function, an extern object */
 };
 
 struct label {

@@ -28,6 +28,7 @@ struct declspec {
 };
 
 static struct type *declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds);
+static struct type *named_declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds);
 static void declspecs_or_int(struct cc *c, struct declspec *ds);
 static struct type *check_type(struct cc *c, struct type *t);
 
@@ -196,7 +197,7 @@ static void struct_members(struct cc *c, struct tag *tag) {
             i64 width = -1;
 
             ma.packed = ma.aligned = 0;
-            if(c->tok.kind != ':') ty = check_type(c, declarator(c, ds.ty, &name, &ma));
+            if(c->tok.kind != ':') ty = check_type(c, named_declarator(c, ds.ty, &name, &ma));
             if(c1_accept(c, ':')) {
                 if(!c1_const_int(c, &width)) width = 1;
                 if(!c1_is_int(ty) || c1_is_64(ty)) {
@@ -591,7 +592,10 @@ static struct type *suffixes(struct cc *c, struct type *base) {
     return c1_array(c, t, (int)n);
 }
 
-/* A declarator around base; inner, in one that is itself inside a declarator's parentheses.
+#define D_INNER 1               /* inside a declarator's parentheses */
+#define D_NAMED 2               /* of a declaration that must name what it declares: not a parameter's, not a type name's */
+
+/* A declarator around base; how: the two above.
 
    A declarator in parentheses is read before the type it is derived from is known: (*p)[3] is a pointer to
    what the [3] after it says. So it is read around a hole, a type that says nothing yet, and when what follows
@@ -599,7 +603,7 @@ static struct type *suffixes(struct cc *c, struct type *base) {
    built on the type. When nothing at all follows, and the parentheses are themselves directly inside another
    pair, as in ((x)), the hole waits for the very type the outer pair's hole waits for: it is then chained to
    that one (through base, which a hole does not use) and filled when it is. */
-static struct type *declarator_in(struct cc *c, struct type *base, struct ident **name, struct declspec *ds, int inner) {
+static struct type *declarator_in(struct cc *c, struct type *base, struct ident **name, struct declspec *ds, int how) {
     struct type *t, *hole, *outer, *p, *next;
     struct tok *ahead;
     int quals, n, star_align;
@@ -634,18 +638,21 @@ static struct type *declarator_in(struct cc *c, struct type *base, struct ident 
     }
     if(c->tok.kind == '(') {
         ahead = c1_peek(c);
-        if(ahead->kind != ')' && !c1_starts_type(c, ahead)) {
+        /* "(T" with T a typedef's name begins a parameter list where a declarator may go without a name (C99
+           6.7.5.3p11: in a parameter declaration the typedef name wins); where a name must come, it is that
+           name, declared anew: "int (T);" in a block declares an int called T */
+        if(ahead->kind != ')' && (!c1_starts_type(c, ahead) || ((how & D_NAMED) && ahead->kind == T_IDENT))) {
             c1_next(c);
             if(!c1_deeper(c)) return base;
             hole = c1_alloc(c, sizeof(*hole));
             hole->kind = TY_INT;
             hole->len = -1;
             hole->hole = 1;
-            t = declarator_in(c, hole, name, ds, 1);
+            t = declarator_in(c, hole, name, ds, how | D_INNER);
             c->nest--;
             c1_expect(c, ')');
             outer = suffixes(c, base);
-            if(!inner) attributes(c, ds);
+            if(!(how & D_INNER)) attributes(c, ds);
             /* how many types were built around the hole, or around one that is chained to it */
             for(n = 0, p = t; p && !p->hole && n <= 2 * MAX_NEST; p = p->base) n++;
             if(!p || !p->hole) t->depth = MAX_NEST + 1;         /* more than any type may have: refused where it is checked */
@@ -672,12 +679,18 @@ static struct type *declarator_in(struct cc *c, struct type *base, struct ident 
         c1_next(c);
     }
     t = suffixes(c, base);
-    if(!inner) attributes(c, ds);
+    if(!(how & D_INNER)) attributes(c, ds);
     return t;
 }
 
+/* where the declarator may have no name: a parameter's, a type name's */
 static struct type *declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds) {
     return declarator_in(c, base, name, ds, 0);
+}
+
+/* where it must have one: an object's, a function's, a typedef's, a member's */
+static struct type *named_declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds) {
+    return declarator_in(c, base, name, ds, D_NAMED);
 }
 
 /* What no type may be, looked for once the whole of it is known. Returns int when it was refused. The chain of
@@ -1202,6 +1215,12 @@ static void add_global(struct cc *c, struct sym *s) {
     c->globals_tail = s;
 }
 
+/* Two declarations of one function or object go together when their types are compatible and, for an object,
+   qualified alike (C99 6.7p4, 6.7.3p9). */
+static int same_entity(int kind, struct type *a, struct type *b) {
+    return c1_compat(a, b) && (kind != SK_VAR || a->qual == b->qual);
+}
+
 /* A function or an extern object declared inside a function is the file's, which may not be in sight there
    and may not have been declared at all yet. What the block said of it is kept by its name when the block
    ends, and every later declaration of that name with linkage, in a block or outside, is held to it. */
@@ -1209,8 +1228,9 @@ static void block_extern(struct cc *c, struct ident *name, int kind, struct type
     struct sym *h = name->hidden;
 
     if(h) {
-        if(h->kind != kind || !c1_compat(h->ty, ty))
+        if(h->kind != kind || !same_entity(kind, h->ty, ty))
             c1_error(c, "'%s' is declared again with another type (first on line %d)", name->name, h->line);
+        else h->ty = c1_composite(c, ty, h->ty);        /* what all of them have said together */
         return;
     }
     h = c1_alloc(c, sizeof(*h));
@@ -1227,12 +1247,47 @@ static int fits_block_extern(struct cc *c, struct declspec *ds, struct ident *na
     struct sym *h = name->hidden;
 
     if(!h) return 1;
-    if(h->kind != kind || !c1_compat(h->ty, ty)) {
+    if(h->kind != kind || !same_entity(kind, h->ty, ty)) {
         c1_error(c, "'%s' is declared again as something else (first on line %d)", name->name, h->line);
         return 0;
     }
     if(ds->sc == K_STATIC) c1_error(c, "'%s' is static here and was not on line %d", name->name, h->line);
     return 1;
+}
+
+/* s was just declared inside a function and has linkage: a function, or an object declared extern.
+
+   When the declaration of its name that is in sight has linkage too, in an enclosing block or at file scope,
+   s declares that same thing again: the two must go together, and s has their composite type (C99 6.2.7p4: a
+   prototype in sight goes on governing the calls after "double k();", an array's size stays known after
+   "extern int a[];") and the same linkage (6.2.2p4). When nothing is in sight, or something without linkage
+   (a local object of the name, say), s is external; a declaration of the file's that is hidden that way must
+   still go with it, and an object that is static there cannot be extern here (a function may: GCC takes it).
+   What earlier blocks said of a name the file has not declared is in block_extern()'s keeping. */
+static void block_linkage(struct cc *c, struct sym *s) {
+    struct sym *prior = s->outer, *file;
+    int kind = s->kind;
+
+    s->outside = 1;
+    s->linkage = LINK_EXTERNAL;
+    for(file = prior; file && file->level; file = file->outer) continue;
+    if(file && file->kind != SK_FUNC && file->kind != SK_VAR) file = NULL;      /* a typedef, an enumerator: no linkage */
+    if(prior && (prior->level ? prior->outside : prior == file)) {
+        s->linkage = prior->linkage;
+        if(prior->kind != kind || !same_entity(kind, prior->ty, s->ty)) {
+            c1_error(c, "'%s' is declared again with another type (first on line %d)", s->id->name, prior->line);
+            return;
+        }
+        s->ty = c1_composite(c, s->ty, prior->ty);
+    }
+    else if(file) {
+        if(file->kind != kind || !same_entity(kind, file->ty, s->ty))
+            c1_error(c, "'%s' is declared again with another type (first on line %d)", s->id->name, file->line);
+        else if(kind == SK_VAR && file->linkage == LINK_INTERNAL)
+            c1_error(c, "'%s' is extern here, where the file's is hidden, and static on line %d", s->id->name, file->line);
+        else s->linkage = file->linkage;
+    }
+    if(!file) block_extern(c, s->id, kind, s->ty);
 }
 
 /* A function declared (not defined) or about to be defined: the symbol all its declarations share. */
@@ -1266,17 +1321,7 @@ static struct sym *declare_function(struct cc *c, struct declspec *ds, struct id
     s->label = name->name;
     s->linkage = ds->sc == K_STATIC ? LINK_INTERNAL : LINK_EXTERNAL;
     s->inline_only = (unsigned char)inline_only;
-    if(c->level) {
-        /* inside a function it names the file's function of that name, if one is in sight */
-        struct sym *file = s->outer;
-
-        while(file && file->level) file = file->outer;
-        if(file && file->kind == SK_FUNC) {
-            if(!c1_compat(file->ty, ty)) c1_error(c, "'%s' is declared again with another type", name->name);
-            s->linkage = file->linkage;
-        }
-        else if(!file) block_extern(c, name, SK_FUNC, ty);
-    }
+    if(c->level) block_linkage(c, s);
     return s;
 }
 
@@ -1288,7 +1333,7 @@ static void declare_global(struct cc *c, struct declspec *ds, struct ident *name
 
     if(ds->sc == K_AUTO || ds->sc == K_REGISTER) c1_error(c, "an object outside any function cannot be auto or register");
     if(prev) {
-        if(prev->kind != SK_VAR || !c1_compat(prev->ty, ty)) {
+        if(prev->kind != SK_VAR || !same_entity(SK_VAR, prev->ty, ty)) {
             c1_error(c, "'%s' is declared again as something else (first on line %d)", name->name, prev->line);
             prev = NULL;
         }
@@ -1332,21 +1377,15 @@ static struct stmt *declare_local(struct cc *c, struct declspec *ds, struct iden
     struct stmt *st = NULL;
     int has_init = c->tok.kind == '=';
 
-    if(same_scope(c, name)) c1_error(c, "'%s' is declared twice in this block", name->name);
+    s = same_scope(c, name);
+    /* only what has no linkage is declared once a block (C99 6.7p3): "extern int x;" may come again */
+    if(s && !(ds->sc == K_EXTERN && s->kind == SK_VAR && s->outside))
+        c1_error(c, "'%s' is declared twice in this block", name->name);
     if(ds->sc == K_EXTERN) {
-        struct sym *file;
-
         if(has_init) c1_error(c, "'%s' is declared extern inside a function and initialised", name->name);
         s = c1_declare(c, name, SK_VAR, ty);
         s->label = name->name;
-        s->linkage = LINK_EXTERNAL;
-        for(file = s->outer; file && file->level; file = file->outer) continue;
-        if(file && file->kind == SK_VAR) {
-            if(!c1_compat(file->ty, ty)) c1_error(c, "'%s' is declared again with another type", name->name);
-            else s->ty = c1_composite(c, ty, file->ty);
-            s->linkage = file->linkage;
-        }
-        else if(!file) block_extern(c, name, SK_VAR, ty);
+        block_linkage(c, s);
         return NULL;
     }
     s = c1_declare(c, name, SK_VAR, ty);
@@ -1467,7 +1506,7 @@ static struct stmt *declaration(struct cc *c) {
     for(;;) {
         struct ident *name = NULL;
         struct declspec da = ds;
-        struct type *ty = declarator(c, ds.ty, &name, &da);
+        struct type *ty = named_declarator(c, ds.ty, &name, &da);
 
         if(!name) {
             c1_error(c, "a name is needed in this declaration");
@@ -1536,7 +1575,7 @@ static void old_style_types(struct cc *c, struct type *ft) {
         declspecs_or_int(c, &ds);
         for(;;) {
             struct ident *name = NULL;
-            struct type *ty = check_type(c, declarator(c, ds.ty, &name, &ds));
+            struct type *ty = check_type(c, named_declarator(c, ds.ty, &name, &ds));
 
             no_layout(c, &ds, "a parameter");
             over_aligned(c, ty, "a parameter");
