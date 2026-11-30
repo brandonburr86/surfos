@@ -290,6 +290,25 @@ $(BUILD)/user/bin/as: $(TC_AS_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	@echo "ULD  $@"
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(TC_AS_OBJ) $(USER_LIB)
 -include $(TC_AS_OBJ:.o=.d)
+USER_PROGS  += cpp           # 11/22/26 (the C toolchain, track cpp): the C preprocessor, user/cc/cpp/
+# 11/22/26 (the C toolchain, track cpp): cpp. The preprocessor is a library with one entry point, cpp_run() (user/cc/tc.h),
+# and no system call in it (lex, cpp, direct, macro, expr); main.c is the program, with what every stage shares
+# (user/cc/tcbuf.c, tcfile.c), built here into objects of its own.
+TCCPP_LIB_SRC = $(addprefix user/cc/cpp/,lex.c cpp.c direct.c macro.c expr.c)
+TCCPP_OBJ     = $(TCCPP_LIB_SRC:user/cc/cpp/%.c=$(BUILD)/user/tc-cpp/%.o) $(addprefix $(BUILD)/user/tc-cpp/,main.o tcbuf.o tcfile.o)
+$(BUILD)/user/tc-cpp/%.o: user/cc/cpp/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/tc-cpp/%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/cpp: $(TCCPP_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(TCCPP_OBJ) $(USER_LIB)
+-include $(TCCPP_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -1820,6 +1839,48 @@ unittest-tc-as: $(BUILD)/host/test_as $(BUILD)/host/tc/as
 	$(PYTHON) tests/host/as/oracle.py --as $(BUILD)/host/tc/as --test $(BUILD)/host/test_as
 tc-as-fixtures: $(BUILD)/host/test_as $(BUILD)/host/tc/as
 	$(PYTHON) tests/host/as/oracle.py --as $(BUILD)/host/tc/as --test $(BUILD)/host/test_as --update $(BUILD)/tc-as-fixtures
+
+# 11/22/26 (the C toolchain, track cpp): the preprocessor on the host. $(BUILD)/host/tc/cpp is the program as it is,
+# where the other stages' tests and the harness look for it (its saveutil.h through the command-line tools' shim,
+# tests/host/cli/cli_host.h, and so not at -m32). test_cpp links the library and drives it from memory: tables of
+# sources, the standard's examples, #if's arithmetic, every message and limit, every allocation refused in turn,
+# damaged text; it is built as strict C99, which is all the toolchain's own compiler will take. tool.py runs the
+# program for what its main adds (options, standard input, -o, the statuses). oracle.py puts every
+# .c and .h under user/ through the tool and through gcc -E -P and compares token for token (it says so and passes
+# where there is no GCC). Sanitizer runs are the Mac's: test_cpp.c's header says how.
+# 11/22/26 (the review's round): oracle.py also holds the tool to tests/host/cpp/kept/, hard sources with what GCC made
+# of each kept beside it, with or without a GCC; where there is one, the kept text is held to it too.
+# 11/25/26 (the second round): puzzles.py makes 772 programs of macros that name themselves and each other and holds
+# the tool to what clang made of each (kept/puzzles.clang; with a clang, the kept text is held to it too); asm.py puts
+# libsurf's .S files and kept/mixed.S through -x assembler-with-cpp and assembles what comes out; cpp_write0 is the
+# program built so that a write to a file writes nothing (tests/host/cpp/write0.h), for tool.py to see what it says.
+# 11/26/26 (the third round): puzzles.py makes two kinds of program more (lists whose parentheses do not match, strings
+# of calls with empty arguments), and asm.py takes every .S of tests/host/cpp/kept/: stmt_*.S are statements written
+# on several lines, and macros with the assembler's own # and ##.
+TCCPP_HOST_SRC = $(TCCPP_LIB_SRC) user/cc/tcbuf.c
+TCCPP_HOST_DEP = $(TCCPP_HOST_SRC) user/cc/cpp/cpp.h user/cc/tc.h
+$(BUILD)/host/tc/cpp: user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_DEP) user/bin/saveutil.h tests/host/cli/cli_host.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTCC $@"
+	$(Q)$(HOSTCC) $(filter-out -m32,$(HOSTFLAGS)) -include tests/host/cli/cli_host.h -Itests/host/cli \
+	    user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_SRC) -o $@
+$(BUILD)/host/test_cpp: tests/host/test_cpp.c $(TCCPP_HOST_DEP)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -pedantic-errors -Wextra -Iuser/cc tests/host/test_cpp.c $(TCCPP_HOST_SRC) -o $@
+unittest: unittest-tc-cpp
+.PHONY: unittest-tc-cpp
+$(BUILD)/host/cpp_write0: user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_DEP) user/bin/saveutil.h tests/host/cli/cli_host.h tests/host/cpp/write0.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTCC $@"
+	$(Q)$(HOSTCC) $(filter-out -m32,$(HOSTFLAGS)) -include tests/host/cli/cli_host.h -include tests/host/cpp/write0.h \
+	    -Itests/host/cli user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_SRC) -o $@
+unittest-tc-cpp: $(BUILD)/host/test_cpp $(BUILD)/host/tc/cpp $(BUILD)/host/cpp_write0
+	$(BUILD)/host/test_cpp
+	$(PYTHON) tests/host/cpp/tool.py $(BUILD)/host/tc/cpp $(BUILD)/host/cpp_write0
+	$(PYTHON) tests/host/cpp/puzzles.py $(BUILD)/host/tc/cpp
+	$(PYTHON) tests/host/cpp/asm.py $(BUILD)/host/tc/cpp
+	$(PYTHON) tests/host/cpp/oracle.py $(BUILD)/host/tc/cpp
 
 # 11/22/26 (the C toolchain, track cc1): the compiler proper, user/cc/cc1/, a library with cc1_run() (user/cc/tc.h) and a
 # small main for the host tool $(BUILD)/host/tc/cc1 [-o out.s] in.i; on SurfOS the stage is inside cc. tests/host/test_cc1.c

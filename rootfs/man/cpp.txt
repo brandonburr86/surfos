@@ -1,0 +1,162 @@
+cpp - the C preprocessor
+
+SYNOPSIS
+    cpp [-P] [-I dir] [-D name[=value]] [-U name]
+        [-x assembler-with-cpp] [-o out] [file]
+
+DESCRIPTION
+    cpp reads a C source, or standard input when there is no file or
+    it is -, and writes the text a C compiler reads: the macros are
+    replaced, every #include file stands where its line stood, the
+    groups an #if leaves out are gone, and a comment is a space.
+    It is the first stage of cc, as a program of its own.
+
+    It is the preprocessor of ISO C99: macros with and without
+    arguments, # and ##, __VA_ARGS__, #if with defined and 64-bit
+    arithmetic, #ifdef #ifndef #elif #else #endif, #include "x" and
+    <x>, #define #undef #line #error #pragma, _Pragma, and the names
+    __FILE__ __LINE__ __DATE__ __TIME__. #warning and __has_include
+    are known too. It predefines
+
+        __STDC__ 1          __STDC_VERSION__ 199901L
+        __STDC_HOSTED__ 1   __i386__ 1
+        __surfos__ 1        __SURFCC__ 1
+        __CHAR_BIT__ 8      __SIZEOF_INT__ 4
+        __SIZEOF_LONG__ 4   __SIZEOF_POINTER__ 4
+        __SIZE_TYPE__ unsigned int
+        __PTRDIFF_TYPE__ int
+
+    and never __GNUC__.
+
+    A line of the output is a line of the source, and a line
+
+        # 12 "file.c"
+
+    says that what follows is line 12 of file.c, wherever the next
+    text is from another file or more than a few lines on. A macro's
+    replacement stands on the line of its name. #pragma lines go
+    through, written again from their tokens with one space where
+    the source had white space; but #pragma once, which is obeyed.
+
+    #include "x" looks beside the file that asks, then in the -I
+    folders in their order, then in /initrd/include (or the folder
+    the variable SURFCC_INCLUDE names). <x> looks in the last two.
+    A header whose whole text is inside #ifndef NAME ... #endif is
+    not read again while NAME is defined.
+
+    A \ at a line's end joins the next line to it. So does a \ with
+    blanks after it, as other compilers have it, with a warning. A
+    \ that ends the file has no line to join: it is dropped, with a
+    warning. A quote that is not closed on its line is an error
+    where the text is read; in a group #if leaves out it is nothing,
+    and takes the rest of its line with it, so an apostrophe in a
+    line of prose does no harm. A # that is no directive never
+    stands first on a line of the output: it gets a space before it.
+
+    Which names are replaced again when a text is scanned a second
+    time is as in GCC and clang: a macro's name met inside its own
+    replacement stays for good, a name that a later scan makes is
+    replaced. So the loops of macro libraries (DEFER, OBSTRUCT, EVAL)
+    turn as they do there.
+
+    What it does not do: trigraphs (??= is three characters), the
+    GNU forms #include_next, #ident, #assert, named variable
+    arguments (args...) and , ## __VA_ARGS__, binary constants in
+    #if, and $ in names. Each is an error with its line, not
+    something passed over. Two spellings of one path (a/../x.h, or
+    another case on FAT) are two files to #pragma once. A macro's
+    call ends in the file it began in: its ( and ) are not looked
+    for past the file's end.
+
+    With -x assembler-with-cpp the text is assembly (cc's .S files).
+    A line that begins with # and is no directive is the assembler's
+    comment and goes through whole, with nothing in it looked at; a
+    quote need not close on its line; __ASSEMBLER__ is 1. All else is
+    as for C: directives, macros, #include, #if, /* */ and // (cut
+    out here too: people write // in .S files because C compilers cut
+    it out, and nothing in i386 assembly needs it). Mind three things.
+    A comment whose first word is a directive's name is the directive
+    ("# if this fails" is an #if), as in GCC. A comment whose first
+    word is a number is written with ## for #, since "# 5 x" would be
+    read as a line marker by the assembler. And only a # that begins
+    its line is a comment to cpp: after one further along the line
+    the text is still read, so a macro's name there is replaced and a
+    /* opens a comment. On a line that begins with # and is no
+    directive, a /* opens no comment: the line is the assembler's
+    comment to its end, whatever is in it. So
+
+        # /* c */ if 0
+
+    is a comment, all of it, and no #if.
+
+    The assembler ends a statement at the end of its line, so there a
+    statement written on several lines comes out on one: lines joined
+    by \, a macro call whose arguments go on over lines, a /* */
+    comment that ends on a later line. It stands at the line it began
+    on (also when what began it was a macro that came to nothing, as
+    in GCC; clang writes it where its first token stood), and the
+    lines after it keep their numbers (empty lines or a # 12 "file.S"
+    line follow it). A # comment line between the arguments of a call
+    can go nowhere: it is an error, and left out. Every #pragma and
+    _Pragma is dropped in assembly, as GCC drops them, so none cuts a
+    statement; #pragma once is still obeyed.
+
+    Two things macros may do in assembly only. In a macro with
+    parameters a # that no parameter follows is the assembler's own
+    (a comment to the line's end) and stays as it is; before a
+    parameter it makes a string, as in C. And a ## whose two sides
+    make no token of C's writes them side by side with no error: so
+    % ## eax is %eax, $ ## 1 is $1, and . ## L1 is .L1. But never so
+    that the two open a comment: / ## * is written / *.
+
+    Known, and left so: a line of # alone goes through in assembly;
+    %: at a line's start is a directive there too, never a comment;
+    and in C the lines after line 2147483647 are written as one.
+
+    The limits: a file of 16 MB, 64 files open inside one another,
+    256 #if inside one another, 200 macro calls inside one another's
+    arguments, and a line whose macros make a million tokens (or
+    cost as much: some 100000 macros that each stand for the next
+    is about the end). A whole run has two more: it opens 100000
+    files at most, counting a file each time it is opened, and all
+    its lines together may cost what 100 million tokens do. What
+    costs 1: a token, a line's end and a directive read, also in a
+    group that #if leaves out; every 2 bytes written; every 32 bytes
+    of a file opened, times the files it is opened inside of. A new
+    name costs 32. The largest source of SurfOS itself opens 109
+    files and costs 674 thousand. Past a limit the run ends with an
+    error that names it.
+
+    Macro libraries that count by repeating themselves can pass
+    these limits where GCC and clang take the text in two seconds.
+    Measured with Boost.Preprocessor: one line BOOST_PP_REPEAT(92,
+    DECL, x), with BOOST_PP_ADD in DECL, is past the line's limit,
+    and 185 lines of BOOST_PP_REPEAT(50, ...) are past the run's.
+    That is so by decision: the limits stay.
+
+OPTIONS
+    -I dir      Look for #include files in dir too. Several add up.
+    -D name     Define name as 1 before the file is read.
+    -D name=value
+                Define name as value; -D 'f(x)=x+1' takes arguments.
+    -U name     Undefine name. Every -U comes after every -D. What
+                -D and -U name must be a name, or it is refused. A
+                value is taken as it is given, whatever it ends in.
+    -x assembler-with-cpp
+                The text is assembly (above). -x c: it is C.
+    -P          No # 12 "file.c" lines, and no empty lines.
+    -o out      Write to the file out. It is replaced only when
+                there was no error: until then the text is in
+                out.tmp beside it.
+
+STATUS
+    0, 1 when the source had errors (each is said as file:line:
+    error: text; the text is still written to standard output), 2
+    for trouble: a file that cannot be read, no memory, an output
+    that cannot be written, a wrong option.
+
+EXAMPLES
+    cpp /hda1/HELLO.C
+    cpp -P -DDEBUG -I /hda1/INC /hda1/MAIN.C
+    cpp -o /hda1/MAIN.I /hda1/MAIN.C
+    echo '__DATE__ __SURFCC__' | cpp -P

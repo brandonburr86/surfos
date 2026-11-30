@@ -1,0 +1,22 @@
+ # define X 1
+X
+<::> <%%> %: x "<:" "%:%:"
+a = b+++++c; d = e---f; g = h<<=i>>=j; k = l...m; n = o->*p; q = r.*s; t = u##v;
+x = 1e+5 + 0x1p-3 + .5e-2f + 1.e+2L + 0xe+1 + 12abc + 1..2 + 1.2.3 + 0b1 + 1e + 1E+ + 1p-2;
+"a\"b" 'c\'d' L"wide" L'w' "/* not a comment */" '//' "multiline" "tab	inside" "" ''
+after_comment
+#pragma weak sym
+#pragma STDC FP_CONTRACT OFF
+
+#pragma pack(push, 1)
+ between
+#pragma pack(pop)
+
+
+#pragma message("hi")
+(1) (x)(1) (1)
+OBJ(1)
+1
+2
+(1,2) [3 4]
+"@" "`" "$" "" "\"\\n\"" "'\\n'" "a\nb"
