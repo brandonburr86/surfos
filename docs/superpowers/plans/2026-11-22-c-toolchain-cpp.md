@@ -398,6 +398,9 @@ unittest` whole, and `test-all` with 559 smoke checks and 51 of the Files test a
 reading holds back only its own session" (one line of the session's output missing; `tools/qemu-run.py` says beside
 that check that such a gap was seen twice on 10/25, cause unknown), while another track's `test-all` ran beside it.
 Nothing of this track's is in that check. These sentences were written after the gates.
+The fourth round's tip with its page and this account (24c99b2c) passed both on 2026-11-30, each at its first run:
+`make unittest` whole (asm.py there: 8 files, 40 checks, 8 objects the same), and `test-all` with 559 smoke checks and
+51 of the Files test at -O0 and at -O2. This paragraph alone was written after, and is the only change since.
 
 Line coverage of the library under `test_cpp` was 98% in the review's round (llvm-cov on the Mac), all of the hide sets' code; what is not reached is a few branches for an
 allocation that fails in one particular place.
