@@ -15,6 +15,8 @@
                                 time and folded: whether the integer is rounded first depends on the shape
     gen.py kr SEED COUNT        functions with a prototype and an old-style definition, in either order,
                                 called before the definition, after it and through a pointer
+    gen.py scope SEED COUNT     functions and arrays declared again inside blocks, nested, with a prototype
+                                or a size and without, before and after the definition: calls and sizeof
 
 Each program prints; the oracle builds it with GCC and with cc1 and compares what the two print.
 Nothing here knows what the right output is: only what is valid C that means one thing. The same
@@ -613,10 +615,93 @@ def kr_prog(count):
     emit('}')
 
 
+# --- scope -------------------------------------------------------------------------------------
+
+# a parameter's type and how the body reads it as a double; every one is a type the default promotions leave
+# alone, so "R f();" goes with the prototype
+SCOPE_TYPES = [('int', '(double)%s'), ('unsigned', '(double)%s'), ('long long', '(double)%s'), ('double', '%s'),
+               ('long double', '(double)%s'), ('const char *', '(double)%s[0]')]
+
+
+def scope_prog(count):
+    """Functions and objects declared again inside blocks, with a prototype or a size and without: the later
+    declaration has the composite type of those in sight (C99 6.2.7p4), so a prototype in an enclosing block or
+    at file scope goes on converting the arguments after "R f();", and an array's size stays known after
+    "extern int a[];". Every call here has a prototype in sight, every sizeof a size."""
+    emit('/* written by tests/host/cc1/gen.py scope: declarations with linkage inside blocks, for cc1 against GCC */')
+    emit('int printf(const char *fmt, ...);')
+    calls = []
+    for k in range(count):
+        if rng.random() < 0.7:
+            # a function
+            ret = rng.choice(['double', 'long long', 'int', 'long double'])
+            types = [rng.choice(SCOPE_TYPES) for _ in range(rng.randint(1, 4))]
+            proto = '%s f%d(%s)' % (ret, k, ', '.join(t for t, _ in types))
+            old = '%s f%d()' % (ret, k)
+            body = '%s f%d(%s) { return (%s)(%s); }' % (
+                ret, k, ', '.join('%s a%d' % (t, m) for m, (t, _) in enumerate(types)), ret,
+                ' + '.join('%s * %d' % (read.replace('%s', 'a%d' % m), m + 2) for m, (_, read) in enumerate(types)))
+            # integers for every arithmetic parameter: only a prototype in sight makes a double or a long long of them
+            args = ', '.join('"%c"' % rng.choice('abcxyz') if t == 'const char *' else str(rng.randint(1, 90)) for t, _ in types)
+            before = rng.choice(['definition', 'prototype', 'nothing', 'nothing'])
+            if before == 'definition':
+                emit(body)
+            elif before == 'prototype':
+                emit(proto + ';')
+            seen = before != 'nothing'            # a prototype is in sight
+            depth = rng.randint(1, 4)
+            text, close = '', ''
+            for level in range(depth):
+                decls = []
+                for _ in range(rng.randint(0, 3) if seen or level else rng.randint(1, 3)):
+                    decls.append(rng.choice([proto, old, old]))
+                if not seen and level == 0 and proto not in decls:
+                    decls[rng.randrange(len(decls))] = proto      # the outermost block gives the prototype then
+                seen = seen or proto in decls
+                extra = 'int z%d = %d; ' % (level, level) if rng.random() < 0.3 else ''
+                text += '{ %s%s' % (extra, ''.join(d + '; ' for d in decls))
+                close += ' }'
+            # the innermost block calls; the function's own block returns what it kept
+            emit('static double c%d(void) { double r = 0; %sr = (double)f%d(%s);%s return r; }' % (k, text, k, args, close))
+            if before != 'definition':
+                emit(body)
+            calls.append('printf("%d: %%.17g\\n", c%d());' % (k, k))
+        else:
+            # an array
+            n = rng.randint(2, 9)
+            definition = 'int a%d[%d] = { %s };' % (k, n, ', '.join(str(rng.randint(-99, 99)) for _ in range(n)))
+            sized, unsized = 'extern int a%d[%d]' % (k, n), 'extern int a%d[]' % k
+            before = rng.random() < 0.4
+            if before:
+                emit(definition)
+            seen = before
+            depth = rng.randint(1, 4)
+            text, close = '', ''
+            for level in range(depth):
+                decls = []
+                for _ in range(rng.randint(0, 3) if seen or level else rng.randint(1, 3)):
+                    decls.append(rng.choice([sized, unsized, unsized]))
+                if not seen and level == 0 and sized not in decls:
+                    decls[rng.randrange(len(decls))] = sized
+                seen = seen or sized in decls
+                text += '{ %s' % ''.join(d + '; ' for d in decls)
+                close += ' }'
+            emit('static int c%d(void) { int r = 0; %sr = (int)sizeof a%d * 1000 + a%d[%d];%s return r; }'
+                 % (k, text, k, k, rng.randrange(n), close))
+            if not before:
+                emit(definition)
+            calls.append('printf("%d: %%d\\n", c%d());' % (k, k))
+    emit('int main(void) {')
+    for line in calls:
+        emit('    ' + line)
+    emit('    return 0;')
+    emit('}')
+
+
 def main():
-    modes = {'init': init_prog, 'layout': layout_prog, 'big': big_prog, 'cmp': cmp_prog, 'kr': kr_prog}
+    modes = {'init': init_prog, 'layout': layout_prog, 'big': big_prog, 'cmp': cmp_prog, 'kr': kr_prog, 'scope': scope_prog}
     if len(sys.argv) != 4 or sys.argv[1] not in modes:
-        sys.stderr.write('usage: gen.py init|layout|big|cmp|kr SEED COUNT\n')
+        sys.stderr.write('usage: gen.py init|layout|big|cmp|kr|scope SEED COUNT\n')
         return 2
     rng.seed(int(sys.argv[2]))
     modes[sys.argv[1]](int(sys.argv[3]))

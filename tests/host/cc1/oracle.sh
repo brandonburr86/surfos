@@ -11,7 +11,8 @@
 # 3. cc1 compiled by itself, and the two compilers' output compared for every source in the tree.
 # 4. libsurf's, bc's and awk's own host tests, linked with objects cc1 made of their sources.
 # 5. Programs gen.py writes by seed (initialisers, bit-field layouts, comparisons of integers with floating
-#    values, prototypes with old-style definitions, a very large function), against GCC's.
+#    values, prototypes with old-style definitions, declarations inside blocks, a very large function),
+#    against GCC's.
 # 6. The sources again through gcc -E with its line markers: the same assembly, and messages with the file
 #    and line the markers give.
 #
@@ -199,7 +200,8 @@ if [ $ntests -eq 0 ]; then
     # random bit-fields and members, with packed and aligned on the structure, on single members and on
     # typedefs and among a pointer's qualifiers, names in doubled parentheses (sizes, offsets, alignments,
     # bytes); integers compared with floating expressions of every shape, at run time and folded; functions
-    # with a prototype and an old-style definition, called before it, after it and through a pointer; one
+    # with a prototype and an old-style definition, called before it, after it and through a pointer;
+    # functions and arrays declared again inside nested blocks, with a prototype or a size and without; one
     # function of 20,000 statements. Each must print what GCC's prints.
     PY=${PYTHON:-python3}
     if "$PY" -c 'import random' 2> /dev/null; then
@@ -224,6 +226,7 @@ if [ $ntests -eq 0 ]; then
         for seed in 1 2 3 4 5 6; do
             generated cmp $seed 400
             generated kr $seed 40
+            generated scope $seed 60
         done
         generated big 7 20000
     else
