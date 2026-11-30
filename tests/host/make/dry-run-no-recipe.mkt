@@ -1,0 +1,9 @@
+(S1.) -n says what the run does: a target with no recipe is not made, whatever is newer than it.
+@file Makefile
+prog: x.h
+	@echo "$@ from $^"
+	@touch $@
+x.h: y.h
+@touch x.h prog y.h
+@run -r
+@run -r -n

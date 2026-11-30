@@ -1,0 +1,5 @@
+A \ at the very end of a makefile.
+@file Makefile
+all: ; @echo $(A)
+A = end \
+@run

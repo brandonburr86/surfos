@@ -1,0 +1,7 @@
+A makefile that is included may give rules, and the first target counts from the first makefile on.
+@file Makefile
+include rules.mk
+second: ; @echo second
+@file rules.mk
+first: ; @echo first
+@run

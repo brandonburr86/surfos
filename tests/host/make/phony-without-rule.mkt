@@ -1,0 +1,8 @@
+A name that is only declared phony: it needs no rule, and what depends on it is made every time.
+@file Makefile
+.PHONY: FORCE clean
+out: FORCE
+	@echo out again
+@run
+@run clean
+@run -n out

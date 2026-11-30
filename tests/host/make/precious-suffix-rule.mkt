@@ -1,0 +1,19 @@
+The same for a suffix rule, which is that pattern rule; another pattern keeps nothing.
+@file Makefile
+.SUFFIXES: .c .o
+.c.o:
+	echo data > $@; false
+.DELETE_ON_ERROR:
+.PRECIOUS: %.o
+all: a.o
+@touch a.c
+@run
+@file Makefile
+.SUFFIXES: .c .o
+.c.o:
+	echo data > $@; false
+.DELETE_ON_ERROR:
+.PRECIOUS: %.x
+all: a.o
+@rm a.o
+@run

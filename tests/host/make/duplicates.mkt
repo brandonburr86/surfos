@@ -1,0 +1,6 @@
+A prerequisite named more than once: $^ has it once, $+ as often as named.
+@file Makefile
+all: a a b a
+	@echo [$^] [$+] [$<]
+a b: ; @:
+@run

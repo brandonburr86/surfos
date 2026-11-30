@@ -1,0 +1,19 @@
+The same with nothing remembered at all: the rule found for a file in the middle of a chain is the one it is built by.
+@file Makefile
+.SECONDARY:
+all: x.b
+%.d: %.f
+	cp $< $@
+%.f: %.d
+	cp $< $@
+%.d: %.e
+	cp $< $@
+%.e: %.src
+	cp $< $@
+%.b: %.f
+	cp $< $@
+@file x.src
+s
+@run -n
+@run
+@run

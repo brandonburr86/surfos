@@ -1,0 +1,7 @@
+The D and F forms of the automatic macros.
+@file Makefile
+all: dir/sub/x.out
+%.out: %.in other/b.in top.in
+	@echo [$(@D)] [$(@F)] [$(<D)] [$(<F)] [$(^D)] [$(^F)] [$(*D)] [$(*F)] [$*]
+@touch dir/sub/x.in other/b.in top.in
+@run

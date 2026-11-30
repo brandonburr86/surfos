@@ -1,0 +1,5 @@
+A wildcard that matches nothing stays as it is.
+@file Makefile
+none: *.q
+	@echo $^
+@run

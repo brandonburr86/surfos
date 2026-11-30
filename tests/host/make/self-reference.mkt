@@ -1,0 +1,5 @@
+A macro that refers to itself.
+@file Makefile
+A = $(A) more
+all: ; @echo $(A)
+@run

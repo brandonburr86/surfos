@@ -1,0 +1,34 @@
+A project as people write them: sources found by wildcard, objects in a folder of their own, dependency files included.
+@file Makefile
+SRCS := $(wildcard src/*.c)
+OBJS := $(patsubst src/%.c,build/%.o,$(SRCS))
+DEPS := $(OBJS:.o=.d)
+CFLAGS ?= -O2
+.PHONY: all clean
+all: build/app
+build/app: $(OBJS)
+	cat $^ > $@
+build/%.o: src/%.c | build
+	cp $< $@
+	echo "$@: $< src/common.h" > build/$*.d
+build:
+	mkdir -p build
+clean:
+	rm -rf build
+-include $(DEPS)
+@file src/main.c
+main
+@file src/util.c
+util
+@file src/common.h
+common
+@run -n
+@run
+@run
+@touch src/common.h
+@run
+@touch src/util.c
+@run
+@run -q
+@run clean
+@run -n

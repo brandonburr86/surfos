@@ -1,0 +1,8 @@
+And the make that a command starts gets it, with the macro.
+@needs 4
+@file Makefile
+MAKEFLAGS += -s
+all: ; $(MAKE) -f sub.mk
+@file sub.mk
+all: ; echo in sub $(V)
+@run V=3

@@ -1,0 +1,14 @@
+A rule whose prerequisite is there is taken before an earlier one that needs a file made first, also the second time the question comes up.
+@file Makefile
+.SECONDARY:
+all: a.o b.o
+%.o: %.mid
+	@echo $@ through $<
+%.o: %.src
+	@echo $@ straight from $<
+%.mid: %.raw
+	@echo $@ made from $<
+@touch a.raw b.raw b.src a.src
+@run
+@rm a.src
+@run

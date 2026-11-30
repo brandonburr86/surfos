@@ -1,0 +1,13 @@
+.PRECIOUS with a pattern keeps the targets a rule with that target pattern made, and no others.
+@file Makefile
+.DELETE_ON_ERROR:
+.PRECIOUS: %.o
+all: a.o b.x c.o
+%.o: %.c
+	echo data > $@; false
+%.x: %.c
+	echo data > $@; false
+c.o: c.c
+	echo data > $@; false
+@touch a.c b.c c.c
+@run -k

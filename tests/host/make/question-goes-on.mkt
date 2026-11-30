@@ -1,0 +1,13 @@
+(M8.) -q does not stop at the first target that is out of date: a name with no rule after it is said, with status 2.
+@needs 4
+@file Makefile
+all: t1 t2
+t1:
+	@echo "$@ from $^"
+	@touch $@
+t2: nosrc
+	@echo "$@ from $^"
+	@touch $@
+@run -r -q t1 nothere
+@run -r -q -k
+@run -r -q t1

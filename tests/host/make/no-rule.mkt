@@ -1,0 +1,10 @@
+A prerequisite that is no file and has no rule.
+@file Makefile
+all: missing
+	echo never
+other:
+	echo other
+@run
+@run -k
+@run nothing
+@run -k all other

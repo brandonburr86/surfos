@@ -1,0 +1,9 @@
+-n shows a command even when it is marked quiet or -s is given.
+@file Makefile
+.SILENT:
+all:
+	@echo one
+	echo two
+@run -n
+@run -n -s
+@run -s

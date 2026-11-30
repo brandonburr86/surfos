@@ -1,0 +1,9 @@
+A pattern without a / for a target in a folder; one with a folder in the prerequisite.
+@file Makefile
+all: obj/a.o deep/er/b.o
+obj/%.o: %.c
+	@echo $@ from $< [$*]
+%.o: %.c
+	@echo plain $@ from $< [$*]
+@touch a.c deep/er/b.c
+@run

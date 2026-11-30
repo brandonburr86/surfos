@@ -1,0 +1,19 @@
+Dependency files written by the commands and read back by -include: a header's change rebuilds what the last run said.
+@file Makefile
+OBJS = a.o b.o
+all: $(OBJS)
+%.o: %.c
+	cp $< $@
+	echo "$@: `cat $<`" > $*.d
+-include $(OBJS:.o=.d)
+@file a.c
+x.h
+@file b.c
+y.h
+@touch x.h y.h
+@run
+@run
+@touch y.h
+@run
+@touch x.h
+@run -n

@@ -1,0 +1,6 @@
+A macro of the command line whose name begins with - is a macro, not an option.
+@file Makefile
+all:
+	@echo run [$(-n)]
+@run -- -n=1
+@run -- -k=2 -s=3

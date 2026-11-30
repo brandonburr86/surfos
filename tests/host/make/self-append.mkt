@@ -1,0 +1,9 @@
+A macro set from itself with :=.
+@file Makefile
+X = a
+X := $(X) b
+X := $(X) c
+Y := $(Y) first
+$(info [$(X)] [$(Y)])
+all: ; @:
+@run

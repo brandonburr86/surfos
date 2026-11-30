@@ -1,0 +1,22 @@
+A chain of six rules behind a file that needs no making, beside the built-in rules.
+@file Makefile
+.SECONDARY:
+all: prog.c
+clean: ; @echo cleaning
+%.c: %.g1
+	cp $< $@
+%.g1: %.g2
+	cp $< $@
+%.g2: %.g3
+	cp $< $@
+%.g3: %.g4
+	cp $< $@
+%.g4: %.g5
+	cp $< $@
+%.g5: %.g6
+	cp $< $@
+@file prog.g6
+g
+@run -n
+@run
+@run

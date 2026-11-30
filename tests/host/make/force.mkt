@@ -1,0 +1,7 @@
+The target with no recipe and no file (FORCE): what depends on it is made every time.
+@file Makefile
+out: FORCE
+	echo build out; touch out
+FORCE:
+@run
+@run

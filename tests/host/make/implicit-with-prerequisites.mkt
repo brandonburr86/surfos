@@ -1,0 +1,6 @@
+A rule that only names prerequisites: the built-in rule still makes the target, and $< is the rule's source.
+@file Makefile
+all: a.o
+a.o: a.h b.h
+@touch a.c a.h b.h
+@run -n

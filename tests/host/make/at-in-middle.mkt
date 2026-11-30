@@ -1,0 +1,6 @@
+The signs count only at the front of a command.
+@file Makefile
+all:
+	@echo a @ b - c + d
+	@  -  echo spaced
+@run

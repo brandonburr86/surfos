@@ -1,0 +1,18 @@
+Two middle files in a row: neither is made while the top is newer than the source below both.
+@file Makefile
+all: x.d
+%.d: %.c
+	@echo $@ from $^; touch $@
+%.c: %.b
+	@echo $@ from $^; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+@touch x.a
+@gone x.b x.c
+@run -r
+@run -r
+@touch x.a
+@gone x.b x.c
+@run -r -n
+@gone x.b x.c
+@run -r

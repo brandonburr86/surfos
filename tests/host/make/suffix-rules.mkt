@@ -1,0 +1,15 @@
+The old suffix rules, with suffixes of one's own.
+@file Makefile
+.SUFFIXES:
+.SUFFIXES: .x .y
+.x.y:
+	cp $< $@
+	@echo stem $*
+all: f.y sub/g.y
+@file f.x
+f
+@file sub/g.x
+g
+@run -n
+@run
+@run

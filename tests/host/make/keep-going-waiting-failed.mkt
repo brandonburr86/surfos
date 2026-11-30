@@ -1,0 +1,15 @@
+(The fourth review, M1.) -k: a file that waited is not made when what it is made from failed.
+@file Makefile
+all: x.t
+%.t: %.a %.c
+	@echo "$@ from $^"
+	@touch $@
+%.a:
+	@echo "$@ from $^"
+	@touch nodir/$@ 2>/dev/null
+%.c: %.a
+	@echo "$@ from $^"
+	@touch $@
+@run -r -k
+@gone x.a x.c
+@run -r -k -n

@@ -1,0 +1,14 @@
+A pattern rule without a recipe takes the suffix rule that says the same away, the makefile's own too, wherever the two stand.
+@file Makefile
+.SUFFIXES: .b .a
+%.a: %.b
+.b.a:
+	@echo "suffix: $@ from $^"
+@touch x.b
+@run -r x.a
+@file Makefile
+.SUFFIXES: .b .a
+.b.a:
+	@echo "suffix: $@ from $^"
+%.a: %.b
+@run -r x.a

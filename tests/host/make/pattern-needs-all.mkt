@@ -1,0 +1,11 @@
+A pattern rule applies only when all its prerequisites are there; the next one is tried.
+@file Makefile
+all: a.out
+%.out: %.one extra.cfg
+	@echo first $^
+%.out: %.two
+	@echo second $^
+@touch a.one a.two
+@run
+@touch extra.cfg
+@run

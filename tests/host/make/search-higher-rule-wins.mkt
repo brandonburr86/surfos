@@ -1,0 +1,18 @@
+A rule taken for a name replaces one that a search further down left for it: all.a is found "%.a: %.b" while it is all.c's prerequisite, and then gets "%.a: %.c", by which it was being searched for.
+@file Makefile
+.SECONDARY:
+all:
+%: %.a
+	@echo r1 $@ from $^; touch $@
+%.c: %.a
+	@echo r2 $@ from $^; touch $@
+%.a: %.c
+	@echo r3 $@ from $^; touch $@
+%.b: %
+	@echo r4 $@ from $^; touch $@
+%.b: %.a %.c
+	@echo r5 $@ from $^; touch $@
+%.a: %.b
+	@echo r6 $@ from $^; touch $@
+@run -r -n
+@run -r

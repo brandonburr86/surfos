@@ -1,0 +1,6 @@
+A % in an ordinary rule's prerequisite is itself.
+@file Makefile
+all: 100%
+	@echo $^
+100%: ; @:
+@run

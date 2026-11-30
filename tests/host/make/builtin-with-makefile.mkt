@@ -1,0 +1,11 @@
+The built-in rules with a makefile's macros, the command line's and the environment's.
+@file Makefile
+CFLAGS = -O
+prog: a.o b.o
+	$(CC) $(LDFLAGS) -o $@ $^
+@touch a.c b.c
+@run -n
+@run -n CFLAGS=-g
+@env CFLAGS=-env
+@run -n
+@run -n -e

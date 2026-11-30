@@ -1,0 +1,13 @@
+A file that is there, whose rule goes through a middle file that was never built, is left alone while it is newer than the chain's source.
+@file Makefile
+all: x.c
+%.c: %.b
+	@echo $@ from $^; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+@touch x.a x.c
+@run -r
+@run -r -q
+@touch x.a
+@gone x.b
+@run -r

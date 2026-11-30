@@ -1,0 +1,93 @@
+Twenty ways to a.o, each a chain of two rules, and only the last one's source is there: missing or stale, a.o is made.
+@file Makefile
+.SECONDARY:
+all: a.o
+%.o: %.s0
+	cp $< $@
+%.s0: %.t0
+	cp $< $@
+%.o: %.s1
+	cp $< $@
+%.s1: %.t1
+	cp $< $@
+%.o: %.s2
+	cp $< $@
+%.s2: %.t2
+	cp $< $@
+%.o: %.s3
+	cp $< $@
+%.s3: %.t3
+	cp $< $@
+%.o: %.s4
+	cp $< $@
+%.s4: %.t4
+	cp $< $@
+%.o: %.s5
+	cp $< $@
+%.s5: %.t5
+	cp $< $@
+%.o: %.s6
+	cp $< $@
+%.s6: %.t6
+	cp $< $@
+%.o: %.s7
+	cp $< $@
+%.s7: %.t7
+	cp $< $@
+%.o: %.s8
+	cp $< $@
+%.s8: %.t8
+	cp $< $@
+%.o: %.s9
+	cp $< $@
+%.s9: %.t9
+	cp $< $@
+%.o: %.s10
+	cp $< $@
+%.s10: %.t10
+	cp $< $@
+%.o: %.s11
+	cp $< $@
+%.s11: %.t11
+	cp $< $@
+%.o: %.s12
+	cp $< $@
+%.s12: %.t12
+	cp $< $@
+%.o: %.s13
+	cp $< $@
+%.s13: %.t13
+	cp $< $@
+%.o: %.s14
+	cp $< $@
+%.s14: %.t14
+	cp $< $@
+%.o: %.s15
+	cp $< $@
+%.s15: %.t15
+	cp $< $@
+%.o: %.s16
+	cp $< $@
+%.s16: %.t16
+	cp $< $@
+%.o: %.s17
+	cp $< $@
+%.s17: %.t17
+	cp $< $@
+%.o: %.s18
+	cp $< $@
+%.s18: %.t18
+	cp $< $@
+%.o: %.s19
+	cp $< $@
+%.s19: %.t19
+	cp $< $@
+@file a.t19
+t
+@run -n
+@run
+@run
+@file a.t19
+newer
+@run -n
+@run

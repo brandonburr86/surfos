@@ -1,0 +1,12 @@
+A make that a command starts.
+@needs 4
+@file Makefile
+all:
+	@echo top
+	$(MAKE) -C sub
+	+echo plus
+@file sub/Makefile
+all: ; @echo in sub
+@run
+@run -n
+@run -s

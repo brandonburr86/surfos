@@ -309,6 +309,25 @@ $(BUILD)/user/bin/cpp: $(TCCPP_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	@echo "ULD  $@"
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(TCCPP_OBJ) $(USER_LIB)
 -include $(TCCPP_OBJ:.o=.d)
+USER_PROGS  += make          # 11/22/26 (the C toolchain, track make): make, a program of several files in user/make/
+# make (11/22/26): everything in user/make/ but main.c makes no system call, and tests/host/test_make.c runs it against
+# files, a clock and commands of its own. It uses the toolchain's buffer, messages and counted memory (user/cc/tcbuf.c,
+# tcfile.c), built here into objects of make's own, so that this block needs no other track's rule.
+MK_SRC        = $(wildcard user/make/*.c)
+MK_OBJ        = $(MK_SRC:user/make/%.c=$(BUILD)/user/make/%.o) $(BUILD)/user/make/tc/tcbuf.o $(BUILD)/user/make/tc/tcfile.o
+$(BUILD)/user/make/%.o: user/make/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -Iuser/cc -c $< -o $@
+$(BUILD)/user/make/tc/%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/make: $(MK_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(MK_OBJ) $(USER_LIB)
+-include $(MK_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -1911,6 +1930,28 @@ ifneq ($(HOST32),)
 else
 	@echo "cc1: the execution oracle, the mixing test and the self-compilation are skipped: this host does not run i386 programs"
 endif
+
+# 11/22/26 (the C toolchain, track make): make as a host tool, $(BUILD)/host/tc/make (the same source and main; a recipe
+# runs through the host's sh there), and its tests. test_make runs everything but main.c against a world of its own
+# (SurfOS's rule for times, the wait for the clock, what is refused, the limits, every allocation refused in turn) and
+# damages the makefiles of the corpus, tests/host/make/; tests/test_make.py runs the host tool against GNU make on that
+# corpus, process against process (4.3 in the devenv; with no GNU make on PATH it says so and passes). No sanitizer
+# build here: test_make.c's header says how to run them on the Mac. -D_FILE_OFFSET_BITS=64: at -m32 a folder of the
+# devenv's volume cannot be read otherwise (its file numbers do not fit 32 bits, and readdir() gives up).
+MK_HOST_SRC = $(filter-out user/make/main.c,$(wildcard user/make/*.c))
+$(BUILD)/host/tc/make: $(wildcard user/make/*.c) user/make/mk.h user/cc/tc.h user/cc/tcbuf.c user/cc/tcfile.c
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -DMK_HOST_POSIX -D_FILE_OFFSET_BITS=64 -Iuser/cc -Iuser/make $(filter %.c,$^) -o $@
+$(BUILD)/host/test_make: tests/host/test_make.c $(MK_HOST_SRC) user/make/mk.h user/cc/tc.h user/cc/tcbuf.c
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -D_FILE_OFFSET_BITS=64 -Iuser/cc -Iuser/make $(filter %.c,$^) -o $@
+unittest: unittest-tc-make
+.PHONY: unittest-tc-make
+unittest-tc-make: $(BUILD)/host/test_make $(BUILD)/host/tc/make
+	$(BUILD)/host/test_make tests/host/make
+	$(PYTHON) tests/test_make.py $(BUILD)/host/tc/make
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \

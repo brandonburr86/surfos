@@ -1,0 +1,6 @@
+call of a built-in function with too few arguments is the mistake it is when written out; with none at all a function of one argument gives nothing.
+@file Makefile
+$(info [$(call firstword)] [$(call dir)] [$(call strip)] [$(call origin)] [$(call sort)])
+$(info [$(call subst,a)])
+all: ; @:
+@run

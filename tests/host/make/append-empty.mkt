@@ -1,0 +1,10 @@
++= to a macro that is set and empty adds no blank.
+@needs 4
+@file Makefile
+G =
+G += x
+H :=
+H += y
+$(info [$(G)] [$(H)])
+all: ; @:
+@run

@@ -1,0 +1,13 @@
+Conditionals between commands choose among them; a macro set between rules does not end up in the recipe.
+@file Makefile
+MODE = b
+all:
+	@echo start
+ifeq ($(MODE),a)
+	@echo a
+else
+	@echo b
+endif
+	@echo end
+@run
+@run MODE=a

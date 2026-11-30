@@ -1,0 +1,19 @@
+.SECONDARY with no names: the targets that waited are made after the phony one, in their order; and the first of them before the later one that has no rule is found out.
+@file Makefile
+.SECONDARY:
+.PHONY: p
+all: t
+t: b p c
+	@echo $@ from $^; touch $@
+b: src
+	@echo $@ from $^; touch $@
+c:
+	@echo $@ from $^; touch $@
+p:
+	@echo phony
+u: b zz
+	@echo $@ from $^; touch $@
+@touch src
+@run -n
+@run -n u
+@run

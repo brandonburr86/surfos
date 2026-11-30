@@ -1,0 +1,12 @@
+What a make gives the make its command starts: -n, -s and the command line's macros.
+@needs 4
+@file Makefile
+all:
+	$(MAKE) -f sub.mk
+@file sub.mk
+all:
+	echo sub W=$(W)
+@run W=1
+@run -n W=1
+@run -s W=2
+@run "W=a b"

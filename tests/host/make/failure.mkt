@@ -1,0 +1,13 @@
+A command that fails: the build stops, or with -k goes on with what does not need it; -i.
+@file Makefile
+all: a b
+a:
+	exit 2
+	echo not reached
+b:
+	echo b
+@run
+@run -k
+@run -i
+@run -n
+@run -k b a

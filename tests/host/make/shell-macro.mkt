@@ -1,0 +1,7 @@
+$(SHELL) is the shell the commands run through, whatever the environment says.
+@file Makefile
+$(info [$(SHELL)])
+all: ; @$(SHELL) -c 'echo through the shell'
+@run
+@env SHELL=/nonexistent/sh
+@run

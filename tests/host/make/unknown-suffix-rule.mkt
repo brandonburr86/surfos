@@ -1,0 +1,7 @@
+A rule that looks like a suffix rule but whose suffixes are not known is an ordinary target.
+@file Makefile
+.SUFFIXES:
+.q.r:
+	@echo not a suffix rule
+all: .q.r
+@run

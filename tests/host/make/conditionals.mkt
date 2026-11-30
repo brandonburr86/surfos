@@ -1,0 +1,59 @@
+ifeq in its forms, ifdef, else and else if, inside each other and inside a recipe.
+@file Makefile
+X = yes
+ifeq ($(X),yes)
+$(info 1 yes)
+else
+$(info 1 no)
+endif
+ifeq ($(X), yes)
+$(info 2 yes)
+endif
+ifneq "$(X)" "no"
+$(info 5 yes)
+endif
+ifeq '$(X)' "yes"
+$(info 6 yes)
+endif
+ifdef X
+$(info 7 def)
+endif
+ifndef Y
+$(info 8 ndef)
+endif
+Z =
+ifdef Z
+$(info 9 def)
+else
+$(info 9 ndef)
+endif
+ifeq ($(X),no)
+$(info 10 a)
+else ifeq ($(X),yes)
+$(info 10 b)
+else
+$(info 10 c)
+endif
+ifdef Y
+ifdef X
+$(info 11 no)
+else
+$(info 11 no2)
+endif
+else
+$(info 11 yes)
+endif
+ifeq (,$(Y))
+$(info 12 empty)
+endif
+  ifneq ($(X),$(Y))
+  $(info 13 indented)
+  endif
+all:
+ifeq ($(X),yes)
+	@echo recipe yes
+else
+	@echo recipe no
+endif
+@run
+@run X=no

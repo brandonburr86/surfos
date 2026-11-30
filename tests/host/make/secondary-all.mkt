@@ -1,0 +1,19 @@
+.SECONDARY with no names: every target waits like a file in the middle of a chain. Missing, it is not made while what is made from it is up to date; a name with no rule is a mistake only when it is needed; a phony target never waits.
+@file Makefile
+.SECONDARY:
+all: a
+a: b c zz
+	@echo $@ from $^; touch $@
+b: src
+	@echo $@ from $^; touch $@
+c:
+	@echo $@ from $^; touch $@
+@touch src b c a
+@run
+@rm b
+@rm c
+@run
+@run -q
+@touch src
+@run -n -k
+@run -k

@@ -1,0 +1,10 @@
+A command that may fail is followed by the rest; the target still counts as made.
+@file Makefile
+all: a
+	@echo all after a
+a:
+	-false
+	@echo a goes on
+	touch a
+@run
+@run

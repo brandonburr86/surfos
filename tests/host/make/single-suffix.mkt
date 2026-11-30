@@ -1,0 +1,11 @@
+A suffix rule with one suffix, and a suffix of one's own.
+@file Makefile
+.SUFFIXES: .txt
+.txt:
+	cp $< $@
+	@echo [$*] [$@]
+all: note
+@file note.txt
+n
+@run
+@run

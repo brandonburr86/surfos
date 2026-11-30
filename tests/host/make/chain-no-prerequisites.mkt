@@ -1,0 +1,12 @@
+A middle file whose rule has no prerequisites: nothing below it is newer, so it is not made while the top is there.
+@file Makefile
+all: x.t
+%.t: %.g
+	@echo $@ from $^; touch $@
+%.g:
+	@echo $@ from nothing; touch $@
+@touch x.t
+@run -r
+@rm x.t
+@gone x.g
+@run -r

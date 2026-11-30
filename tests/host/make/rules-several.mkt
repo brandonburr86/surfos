@@ -1,0 +1,9 @@
+Several rules for one target: the prerequisites of all of them, and which one is $<.
+@file Makefile
+a: b
+a: c
+	echo $^ first $< > $@; cat $@
+a: d
+@touch b c d
+@run
+@run

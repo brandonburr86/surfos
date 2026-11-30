@@ -1,0 +1,6 @@
+!= sets a macro to what a command writes.
+@needs 4
+@file Makefile
+X != echo hi
+all: ; @echo $(X)
+@run

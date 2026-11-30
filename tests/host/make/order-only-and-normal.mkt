@@ -1,0 +1,6 @@
+A name that is a prerequisite and stands after the | too is not in $|.
+@file Makefile
+t: x.a | x.a y.a
+	@echo "[$|] [$^] [$?]"
+x.a y.a: ;
+@run -r

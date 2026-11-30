@@ -1,0 +1,18 @@
+The same with the middle files kept (.SECONDARY): the lower one gone, then both.
+@file Makefile
+.SECONDARY:
+all: x.d
+%.d: %.c
+	@echo $@ from $^; touch $@
+%.c: %.b
+	@echo $@ from $^; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+@touch x.a
+@run -r
+@rm x.b
+@run -r
+@rm x.c
+@run -r
+@touch x.a
+@run -r

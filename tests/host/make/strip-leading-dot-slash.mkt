@@ -1,0 +1,8 @@
+Names with ./ in front in a rule and in a goal.
+@file Makefile
+./out: ./in
+	cp $< $@
+@touch in
+@run
+@run out
+@run ./out

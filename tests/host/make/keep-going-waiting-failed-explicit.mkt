@@ -1,0 +1,14 @@
+(M1.) The same with explicit rules under .SECONDARY.
+@file Makefile
+.SECONDARY:
+prog: gen.h main.o
+	@echo "$@ from $^"
+	@touch $@
+gen.h:
+	@echo "$@ from $^"
+	@touch nodir/$@ 2>/dev/null
+main.o: main.c gen.h
+	@echo "$@ from $^"
+	@touch $@
+@touch main.c
+@run -r -k

@@ -1,0 +1,6 @@
+Several goals, in the order given; one named twice.
+@file Makefile
+a: ; @echo a
+b: a ; @echo b
+@run b a
+@run a a

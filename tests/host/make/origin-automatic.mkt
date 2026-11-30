@@ -1,0 +1,5 @@
+The automatic macros are automatic wherever they are asked about.
+@file Makefile
+$(info $(origin @) $(origin <) $(origin ^D) $(origin nope))
+all: ; @echo $(origin @) $(origin ?F)
+@run

@@ -1,0 +1,11 @@
+A define with $(1) through call, as a recipe's commands.
+@file Makefile
+define compile
+@@echo compiling $(1)
+@@echo into $(2)
+endef
+all:
+	$(call compile,a.c,a.o)
+	$(call compile,b.c,b.o)
+@run
+@run -n

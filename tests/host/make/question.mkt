@@ -1,0 +1,7 @@
+-q: the status says whether something is out of date.
+@file Makefile
+out: in ; cp in out
+@touch in
+@run -q
+@run
+@run -q

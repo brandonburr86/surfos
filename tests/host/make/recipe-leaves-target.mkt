@@ -1,0 +1,9 @@
+A recipe that leaves its target as it was: what depends on the target is not made again for it.
+@file Makefile
+top: mid
+	echo top; touch top
+mid: src
+	echo mid stays
+@touch mid top src
+@run
+@run

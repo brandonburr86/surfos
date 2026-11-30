@@ -1,0 +1,19 @@
+The prerequisites of a rule already chosen ought to exist too: x.t takes the rule that needs x.g, which x.u's rule has brought in, not the one before it in the makefile.
+@file Makefile
+.SECONDARY:
+other: x.t
+%.u: %.t %.g
+	@echo $@ from $^; touch $@
+%.t: %.i1
+	@echo $@ from $^ R1; touch $@
+%.t: %.g
+	@echo $@ from $^ R2; touch $@
+%.i1: %.src
+	@echo $@ from $^; touch $@
+%.g: %.src
+	@echo $@ from $^; touch $@
+@touch x.src
+@run -r x.u
+@fresh
+@touch x.src
+@run -r -n x.u

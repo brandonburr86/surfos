@@ -1,0 +1,7 @@
+GNUmakefile is read before makefile and Makefile.
+@file GNUmakefile
+all: ; @echo gnu
+@file Makefile
+all: ; @echo plain
+@run
+@run -f Makefile

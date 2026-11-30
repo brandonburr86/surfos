@@ -1,0 +1,13 @@
+-q: y.c is out of date, which ends the goal: px.c is not looked at any more, but d/y.c, which waited and has no rule, still is, and is said (status 2). (GNU make 3.81 dies of a signal at the -k run.)
+@needs 4
+@file Makefile
+all: d/y.c y.c px.c
+%.c: %.d
+	@echo "$@ from $^"
+	@touch $@
+.SECONDARY: d/y.c
+@dir d
+@touch y.d
+@run -r -q
+@run -r -q -k
+@run -r -q y.c

@@ -1,0 +1,15 @@
+(M2.) -k: the files that waited are made although another prerequisite failed, and the target is not.
+@file Makefile
+all: x.t
+%.t: %.b bad
+	@echo "$@ from $^"
+	@touch $@
+%.b: %.a
+	@echo "$@ from $^"
+	@touch $@
+bad:
+	@echo "$@ from $^"
+	@touch nodir/$@ 2>/dev/null
+@touch x.a
+@gone x.b
+@run -r -k

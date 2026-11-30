@@ -1,0 +1,10 @@
+A pattern rule given again, with the same target and prerequisites, counts from where it is given again.
+@file Makefile
+%.o: %.one
+	@echo first one $@
+%.o: %.two
+	@echo two $@
+%.o: %.one
+	@echo second one $@
+@touch x.one x.two
+@run -r x.o

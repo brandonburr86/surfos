@@ -1,0 +1,7 @@
+A phony target is made even when a file of its name is there.
+@file Makefile
+.PHONY: clean
+clean:
+	@echo cleaning
+@touch clean
+@run clean

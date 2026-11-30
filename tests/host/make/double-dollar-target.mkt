@@ -1,0 +1,5 @@
+$$ in a rule's names and commands.
+@file Makefile
+all:
+	@echo '$$@' "$$HOME" | sed 's/[^$$@ ]//g'
+@run
