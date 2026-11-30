@@ -1665,6 +1665,18 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 	$(BUILD)/host/test_wcode_save
 	$(BUILD)/host/test_wcode_win
 
+# 11/22/26 (the C toolchain, the foundation): what the stages share, user/cc/tc.h: the buffer, the messages (a long
+# one cut between characters, 11/30/26), the counted memory, a file read whole. Built as the header of
+# tests/host/test_tc.c says, from tcbuf.c and tcfile.c as they are.
+$(BUILD)/host/test_tc: tests/host/test_tc.c user/cc/tcbuf.c user/cc/tcfile.c user/cc/tc.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -Wextra -D_POSIX_C_SOURCE=200809L -Iuser/cc tests/host/test_tc.c user/cc/tcbuf.c user/cc/tcfile.c -o $@
+unittest: unittest-tc
+.PHONY: unittest-tc
+unittest-tc: $(BUILD)/host/test_tc
+	$(BUILD)/host/test_tc
+
 # 11/22/26 (the C toolchain, track rt): libcc.a's divisions against the host's own (test_libcc). The functions are
 # compiled under other names: on a 32-bit host the compiler's / is itself a call to __udivdi3, which must reach the
 # host's library and not the code under test.
