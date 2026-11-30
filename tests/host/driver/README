@@ -1,0 +1,17 @@
+tests/host/driver/: cc, the driver of the C toolchain, on the host (11/22/26, the C toolchain, track driver)
+
+    ../test_driver.c    cc_run() from memory, with the real stages: make unittest, the Mac too
+    tool.py             the program build/O<level>/host/tc/cc for what its main adds: files really replaced, the
+                        two variables, nothing left beside an output (make unittest, the Mac too)
+    corpus.py           every test of tests/cc/corpus built by one cc command, the four stages in one process, and
+                        run on the Linux shim (make unittest, where i386 programs run: Docker)
+    known.txt           the tests of the corpus that fail through the real toolchain today, each with the stage at
+                        fault and why; corpus.py does not fail for these, and says when one of them passes
+    tools/              cc under the names cpp, cc1, as and ld, for tests/cc/run.py --tools: the harness then
+                        drives cc a stage at a time (TC_CC names the cc), which shows which stage a test fails in
+
+    make test-tc-driver-corpus      (in Docker: devenv/build.sh test-tc-driver-corpus) the corpus three ways, as a
+                                    report: the four stages as programs, cc behind the four names, cc in one go
+
+A test that fails here and passes with tests/cc/gnu's stand-in for one stage is that stage's: tests/cc/gnu/README
+says how to mix the folders.

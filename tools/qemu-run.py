@@ -2126,6 +2126,31 @@ SMOKE = [
        [re.compile(rb'\ncc +-c -o x\.o x\.S\r\n'), re.compile(rb'as +-o y\.o y\.s\r\n'), PROMPT]),
       ('rm -r /hda1/MK; test -e /hda1/MK || echo mk-gone', ['\r\nmk-gone\r\n', PROMPT]),
       ('exit', [])]),
+    # 11/22/26 (the C toolchain, track driver): cc on SurfOS, the four stages in one program. The first program
+    # (/initrd/share/cc/hello.c) built on FAT and run with arguments; an error said with its file and line, status 1,
+    # and the program that was there still there and whole, with nothing left beside it; then make, whose built-in
+    # rule calls cc -c for each of two sources and whose own rule links them, the program run, and a second make
+    # that finds nothing to do. What cc does with every option and ending is tests/host/test_driver.c's; what the
+    # programs it builds do is the corpus's (tests/host/driver/corpus.py, tests/cc).
+    ('surfsh', [shown('SURF ≋> ')],
+     [('echo tc-driver', ['tc-driver\r\n', shown('SURF ≋> ')]),
+      ('cd /hda1; cc /initrd/share/cc/hello.c -o hello; echo status $?', ['status 0\r\n', PROMPT]),
+      ('./hello one "two words"', ['Hello from a program built on SurfOS.\r\n', '  argument 1: one\r\n',
+                                   '  argument 2: two words\r\n', PROMPT]),
+      ("printf 'int main(void) {\\n    return nothing;\\n}\\n' > bad.c; cc bad.c -o hello; echo status $?",
+       ['bad.c:2: error: ', 'status 1\r\n', PROMPT]),
+      ('./hello; ls | grep -c -i "tmp$"; echo kept', ['Hello from a program built on SurfOS.\r\n', '0\r\n', 'kept\r\n', PROMPT]),
+      # (two commands: the terminal's line holds 255 characters)
+      ("mkdir CCM; printf '#include <stdio.h>\\nint twice(int);\\nint main(void) {\\n    if(twice(21) == 42) "
+       "puts(\"two sources, one program\");\\n    return 0;\\n}\\n' > CCM/main.c", [PROMPT]),
+      ("printf 'int twice(int x) { return 2 * x; }\\n' > CCM/util.c; "
+       "printf 'prog: main.o util.o\\n\\tcc -o prog main.o util.o\\n' > CCM/Makefile", [PROMPT]),
+      ('make -C CCM; echo status $?', ['-c -o main.o main.c\r\n', '-c -o util.o util.c\r\n', 'cc -o prog main.o util.o\r\n',
+                                       'status 0\r\n', PROMPT]),
+      ('CCM/prog; make -C CCM', ['two sources, one program\r\n', "make: 'prog' is up to date.", PROMPT]),
+      ('cd /; rm -r /hda1/CCM; rm /hda1/hello /hda1/bad.c; ls /hda1 | grep -c -i -E "ccm|hello|bad.c|tmp$"; echo cc-gone',
+       ['\r\n0\r\n', 'cc-gone\r\n', PROMPT]),
+      ('exit', [])]),
     # 10/25/26 (the filters, user/bin): sort and its -u -n -r, tr's ranges, -d and -s, uniq -c, seq and tail -n, grep's
     # patterns and -i -n -v -c -F (status 1 when nothing matches), tee into a file, and dmesg through grep and head
     ('surfsh', [shown('SURF \u224b> ')],

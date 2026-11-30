@@ -1,0 +1,17 @@
+#!/bin/sh
+# cc as the linker, under the name and the arguments tests/cc/run.py gives SurfOS's ld. TC_CC is the cc under test.
+#     ld -o out --gc-sections crt0.o file.o... libsurf.a libcc.a
+# cc links crt0.o, libsurf.a and libcc.a itself, with --gc-sections, from the folder SURFCC_LIB names: the three
+# are taken out of the words here, and their folder is handed over that way.
+lib=
+for a do
+    shift
+    case "$a" in
+    --gc-sections) ;;
+    */crt0.o) lib=$(dirname "$a") ;;
+    */libsurf.a|*/libcc.a) ;;
+    *) set -- "$@" "$a" ;;
+    esac
+done
+[ -n "$lib" ] || { echo "ld (cc): no crt0.o among the files" >&2; exit 2; }
+SURFCC_LIB=$lib exec "${TC_CC:?TC_CC names the cc under test}" "$@"

@@ -1,0 +1,8 @@
+# The tests of tests/cc/corpus that do not pass through the real toolchain today, each for a fault in a stage: a
+# name a line, the stage and the reason after a #. corpus.py does not fail for these and says when one of them
+# passes: take it out then. A test goes in only with its smallest input in the driver's account
+# (docs/superpowers/plans/2026-11-22-c-toolchain-driver.md), and only for a fault that is another track's and open.
+#
+# 11/30/26: none. All 35 tests pass, built by one cc command each on the Linux shim (make unittest in Docker, on
+# tc/integration ba5db0f1's stages). The four that stood here from 11/25/26 (float_wide, initialisers, int_const,
+# struct_layout: all cc1's) pass since cc1's fixes.
