@@ -497,6 +497,7 @@ static void do_line(struct cpp *c, struct tok *t, int line, int marker) {
         if(!marker) no_more(c, u->next, "line", line);
     }
     c->src->lx.line = (int)v;                           /* the line after this one has that number */
+    c->omark = 1;                                       /* and the text says so, even if it stood there already */
     if(f) c->src->name = f;
 }
 

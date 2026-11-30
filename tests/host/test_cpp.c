@@ -925,12 +925,25 @@ static void test_markers(void) {
     go("call.c");                       /* a call's replacement stands on the line of its name */
     RAN(0, "# 1 \"call.c\"\n\nint x = 1 + 2\n;\nint y;\n\n1\n# 17 \"call.c\"\nz\n", NULL, "");
     go("pragma.c");
-    RAN(0, "# 1 \"pragma.c\"\na\n#pragma one\n# 14 \"pragma.c\"\n#pragma two\nb\n#pragma three\n# 15 \"pragma.c\"\nc\nd\n", NULL, "");
+    /* a _Pragma in the middle of a line cuts the line in two, and each half is said to be that line (the third
+       review: the #pragma's line was counted as the next one) */
+    RAN(0, "# 1 \"pragma.c\"\na\n#pragma one\n# 14 \"pragma.c\"\n#pragma two\nb\n# 15 \"pragma.c\"\n#pragma three\n"
+           "# 15 \"pragma.c\"\nc\nd\n", NULL, "");
     go("nothing.c");
     RAN(0, "# 1 \"nothing.c\"\n", NULL, "");
     opt_markers = 0;
     go("nothing.c");
     CHECK(out.len == 0);
+    reset_opts();
+
+    opt_markers = 1;                    /* as GCC writes these lines, but for a space before T2 */
+    ONLY("T0\nT1 _Pragma(\"Q\") T2\nT3\n#line 3\nT4\n#pragma R\nT5\n",
+         "# 1 \"t.c\"\nT0\nT1\n# 2 \"t.c\"\n#pragma Q\n# 2 \"t.c\"\nT2\nT3\n# 3 \"t.c\"\nT4\n#pragma R\nT5\n", 0, "");
+    ONLY("a _Pragma(\"Q\")\nb\n", "# 1 \"t.c\"\na\n# 1 \"t.c\"\n#pragma Q\n# 2 \"t.c\"\nb\n", 0, "");
+    /* a #line always shows in the text, also when it names the line the text stands at */
+    ONLY("a\n#line 1\nb\n#line 2\nc\n", "# 1 \"t.c\"\na\n# 1 \"t.c\"\nb\n# 2 \"t.c\"\nc\n", 0, "");
+    opt_markers = 0;
+    ONLY("a\n#line 1\nb\nT1 _Pragma(\"Q\") T2\n", "a\nb\nT1\n#pragma Q\nT2\n", 0, "");
     reset_opts();
 }
 

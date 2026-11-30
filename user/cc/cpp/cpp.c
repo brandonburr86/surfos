@@ -326,7 +326,7 @@ static void out_sync(struct cpp *c, struct fname *file, int line) {
     struct tc_buf *o = c->out;
     int i;
 
-    if(file != c->ofile || line < c->oline || line - c->oline > 8) {
+    if(c->omark || file != c->ofile || line < c->oline || line - c->oline > 8) {
         if(!c->obol) tc_buf_putc(o, '\n');
         if(!c->o->no_markers) {
             tc_buf_printf(o, "# %d \"", line);
@@ -340,6 +340,7 @@ static void out_sync(struct cpp *c, struct fname *file, int line) {
     c->ofile = file;
     c->oline = line;
     c->obol = 1;
+    c->omark = 0;
 }
 
 /* t is written. A line of the text that begins with # is a marker or a #pragma of this file's own (or, in
@@ -366,16 +367,19 @@ static void emit(struct cpp *c, const struct tok *t) {
 /* A line of the text's that is written whole, as line of file: first, then text[0..n). */
 static void emit_line(struct cpp *c, struct fname *file, int line, const char *first, const char *text, size_t n) {
     struct tc_buf *o = c->out;
+    int mid;
 
     out_sync(c, file, line);
-    if(!c->obol) {                                      /* _Pragma in the middle of a line */
-        tc_buf_putc(o, '\n');
-        if(c->oline < CPP_LINE_MAX) c->oline++;
+    mid = !c->obol;
+    if(mid) {                                           /* _Pragma in the middle of a line: the line is cut in two, */
+        c->omark = 1;                                   /* and a marker says of each piece that it is this line */
+        out_sync(c, file, line);
     }
     tc_buf_puts(o, first);
     tc_buf_put(o, text, n);
     tc_buf_putc(o, '\n');
-    if(c->oline < CPP_LINE_MAX) c->oline++;
+    if(mid) c->omark = 1;
+    else if(c->oline < CPP_LINE_MAX) c->oline++;
     c->obol = 1;
 }
 

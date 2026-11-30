@@ -264,6 +264,9 @@ struct cpp {
     struct fname *ofile;                /* where the output stands */
     int oline;
     int obol;                           /* at the start of a line */
+    int obreak;                         /* a line of the source ended, outside any call's arguments, since the last
+                                           token was written */
+    int omark;                          /* the next token is written after a marker, wherever it stands */
     int pkind, ppunct, plast;           /* the token written last: its kind, and its last byte */
 };
 
