@@ -291,11 +291,9 @@ static int run_recipe(struct mk *m, struct mk_file *f) {
 
     if(!f->cmd->first) return 0;
     m->ncmds++;
-    if(m->o.question) {                         /* out of date. That ends this goal, as GNU make 4.3's -q does, but not */
-        m->question_hit = 1;                    /* the run: the next goal is still looked at, and under -k everything */
-        if(m->o.keep_going) return 0;
-        m->question_stop = 1;
-        return -1;
+    if(m->o.question) {                         /* out of date: for update() a failure of a kind of its own */
+        m->question_hit = 1;
+        return 2;
     }
     tc_buf_init(&b);
     m->cur = f;
@@ -320,6 +318,7 @@ static int run_recipe(struct mk *m, struct mk_file *f) {
 /* --- one target --------------------------------------------------------------------------- */
 
 static int fail(struct mk *m, struct mk_file *f) {
+    m->failed_for_real = 1;
     f->failed = 1;
     f->state = MK_DONE;
     return m->o.keep_going ? 1 : -1;
@@ -407,6 +406,7 @@ static int look(struct mk *m, struct mk_file *w, struct mk_file *top, int depth)
             return -1;
         }
         res |= r;
+        if((r & 1) && !m->o.keep_going) break;  /* (-q, below) */
     }
     w->state = (unsigned char)was;
     w->look_gen = m->look_gen;
@@ -417,7 +417,7 @@ static int look(struct mk *m, struct mk_file *w, struct mk_file *top, int depth)
 
 /* 0: up to date now. 1: it failed and the build goes on (-k). -1: the build ends. */
 static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int depth) {
-    struct mk_dep *d;
+    struct mk_dep *d, *last = NULL;
     int r, failed = 0, must, exists, ran = 0;
 
     if(f->state == MK_DONE) return f->failed;
@@ -441,10 +441,22 @@ static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int d
         if(r < 0) return -1;
         if(r & 1) failed = 1;
         if(r & 2) must = 1;
+        /* Without -k a failure ends make at once, and this is not reached; but under -q a target that is out of
+           date is a failure that only goes up: no more prerequisites are looked at, the ones that waited still
+           are (a name with no rule among them is then said), and the next goal has its turn. GNU make 4.3's -q. */
+        if(failed && !m->o.keep_going) {
+            last = d;
+            break;
+        }
     }
     if(!f->is_target && !f->cmd) {              /* no rule makes it: a source */
         if(m->default_cmd) f->cmd = m->default_cmd;
-        else if(!exists) return failed ? fail(m, f) : no_rule(m, f, parent);
+        else if(!exists && !failed) return no_rule(m, f, parent);
+        else if(!exists) {
+            f->failed = 1;
+            f->state = MK_DONE;
+            return 1;
+        }
         else {
             f->failed = (unsigned char)failed;
             f->state = MK_DONE;
@@ -452,10 +464,13 @@ static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int d
         }
     }
     for(d = must ? f->deps : NULL; d; d = d->next) {            /* the second: the ones that were only looked through */
-        if(d->dropped || d->file->state == MK_DONE) continue;
-        r = update(m, d->file, f, depth + 1);
-        if(r < 0) return -1;
-        if(r) failed = 1;
+        if(!d->dropped && d->file->state != MK_DONE) {
+            r = update(m, d->file, f, depth + 1);
+            if(r < 0) return -1;
+            if(r) failed = 1;
+            if(r && !m->o.keep_going) break;
+        }
+        if(d == last) break;                    /* the first pass got no further */
     }
     if(failed) {
         f->failed = 1;
@@ -466,6 +481,11 @@ static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int d
         ran = f->cmd->first != NULL;
         r = run_recipe(m, f);
         if(r < 0) return -1;
+        if(r == 2) {                            /* -q: out of date */
+            f->failed = 1;
+            f->state = MK_DONE;
+            return 1;
+        }
         if(r) return fail(m, f);
         mk_restat(f);
     }
@@ -600,15 +620,11 @@ int mk_build(struct mk *m, const char *const *goals, int ngoals) {
         if(!f) { status = 2; break; }
         before = m->ncmds;
         r = update(m, f, NULL, 0);
-        if(r < 0 && m->question_stop && !m->stop && !m->nomem) {
-            m->question_stop = 0;
-            for(f = m->file_first; f; f = f->next) if(f->state == MK_BUSY) f->state = MK_NEW;   /* what the goal was in the middle of */
-            continue;
-        }
         if(r < 0) {
             status = 2;
             break;
         }
+        if(r && !m->failed_for_real) continue;  /* -q: out of date, and nothing else wrong so far */
         if(r) {
             status = 2;
             tc_say(m->diag, TC_NOTE, NULL, 0, "Target '%s' not remade because of errors.", f->name);

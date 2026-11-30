@@ -287,7 +287,8 @@ struct mk {
     long search_total;                          /* and in the whole run (a test reads it) */
     int search_over, search_deep;               /* that search passed MK_SEARCH_MAX, or MK_CHAIN_NET */
     long ncmds;                                 /* commands run, or said under -n */
-    int question_hit, question_stop;
+    int question_hit;                           /* -q found a target out of date */
+    int failed_for_real;                        /* a recipe failed or a target had no rule: not only -q's "out of date" */
     int future_said;
     unsigned long clock;                        /* the clock as last read (mkbuild.c, ahead_of_clock()) */
     int env_stale;                              /* a macro was set since the commands' environment was */
