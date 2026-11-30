@@ -77,6 +77,7 @@ int cpp_push_text(struct cpp *c, const char *shown, const char *path, struct tc_
         return -1;
     }
     cpp_lex_init(&s->lx, s->text.p, s->text.len, s->splice, nsplice);
+    cpp_spend_run(c, 4 * (unsigned long)nsplice);       /* each was taken out and its place is kept while the file is open */
     s->cond_base = c->ncond;
     s->seen = seen;
     s->guard = GUARD_START;
@@ -111,11 +112,17 @@ void cpp_pragma_once(struct cpp *c) {
 
 /* --- a directive's line ------------------------------------------------------------------- */
 
+/* The rest of the line is passed over. Its tokens are still read, and each costs the run what a token costs:
+   a group that #if leaves out, included again and again, is otherwise a minute's work for no charge. */
 static void skip_line(struct cpp *c) {
     struct raw r;
+    unsigned long n = 0;
 
-    do cpp_lex(c, &c->src->lx, &r, LEX_NOQUOTE);
-    while(r.kind != T_NL && r.kind != T_EOF);
+    do {
+        cpp_lex(c, &c->src->lx, &r, LEX_NOQUOTE);
+        n++;
+    } while(r.kind != T_NL && r.kind != T_EOF);
+    cpp_spend_run(c, n);
 }
 
 /* The rest of the line as tokens. When memory runs out the line is still read to its end. */
@@ -630,7 +637,8 @@ struct tok *cpp_read_token(struct cpp *c, int how) {
             cpp_pop_file(c, 0);
             continue;
         }
-        if(r.kind == T_NL) {
+        if(r.kind == T_NL) {                            /* a line's end is read as a token is, and costs the run */
+            cpp_spend_run(c, 1);                        /* as one: empty lines and lines of # alone are not free */
             if(how == READ_ON) c->obreak = 1;
             continue;
         }
@@ -654,6 +662,7 @@ struct tok *cpp_read_token(struct cpp *c, int how) {
                 cpp_emit_comment(c, s->name, r.line, r.s, (size_t)(s->lx.p - r.s));     /* through whole */
                 continue;
             }
+            cpp_spend_run(c, 1);
             directive(c);
             continue;
         }

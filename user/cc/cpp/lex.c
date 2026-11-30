@@ -244,8 +244,8 @@ void cpp_lex(struct cpp *c, struct lexer *lx, struct raw *r, int flags) {
         q = quoted_end(p, end, '>', 0);
         if(q) r->kind = T_HEADER;
     }
-    if(!q) {
-        for(i = 0; i < P_COUNT; i++) {
+    if(!q && memchr("[](){}.&*+-~!/%<>^|?:;=,#", ch, 25)) {        /* (only these begin one: @ and $ are found */
+        for(i = 0; i < P_COUNT; i++) {                              /* to be nothing without asking all of them) */
             const char *s = cpp_punct[i];
             size_t k;
 

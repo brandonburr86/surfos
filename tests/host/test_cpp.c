@@ -1163,7 +1163,7 @@ static void test_limits(void) {
 
     /* Names chosen to fall on one chain of the table (FNV-1a's low 15 bits all zero): each is looked for among
        all those before it. A couple of thousand are a program still; 20000 are the run's budget, at the
-       14151st, and never the 200 million steps they would take. */
+       14150th, and never the 200 million steps they would take. */
     {
         char *names = malloc(20000 * 8 + 1), *p = names;
         unsigned long h, v, count;
@@ -1192,12 +1192,38 @@ static void test_limits(void) {
             names[2000 * 8] = 'a' + 2000 % 26;
             cpp_steps = 0;
             pp(names);
-            CHECK(status == 1 && !strcmp(said, "t.c:14151: error: this run is too large (all its lines together may cost what 100000000 tokens do)\n"));
+            CHECK(status == 1 && !strcmp(said, "t.c:14150: error: this run is too large (all its lines together may cost what 100000000 tokens do)\n"));
             CHECK(cpp_steps < CPP_RUN_BUDGET + 20000ul * CPP_CHAIN_FREE + 100000ul);
             printf("test_cpp: 20000 names on one chain stop at the run's budget after %lu steps\n", cpp_steps);
         }
         free(names);
     }
+
+    /* The fourth round: what costs time or lasting memory costs the run's budget. Text that is only passed over
+       is still read, token by token (16 MB of @ in a group that is left out, included 190 times, was a minute);
+       so are empty lines, lines of # alone, and the places where a \\ joined two lines. */
+    big_reset();
+    big_add("#if 0\n", 1);
+    for(i = 0; i < 100; i++) {
+        big_add("@", 1022);
+        big_add("\n", 1);
+    }
+    big_add("#endif\nx\n", 1);
+    pp(big);
+    CHECK(status == 0 && said[0] == 0 && !strcmp(text_out(), "x\n") && cpp_total > 100ul * 1022 && cpp_total < 120000ul);
+    big_reset();
+    big_add("\n", 20000);
+    pp(big);
+    CHECK(status == 0 && out.len == 0 && cpp_total > 20000ul && cpp_total < 23000ul);
+    big_reset();
+    big_add("#\n", 20000);
+    pp(big);
+    CHECK(status == 0 && out.len == 0 && cpp_total > 20000ul && cpp_total < 23000ul);
+    big_reset();
+    big_add("\\\n", 20000);
+    big_add("x\n", 1);
+    pp(big);
+    CHECK(status == 0 && !strcmp(text_out(), "x\n") && cpp_total > 80000ul && cpp_total < 84000ul);
 
     /* a call inside an argument inside an argument */
     big_reset();
