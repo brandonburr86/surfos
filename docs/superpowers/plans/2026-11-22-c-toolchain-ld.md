@@ -16,13 +16,13 @@ the tests and their counts, and where the code comes from.
 | `user/cc/ld/ldmain.c`, `armain.c`, `nmmain.c`, `ldio.h`, `ldio.c` | the three programs: the only files that open anything. `ldio.c` writes a file through `user/bin/saveutil.h` |
 | `Makefile` | `USER_PROGS += ld ar nm` and their block; the host tools `$(BUILD)/host/tc/ld`, `ar`, `nm`; `test_ld` and `unittest-tc-ld`; the `TC_LD` switch |
 | `tests/host/test_ld.c` | the libraries driven from memory (below) |
-| `tests/host/ld/` | `src/` the fixtures' sources, `mkfix.sh` which makes `fix/` from them in the build's Docker image, `fix/` the kept files (129, 836 KB), `elfcmp.py` (two programs held against each other, with a reader of its own), `tcld.py` (the `TC_LD` switch's stand-in for `$(LD)`), `oracle.py` (the three programs against the kept files and, where they are installed, against GNU's tools), `layouts.py` (random programs for the layout, linked by both linkers), `smoke-tcld.py` (the smoke test on a `TC_LD=1` initrd, below) |
+| `tests/host/ld/` | `src/` the fixtures' sources, `mkfix.sh` which makes `fix/` from them in the build's Docker image, `fix/` the kept files (171, 1.1 MB), `elfcmp.py` (two programs held against each other, with a reader of its own), `tcld.py` (the `TC_LD` switch's stand-in for `$(LD)`), `oracle.py` (the three programs against the kept files and, where they are installed, against GNU's tools), `layouts.py` (random programs for the layout, linked by both linkers), `smoke-tcld.py` (the smoke test on a `TC_LD=1` initrd, below) |
 | `tools/qemu-run.py` | one block in `SMOKE`, marker `echo tc-ld` |
 | `rootfs/share/ld/` | `start.obj`, `main.obj`, `libsay.a`: what the smoke block links on SurfOS (3.3 KB in the initrd; copies of three kept fixtures, which `oracle.py` checks) |
 | `rootfs/man/ld.txt`, `ar.txt`, `nm.txt` | the pages |
 
-The libraries are 2,810 lines of C and 560 of headers, the three mains and `ldio.c` 550, the test 2,830, the
-Python beside it 1,040.
+The libraries are 2,910 lines of C and 575 of headers, the three mains and `ldio.c` 550, the test 3,230, the
+Python beside it 1,100.
 
 ## Decisions
 
@@ -57,9 +57,11 @@ found by trying it (its map, `readelf`), never from its source:
   (the first at 0x1000; data aligned to 8192 at 0x40001000 is at 0x3000, not 0x2000). A header with no bytes in
   the file has the offset of its address within its page (0 for a `.bss` on a page of its own). A section's
   header says where its bytes are; for zeroes at a header's end it says where that header's bytes end in the
-  file, unaligned, for every such section the same place (`.bss` at 0x40000010 after 15 bytes: 0x100f). All of
-  this is what GNU's ld writes, and `elfcmp.py` and `test_ld` now hold `sh_offset`, `p_offset` and `p_align` to
-  it for every kept program and every random one.
+  file, unaligned, for every such section the same place (`.bss` at 0x40000010 after 15 bytes: 0x100f). A
+  section header's `sh_addralign` is the section's alignment cut down to what its start satisfies (user.ld places
+  its four sections whatever is in them: a `.bss` at 0x40001004 that holds something aligned to 64 says 4). All
+  of this is what GNU's ld writes, and `elfcmp.py` and `test_ld` hold `sh_offset`, `sh_addralign`, `p_offset` and
+  `p_align` to it for every kept program and every random one.
 
 **Strings are not merged.** GNU's ld joins equal strings of `SHF_MERGE` sections (`.rodata.str1.1`), and folds a
 string into the tail of a longer one. This linker places those sections as they are. It costs 64 bytes of `sed`'s
@@ -111,8 +113,14 @@ common, not weak and not of type `STT_FUNC`, in any section or absolute, with a 
 is never taken for it: a program's `int index;` is not the C library's `index()`. And only a library that is read,
 at its place on the command line, after the common symbol appeared gives a member for it, or the library whose own
 member brought the common symbol: a library that stood before it is not gone back to, as GNU's single pass never
-goes back (`entry_wanted()`, `l->reading`, `l->again`). A definition that takes a common symbol's place keeps the
-common symbol's size and is an object when it has no size or type of its own (the fixture `pull`).
+goes back (`entry_wanted()`, `l->reading`, `l->again`). Inside the library being read, GNU's ld walks the index
+again only when a member it took brought a name new to the link that is undefined or common, or asked in earnest
+for a name so far only weakly referred to; a member that makes a name already known as weak a common symbol is no
+such reason, so the defining member that stands before it stays out; and an entry a walk passed while its name had
+a weak definition is never looked at again (`walk_again()`, `passed_weak()`; the third review's round, below, has
+the table). An indirect function is no data either. Under `--gc-sections` a common symbol has room only when
+something kept refers to it (`common_kept()`). A definition that takes a common symbol's place keeps the common
+symbol's size and is an object when it has no size or type of its own (the fixture `pull`).
 
 **What is refused, by name:** any relocation but `R_386_32`, `R_386_PC32`, `R_386_PLT32` (and `R_386_NONE`, which
 does nothing); section groups (COMDAT); thread-local storage; indirect functions; `SHT_RELA` for a loaded section;
@@ -136,7 +144,11 @@ so the rule is UTF-8's (`passes()` in `elfread.c`, from the Unicode Standard's t
 well-formed sequence of a character that is no control goes through as it is; C0, DEL, C1 (as a byte, or as U+0080
 to U+009F encoded: U+009B is an escape sequence's start in one character) and every byte that is part of no
 well-formed sequence are written as `\xNN` (`elf_put_name()`, `elf_vsay()`), so a member named with an escape
-sequence clears no screen. `ar x` writes no file whose name would be written so.
+sequence clears no screen. `ar x` writes no file whose name would be written so. A long message is cut between
+characters, by `elf_vsay()` at 504 bytes, before it reaches `tc_vsay()`, which cuts at a fixed byte (512) and
+would leave half a character: **for the foundation,** `tc_vsay()` should cut at a character's edge itself (step
+back over UTF-8 continuation bytes before it writes its dots), or `tc.h` should say the limit, so that the other
+tools' messages with names from files get the same.
 
 **Debug sections are not carried over.** Nothing a program does not load is in the output (`.debug_*`, `.comment`).
 The brief puts debug information out of scope; GNU's `hello` is 153 KB, this one's 22 KB, with the same loaded bytes.
@@ -173,13 +185,18 @@ keeps its header. `ar rc` of the same files is the same bytes as GNU's `ar rcsD`
 `tests/host/ld/tcld.py`, which takes `-T user/user.ld` out (any other script is an error) and passes the rest;
 `TC_LD=check` also links each with GNU's ld and fails the build on any difference. Any other value, `0` too, is an
 error. With `TC_LD` the programs depend on the linker and on `tcld.py` as on their objects, so a changed linker
-links them again. How they were linked last is a word in a file beside them (`gnu-ld`, `tc-ld`, `tc-ld-check`),
-which the programs depend on. When a build links another way, in any direction, the file has a rule that writes
-the new word and every program is linked again: from `1` to `check` too, so that the comparison runs and does not
-find the programs done. When it is the same way the file has no rule, so `make -n` says what make would do. The
-file is read (never written) while make reads the Makefile; a tree in which `TC_LD` was never used has no such file
-and no rule for one. `oracle.py` runs these very lines, taken out of the Makefile, in a small makefile whose
-linking writes who linked, through every change of way.
+links them again. How they were linked last is a word in a file beside them (`gnu-ld`, `tc-ld`, `tc-ld-check`).
+When a build links another way, in any direction (from `1` to `check` too, so that the comparison runs), every
+program is linked again and no file's time decides it: the programs then depend on `FORCE`, and the file's rule
+removes them before it writes the new word, so a build stopped half-way finds the rest missing. (The second
+round's programs only depended on the file; with whole-second times a program linked in the second the word was
+written stayed as it was, for good.) When it is the same way nothing has a rule, so `make -n` says what make would
+do. The file is read (never written) while make reads the Makefile; a tree in which `TC_LD` was never used has no
+such file and no rule for one. The block reads `$(USER_BINS)` where it stands, so it must stay below the last
+`USER_PROGS +=`: a program added below it stops a `TC_LD` build with its name (the linker is set by a pattern for
+every file of the programs' folder, and refuses one the block had not seen). `oracle.py` runs these very lines,
+taken out of the Makefile, in a small makefile whose linking writes who linked, through every change of way, with
+every file's time in one second, after a stopped build, and with a late program.
 
 **`rootfs/share/ld/`** is a folder of this track's own, beside rt's `rootfs/share/cc/` (its `hello.c` and
 `Makefile`): `start.obj`, `main.obj` and `libsay.a`, 3.3 KB together, which the smoke block links on SurfOS. The brief
@@ -205,6 +222,12 @@ are the main's.
   definition); here the later passes are for undefined symbols only, group or not. `ld.txt` says so.
 - The order of the shared symbols in `.symtab` is this linker's own (the order the inputs first name them), not
   GNU's, which is its hash table's.
+- Known differences from GNU's ld that the third review named and did not ask for: zeroes named `.rodata.*` that
+  read-only bytes follow on a later page are one program header here and three in GNU's (the loaded bytes are the
+  same); an object without a `STT_FILE` symbol gets none here, where GNU's ld, outside `--gc-sections`, writes one;
+  the section named for a symbol of an empty section is not GNU's in every arrangement; and a library's i386
+  member with a symbol binding `elf_open()` does not know (`STB_GNU_UNIQUE`) fails the link even when nothing needs
+  the member.
 - The pages' SEE ALSO name only each other: `cc`, `as` and `make` have no pages on this branch, and
   `tests/test_man.py` fails on a name without one. The integrator may add them.
 - `make TC_LD=1 test-all` does not run whole: one check of the smoke test counts on a program's size (Tests, below).
@@ -214,7 +237,7 @@ are the main's.
 
 `make unittest` runs `unittest-tc-ld`: `test_ld` and `oracle.py`.
 
-**`test_ld`** (99,804 checks; 98,873 damaged files): see its header. In short: 32 programs GNU's ld linked, linked
+**`test_ld`** (99,997 checks; 98,873 damaged files): see its header. In short: 49 programs GNU's ld linked, linked
 again and held to GNU's addresses, bytes, places in the file, program headers and symbols; each output's checksum
 a constant, the same on the 64-bit Mac and in the image's 32-bit build; the rules of the file's places and of the
 symbol table's order each written down once; symbols' rules in both orders on objects made byte by byte; a
@@ -230,7 +253,7 @@ allocation of ten jobs refused in turn; and every kept file of the first round c
 its headers set to nine wild values, and random damage, through the linker, `ar` and `nm`, each damaged file in a
 block of exactly its size, with nothing left allocated after any.
 
-**`oracle.py`** (227 checks on the Mac, where there are no GNU binutils for the i386; 597 in the image,
+**`oracle.py`** (271 checks on the Mac, where there are no GNU binutils for the i386; 759 in the image,
 where it also has GNU's ld link the kept objects now, each line as it is given to this linker, GNU's `ar` and `ld` read
 an archive `ar` wrote and the reverse, GNU's `nm` and `readelf` read programs `ld` linked, and a hundred random
 programs of `layouts.py` linked by both linkers with and without `--gc-sections`). It runs the three programs as a
@@ -240,9 +263,10 @@ under make itself through every change of the way of linking.
 
 **Random layouts** (`tests/host/ld/layouts.py`, written for the review's round after the reviewer's own generator
 showed what the fixtures had not): programs of one to three objects with sections of every kind, size and
-alignment. Of 600 links (seeds 1 to 300, with and without `--gc-sections`) all 600 are GNU's program: every loaded
-byte, address, place in the file, program header and symbol (run again after the second round, when the places in
-the file and the headers' alignments joined the comparison).
+alignment, half of them with one common symbol that is referred to or is not. Of 600 links (seeds 1 to 300, with
+and without `--gc-sections`) all 600 are GNU's program: every loaded byte, address, place in the file, section
+alignment, program header and symbol (run again after the third round, with the common symbols in the programs
+and `sh_addralign` in the comparison).
 
 **Sanitizers** (the Mac's clang, `-fsanitize=address,undefined`): `test_ld long` on the tree as committed, one run at
 a time and under the team's memory cap: 136,673 damaged files, each in a block of exactly its size, clean. (Before
@@ -368,6 +392,52 @@ Also here: an archive with no members links as a library that gives nothing (rt'
 that `nm` wrote `r` for a symbol in a read-only section of zeroes where GNU's nm writes `b`. `nm`'s letters now
 follow GNU nm's order, measured on sections of every right (code is `t` even when it is zeroes, then zeroes are
 `b` whatever their rights, then `n`, `r`, `d`); `test_nm_zeroes`.
+
+## The third review's round
+
+The third review read the second round's commits (78afbc2f..cce847d1), found every fix held but one variation of
+N1 and N2, and named two more things to fix and five small ones.
+
+M1. **A name already known as weak, made common by a library's member, took a member that stands before it.**
+    Measured with GNU's ld in the image (11/30/26). The library's members, in the order of its index: `def`
+    defines `c` as data, `xc` has `x` and `.comm c`, `xcu` is `xc` asking for a new undefined `u` (`udef` has it).
+    D: `def` is taken; B: `c` stays a common symbol. GNU's ld and this one now agree in every cell:
+
+    | `c` before the library | `[def, xc]` | `[def, xcu, udef]` | `[xc, def]` |
+    |---|---|---|---|
+    | never named | D | D | D |
+    | a weak reference | B | D | D |
+    | a weak definition | B | B | D |
+
+    And when the weak name comes from a member of the same library (`wref`: `r` and a weak reference to `c`;
+    `wdef`: `r` and a weak definition), the program asking for `r` and `x`: `[def, wref, xc]` B,
+    `[wref, def, xc]` B, `[def, wdef, xc]` B, `[wdef, def, xc]` B. (Before this round all thirteen were D here.)
+    Nineteen more arrangements were measured to find the rule and are cases of `test_weak_then_common` beside
+    these: what makes GNU's ld walk a library again is a member that brings a name new to the link as an
+    undefined or a common symbol, or that asks in earnest for a name only weakly referred to; a new weak
+    reference, a new definition (global, weak or absolute) and a known name that becomes common do not. And an
+    index entry that a walk passed while its name had a weak definition is dead for good, while one passed
+    before the weak definition came, or while the name was only weakly referred to, is looked at again by a
+    later walk. `walk_again()`, the `more` and `walk` of `struct ld_arch`, `passed_weak()`. The thirteen are
+    kept as GNU's links: `weak-n1` to `weak-d3`, `same-1` to `same-4`; the second round's `com-*` and `lib-*`
+    hold as they were.
+S1. **A member that defines the name as an indirect function** made the link fail (the member was taken for the
+    common symbol, and SurfOS has no indirect functions). GNU's ld does not take it; `defines` leaves it out
+    too. The kept program `com-ifunc`.
+S2. **`--gc-sections` kept common symbols nothing refers to.** GNU's ld, measured: an unused `.comm
+    unused,4096,4096` beside four bytes of `.bss` gives a `.bss` of four bytes; a common symbol only dropped
+    code refers to goes too; one that kept code refers to stays; without `--gc-sections` all stay. Here now the
+    same (`common_kept()`): no room, no symbol, and a line in the map among what was left out.
+    `test_unused_commons`, the kept programs `gc-unused` and `gc-commons`; half of `layouts.py`'s programs now
+    have one common symbol, used or not.
+
+The small ones: the `TC_LD` file no longer rests on file times, and a program added below the block is refused
+(above); a long message is cut between characters (above; `test_long_message`); "the program is too large" names
+the input and the section or the common symbol with its size; `nm`'s letters are GNU nm's for debug information
+(`N`, a local symbol too), for what is not loaded and writable (`?`), for code that is not loaded (`T`) and for an
+indirect function (`i`), each measured (`test_nm_letters`); and `sh_addralign` is what GNU's ld writes (above; the
+kept program `balign`, and `elfcmp.py` compares it). That last one changed nine kept programs' recorded sums (the
+four `multi`, the two `orphans`, `edge-f`, `hello`, `pad-a`): one field of one section header each.
 
 ## Where the code comes from
 
