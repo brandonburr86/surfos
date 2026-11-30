@@ -4,7 +4,8 @@ the same makefiles, the same files with the same times, the same command line; t
 in their order, what they print, make's own lines), the same status and the same files afterwards. 11/22/26, the C
 toolchain, track make.
 
-    tests/test_make.py build/O0/host/tc/make [-v] [--oracle make] [--generated N] [--first SEED] [--list] [name...]
+    tests/test_make.py build/O0/host/tc/make [-v] [--oracle make] [--generated N] [--shaped N] [--first SEED]
+                       [--show N] [--list] [name...]
 
 The oracle is the make on PATH when it is GNU's: 4.3 in the devenv (make unittest), 3.81 on the Mac. With none it says so
 and passes. A case whose first lines say "@needs 4" is skipped under an older one.
@@ -34,7 +35,14 @@ and -p. After the corpus come a few checks of the program alone, which no other 
 started by a relative path or from a folder with a blank in its name, and MAKEFLAGS as another make, or a hand, would
 have left it. And last, makefiles of pattern rules made from numbers (--generated, 250 unless said), each run without
 its commands and with them: the rule search is GNU make's, also where its manual says otherwise (user/make/mkrule.c),
-so the two must make the same targets, each by the same rule from the same prerequisites, and end with the same status."""
+so the two must make the same targets, each by the same rule from the same prerequisites, and end with the same status.
+
+And makefiles of every shape (--shaped, 100 unless said; the fourth review): several rules for a pattern, prefixes, rules
+for any name, prerequisites without %, order-only ones, rules without prerequisites or without a recipe, suffix rules,
+explicit and static pattern rules, phony targets, .SECONDARY, .INTERMEDIATE, .PRECIOUS, .DEFAULT, names in a folder;
+recipes that write their target, do not, or fail. Each is run plain, -n, -q, -k, -B, -B -n, -k -n and -k -B from the
+files as given, and plain, -n and -q again after a first run and some files touched or removed. Compared: the status,
+the recipes run and their order, the files afterwards. A difference is shown at its smallest (--show, 5 unless said)."""
 
 import os
 import re
@@ -57,6 +65,13 @@ if '--oracle' in args:
     ORACLE = args[args.index('--oracle') + 1]
     del args[args.index('--oracle'):args.index('--oracle') + 2]
 GENERATED, FIRST = 250, 1                       # generated makefiles, from this number on
+SHAPED, SHOW = 100, 5                           # makefiles of every shape; how many differences are shown at their smallest
+if '--shaped' in args:
+    SHAPED = int(args[args.index('--shaped') + 1])
+    del args[args.index('--shaped'):args.index('--shaped') + 2]
+if '--show' in args:
+    SHOW = int(args[args.index('--show') + 1])
+    del args[args.index('--show'):args.index('--show') + 2]
 if '--generated' in args:
     GENERATED = int(args[args.index('--generated') + 1])
     del args[args.index('--generated'):args.index('--generated') + 2]
@@ -522,6 +537,314 @@ def generated_checks(count, first=1):
                         print(f'        {label:8} | {line}')
 
 
+# --- makefiles of every shape, run every way (the fourth review) ---------------------------------------------------
+
+FIRST_RUNS = ([], ['-n'], ['-q'], ['-k'], ['-B'], ['-B', '-n'], ['-k', '-n'], ['-k', '-B'])
+SECOND_RUNS = ([], ['-n'], ['-q'])
+EXCUSED = {}                                    # class of difference that is let pass -> how many runs; none is silent
+
+
+def shaped(seed):
+    """A makefile of many shapes from a number, as a case: 'blocks' (each a rule with its recipe, or a line), 'files'
+    (oldest first, 10 seconds apart), 'goals', and for the second run 'touch' and 'rm'. Recipes say which rule they
+    are and what they were given, and then write their target, do not write it, or fail (touch into a folder that
+    is not there). Only echo and touch, only inside the case's own folder."""
+    state = [(seed * 2246822519 + 374761393) & 0xffffffff or 1]
+
+    def gen(n):
+        x = state[0]
+        x ^= (x << 13) & 0xffffffff
+        x ^= x >> 17
+        x ^= (x << 5) & 0xffffffff
+        state[0] = x
+        return x % n
+
+    four = VERSION[0] >= 4                      # prefix and folder patterns go by the stem's length: GNU make 4's order
+    stems = ('x', 'y', 'px')
+    suf = 'abcdef'[:3 + gen(4)]
+    folder = four and not gen(4)
+    pick = lambda: suf[gen(len(suf))]
+    count = [0]
+
+    def name():
+        n = f'{stems[gen(3)]}.{pick()}'
+        return 'd/' + n if folder and not gen(3) else n
+
+    def recipe(always=False):
+        count[0] += 1
+        k = gen(20)
+        lines = [f'\t@echo "r{count[0]}: $@ from $^"']
+        if k < 14 or always:
+            lines.append('\t@touch $@')
+        elif k < 17:
+            lines.append('\t@touch nodir/$@ 2>/dev/null')
+        return '\n'.join(lines) + '\n'
+
+    blocks = []
+    phony = not gen(4)
+    for _ in range(2 + gen(8)):
+        a, c, k = pick(), pick(), gen(30)
+        if k < 10:
+            head = f'%.{a}: %.{c}'
+        elif k < 12:
+            head = f'%.{a}: %.{c} %.{pick()}'
+        elif k == 12:
+            head = f'%.{a}: %.{c} common'
+        elif k == 13:
+            head = f'%.{a}: %.{c} | %.{pick()}'
+        elif k == 14:
+            head = f'%.{a}:'
+        elif k == 15:
+            blocks.append(f'%.{a}: %.{c}\n')    # prerequisites and no recipe
+            continue
+        elif k == 16 and four:
+            head = f'p%.{a}: %.{c}'
+        elif k == 17 and four:
+            head = f'p%.{a}:'
+        elif k == 18:
+            head = f'%: %.{c}'
+        elif k == 19:
+            head = f'%.{a}: %.{a}.{c}'
+        elif k == 20:
+            head = f'%.{a}: %'
+        elif k == 21 and folder:
+            head = f'd/%.{a}: d/%.{c}'
+        elif k == 22 and folder:
+            head = f'd/%: d/x.{c}'
+        elif k == 23 and phony:
+            head = f'%.{a}: p1'
+        elif k == 24:
+            head = f'%.{a}: {name()}'
+        elif k == 25:
+            head = f'%.{a}: %.{c} | common'
+        else:
+            head = f'%.{a}: %.{c}'
+        blocks.append(head + '\n' + recipe())
+    if not gen(4):                              # the old suffix rules
+        a = pick()
+        c = suf[(suf.index(a) + 1 + gen(len(suf) - 1)) % len(suf)]      # two suffixes: ".a.a:" is no suffix rule
+        blocks.append(f'.SUFFIXES: .{a} .{c}\n')
+        blocks.append(f'.{a}.{c}:\n' + recipe())
+        if not gen(3):
+            blocks.append(f'.{c}:\n' + recipe())
+    for _ in range(gen(4)):                     # explicit rules, with a recipe and without
+        k = gen(6)
+        t = name()
+        if k == 0:
+            blocks.append(f'{t}: {name()}\n')
+        elif k == 1:
+            blocks.append(f'{t}:\n' + recipe())
+        elif k == 2:
+            blocks.append(f'{t}: {name()} common\n' + recipe())
+        elif k == 3:
+            blocks.append(f'{t}: {name()} | {name()}\n' + recipe())
+        elif k == 4 and phony:
+            blocks.append(f'{t}: p1 {name()}\n' + recipe())
+        else:
+            blocks.append(f'{t}: {name()}\n' + recipe())
+    if not gen(5):                              # a static pattern rule
+        a = pick()
+        blocks.append(f'x.{a} y.{a}: %.{a}: %.{pick()}\n' + recipe())
+    if phony:
+        blocks.append('.PHONY: p1\n')
+        blocks.append('p1:\n' + (f'\t@echo "p1: $@"\n' if gen(2) else ''))
+    k = gen(16)
+    if k == 0 or k == 1:
+        blocks.append('.SECONDARY:\n')
+    elif k == 2 or k == 3:
+        blocks.append(f'.SECONDARY: {name()}\n')
+    elif k == 4 or k == 5:
+        blocks.append(f'.INTERMEDIATE: {name()}\n')
+    elif k == 6:
+        blocks.append(f'.PRECIOUS: {name()}\n')
+    elif k == 7:
+        blocks.append(f'.PRECIOUS: %.{pick()}\n')
+    if not gen(10):
+        blocks.append('.DEFAULT:\n\t@echo "default: $@"\n' + ('\t@touch $@\n' if gen(2) else ''))
+    goals = [name() for _ in range(1 + gen(3))]
+    blocks.insert(0, 'all: ' + ' '.join(goals) + '\n')
+    files = []
+    for stem in stems:
+        for c in suf:
+            if not gen(4):
+                files.append(f'{stem}.{c}')
+                if not gen(5):
+                    files.append(f'{stem}.{c}.{pick()}')
+            if folder and not gen(5):
+                files.append(f'd/{stem}.{c}')
+    if gen(2):
+        files.append('x')
+    if gen(2):
+        files.append('common')
+    for i in range(len(files) - 1, 0, -1):      # their ages in any order
+        j = gen(i + 1)
+        files[i], files[j] = files[j], files[i]
+    made = sorted(set(goals) | set(files) | {f'{stem}.{c}' for stem in stems for c in suf})
+    touch = [made[gen(len(made))] for _ in range(gen(3))]
+    rm = [made[gen(len(made))] for _ in range(gen(3))]
+    k = gen(4)
+    goals = [] if k == 0 else goals if k == 1 else goals[::-1] if k == 2 else goals[:1]
+    return {'blocks': blocks, 'files': files, 'goals': goals, 'touch': touch, 'rm': rm}
+
+
+class Shaped:
+    """one case in two folders, GNU make's and SurfOS's: the files as the case gives them, a run, what it did"""
+    T0 = int(time.time()) - 86400
+
+    def __init__(self):
+        self.dirs = [tempfile.mkdtemp(prefix='mkshg'), tempfile.mkdtemp(prefix='mkshs')]
+        self.progs = [[ORACLE_PATH], [BIN, '--no-wait']]
+
+    def remove(self):
+        for d in self.dirs:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def reset(self, case):
+        for d in self.dirs:
+            for n in os.listdir(d):
+                p = os.path.join(d, n)
+                shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+            os.mkdir(os.path.join(d, 'd'))
+            # "mk: ;": GNU make would otherwise look for a way to make the makefile again, which SurfOS's make never does
+            with open(os.path.join(d, 'mk'), 'w', encoding='utf-8') as f:
+                f.write(''.join(case['blocks']) + 'mk: ;\n')
+            os.utime(os.path.join(d, 'mk'), (self.T0 - 1000, self.T0 - 1000))
+            for i, n in enumerate(case['files']):
+                self.stamp(d, n, i)
+
+    def stamp(self, d, n, i):
+        p = os.path.join(d, n)
+        if not os.path.lexists(p):
+            open(p, 'w').close()
+        os.utime(p, (self.T0 + 10 * i, self.T0 + 10 * i))
+
+    def run(self, which, args, case):
+        """status, the recipes' lines in their order, the files afterwards, the files GNU make said it deleted"""
+        d = self.dirs[which]
+        try:
+            p = subprocess.run(self.progs[which] + ['-f', 'mk', '-r'] + args + case['goals'], cwd=d, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT,
+                               env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LC_ALL': 'C'})
+        except subprocess.TimeoutExpired:
+            return None
+        lines, deleted = [], set()
+        for line in p.stdout.decode('utf-8', 'replace').splitlines():
+            if line.startswith('rm ') and not which:
+                deleted |= set(line.split()[1:])
+            elif not line.startswith('make'):   # the makes' own lines: the wording is each one's
+                lines.append(line)
+        files = set()
+        for root, _, names in os.walk(d):
+            files |= {os.path.relpath(os.path.join(root, n), d) for n in names}
+        err = p.stderr.decode('utf-8', 'replace')
+        return {'status': p.returncode, 'lines': lines, 'files': files - {'mk'}, 'deleted': deleted, 'err': err,
+                'sanitizer': 'Sanitizer' in err or 'runtime error' in err}
+
+    def pair(self, case, phase, args):
+        """the two makes' results for one way of running the case, or None when there is nothing to compare"""
+        self.reset(case)
+        if phase == 2:                          # a first run, then some files touched and some removed, then the run
+            g, o = self.run(0, [], case), self.run(1, [], case)
+            if not g or not o or g['status'] < 0 or shaped_differs(g, o):
+                return None                     # the first run's own comparison says so
+            order = [t for t in (line.split(':', 1)[1].split(' from')[0].strip() for line in g['lines'] if ' from' in line)
+                     if t in g['files']]
+            base = len(case['files']) + 5
+            for d in self.dirs:
+                for n in g['deleted']:
+                    if os.path.lexists(os.path.join(d, n)):
+                        os.remove(os.path.join(d, n))
+                for i, n in enumerate(order):   # what the run wrote, 10 seconds apart in the order it was written
+                    if os.path.lexists(os.path.join(d, n)):
+                        self.stamp(d, n, base + i)
+                for i, n in enumerate(case['touch']):
+                    self.stamp(d, n, base + len(order) + 5 + i)
+                for n in case['rm']:
+                    if os.path.lexists(os.path.join(d, n)):
+                        os.remove(os.path.join(d, n))
+        g, o = self.run(0, args, case), self.run(1, args, case)
+        return (g, o) if g and o and g['status'] >= 0 else None     # GNU make killed by a signal is no answer
+
+
+def shaped_differs(g, o):
+    """what differs between GNU make's run and SurfOS's: a list of words, empty when nothing does. The files GNU make
+    deleted when it ended (the middle of a chain, .INTERMEDIATE's) are no difference: SurfOS's make deletes none."""
+    bad = []
+    if g['status'] != o['status']:
+        bad.append(f'status (GNU {g["status"]}, SurfOS {o["status"]})')
+    if g['lines'] != o['lines']:
+        bad.append('the recipes run' if sorted(g['lines']) != sorted(o['lines']) else 'the order of the recipes')
+    if g['files'] != o['files'] - g['deleted']:
+        bad.append('the files afterwards')
+    if o['sanitizer']:
+        bad.append('a sanitizer spoke')
+    return bad
+
+
+def shaped_minimise(sh, case, phase, args):
+    """the same difference with less: rules, files, goals and changes taken away one at a time while it still differs"""
+    def still(c):
+        r = sh.pair(c, phase, args)
+        return bool(r and shaped_differs(*r))
+
+    trials = 0
+    changed = True
+    while changed and trials < 300:
+        changed = False
+        for key in ('blocks', 'files', 'goals', 'touch', 'rm'):
+            i = len(case[key]) - 1
+            while i >= 0 and trials < 300:
+                smaller = dict(case, **{key: case[key][:i] + case[key][i + 1:]})
+                trials += 1
+                if still(smaller):
+                    case, changed = smaller, True
+                i -= 1
+    return case
+
+
+def shaped_checks(count, first=1):
+    """Makefiles of every shape through both makes, each run eight ways from the files as given and three ways again
+    after a first run and some files touched or removed: the same status, the same recipes run in the same order,
+    the same files afterwards. A difference is shown at its smallest."""
+    global checks, failures
+    sh = Shaped()
+    pairs = shown = 0
+    try:
+        for seed in range(first, first + count):
+            case = shaped(seed)
+            for phase, runs in ((1, FIRST_RUNS), (2, SECOND_RUNS)):
+                for args in runs:
+                    r = sh.pair(case, phase, args)
+                    if not r:
+                        continue
+                    checks += 1
+                    pairs += 1
+                    bad = shaped_differs(*r)
+                    if not bad:
+                        continue
+                    failures += 1
+                    what = 'make ' + ' '.join(args) + (' (after a first run)' if phase == 2 else '')
+                    print(f'FAIL shaped makefile {seed}: {what}: ' + ', '.join(bad))
+                    shown += 1
+                    if shown > SHOW:
+                        continue
+                    small = shaped_minimise(sh, case, phase, args)
+                    g, o = sh.pair(small, phase, args)
+                    print('      at its smallest: files, oldest first: ' + (' '.join(small['files']) or '(none)') +
+                          '; make -f mk -r ' + ' '.join(args + small['goals']) +
+                          (f'; before it a plain run, then touch {" ".join(small["touch"]) or "(nothing)"}, '
+                           f'rm {" ".join(small["rm"]) or "(nothing)"}' if phase == 2 else ''))
+                    for label, body in (('mk', ''.join(small['blocks'])), ('GNU', '\n'.join(g['lines'] + [g['err'].strip()])),
+                                        ('SurfOS', '\n'.join(o['lines'] + [o['err'].strip()]))):
+                        for line in body.splitlines():
+                            print(f'        {label:6} | {line}')
+                    print(f'        status: GNU {g["status"]}, SurfOS {o["status"]}; files afterwards: GNU '
+                          f'{" ".join(sorted(g["files"])) or "(none)"}; SurfOS {" ".join(sorted(o["files"] - g["deleted"])) or "(none)"}')
+    finally:
+        sh.remove()
+    return pairs
+
+
 def main():
     cases = sorted(os.path.join(CORPUS, n) for n in os.listdir(CORPUS) if n.endswith('.mkt'))
     if ONLY:
@@ -539,16 +862,21 @@ def main():
     BIN = os.path.join(bindir, 'make')
     os.symlink(OURS, BIN)
     try:
+        shaped_pairs = 0
         for c in cases:
             run_case(c)
         if not ONLY:
             own_checks()
             generated_checks(GENERATED, FIRST)
+            shaped_pairs = shaped_checks(SHAPED, FIRST)
     finally:
         shutil.rmtree(bindir, ignore_errors=True)
     print(f'test_make.py: {checks} checks: {len(cases)} cases against GNU make {VERSION[0]}.{VERSION[1]}, run by run, '
-          f'{0 if ONLY else OWN} of the program itself, {0 if ONLY else GENERATED} generated makefiles rule for rule (twice each): '
+          f'{0 if ONLY else OWN} of the program itself, {0 if ONLY else GENERATED} generated makefiles rule for rule (twice each), '
+          f'{0 if ONLY else SHAPED} makefiles of every shape run every way ({shaped_pairs} pairs of runs): '
           f'{failures} failed, {skipped} cases skipped')
+    for what in sorted(EXCUSED):
+        print(f'test_make.py: let pass in {EXCUSED[what]} runs: {what}')
 
     return 1 if failures else 0
 
