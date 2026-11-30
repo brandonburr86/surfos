@@ -1,0 +1,5 @@
+00000000 B asm_room
+00000000 T asm_tail
+00000000 D asm_word
+00001234 A magic
+         w nowhere

@@ -2010,6 +2010,38 @@ SMOKE = [
       ('grep Hello /initrd/share/cc/hello.c; grep "^hello" /initrd/share/cc/Makefile',
        ['printf("Hello from a program built on SurfOS.', 'hello: hello.o', 'hello.o: hello.c', shown('SURF ≋> ')]),
       ('exit', [])]),
+    # 11/22/26 (the C toolchain, track ld): ld, ar and nm on SurfOS. The objects and the library of rootfs/share/ld
+    # (tests/host/ld/mkfix.sh: a program without libsurf, whose main() writes a line and returns 42) are linked on
+    # /hda1 and the program runs; --gc-sections leaves out what nothing reaches; a link that fails says which
+    # function asks for what, has status 1 and leaves the program that was there; ar takes the library apart and
+    # makes it again, and the program linked from the new one is the same bytes; nothing is left beside the files
+    ('surfsh', [shown('SURF \u224b> ')],
+     [('echo tc-ld', ['tc-ld\r\n', shown('SURF \u224b> ')]),
+      ('ld --gc-sections -o /hda1/LDT /initrd/share/ld/start.obj /initrd/share/ld/main.obj -L /initrd/share/ld -lsay; '
+       'echo status $?', ['status 0\r\n', shown('SURF \u224b> ')]),
+      ('/hda1/LDT; echo status $?', ['linked on SurfOS\r\n', 'status 42\r\n', shown('SURF \u224b> ')]),
+      ('nm -g /hda1/LDT; nm /hda1/LDT | grep -c never_called; echo left out',
+       ['40000000 T _start\r\n', ' D answer\r\n', ' T main\r\n', ' T say\r\n0\r\n', 'left out\r\n',
+        shown('SURF \u224b> ')]),
+      ('nm -u /initrd/share/ld/main.obj', ['         U answer\r\n         U say\r\n', shown('SURF \u224b> ')]),
+      ('ld -o /hda1/LDT /initrd/share/ld/start.obj /initrd/share/ld/main.obj; echo status $?',
+       ["/initrd/share/ld/main.obj: error: in function 'main': undefined reference to 'say'", 'status 1\r\n',
+        shown('SURF \u224b> ')]),
+      ('/hda1/LDT; echo status $?', ['linked on SurfOS\r\n', 'status 42\r\n', shown('SURF \u224b> ')]),
+      ('ar tv /initrd/share/ld/libsay.a', [re.compile(rb'rw-r--r-- 0/0 +[0-9]+ Jan  1 00:00 1970 unused.o\r\n'),
+                                           ' 1970 say.o\r\n', shown('SURF \u224b> ')]),
+      ('cd /hda1; ar xv /initrd/share/ld/libsay.a; ar rcv NEW.A say.o unused.o; ar t NEW.A; cd /',
+       ['x - unused.o\r\nx - say.o\r\n', 'a - say.o\r\na - unused.o\r\n', 'say.o\r\nunused.o\r\n',
+        shown('SURF \u224b> ')]),
+      ('ld --gc-sections -o /hda1/LDT2 /initrd/share/ld/start.obj /initrd/share/ld/main.obj /hda1/NEW.A && '
+       'cmp /hda1/LDT /hda1/LDT2 && /hda1/LDT2; echo status $?', ['linked on SurfOS\r\n', 'status 42\r\n',
+                                                                  shown('SURF \u224b> ')]),
+      ('ar d /hda1/NEW.A say.o; ar t /hda1/NEW.A; nm /hda1/NEW.A; ar d /hda1/NEW.A say.o; echo status $?',
+       ['\r\nunused.o\r\n', 'unused.o:\r\n', ' T unused\r\n', '/hda1/NEW.A: error: no member say.o', 'status 1\r\n',
+        shown('SURF \u224b> ')]),
+      ('rm /hda1/LDT /hda1/LDT2 /hda1/NEW.A /hda1/say.o /hda1/unused.o; ls /hda1 | grep -c -i "tmp$"; echo no leftovers',
+       ['\r\n0\r\n', 'no leftovers\r\n', shown('SURF \u224b> ')]),
+      ('exit', [])]),
     # 10/25/26 (the filters, user/bin): sort and its -u -n -r, tr's ranges, -d and -s, uniq -c, seq and tail -n, grep's
     # patterns and -i -n -v -c -F (status 1 when nothing matches), tee into a file, and dmesg through grep and head
     ('surfsh', [shown('SURF \u224b> ')],

@@ -1,0 +1,144 @@
+ld - link objects and libraries into a SurfOS program
+
+SYNOPSIS
+    ld [-o file] [-e symbol] [-s] [--gc-sections] [-Ttext address]
+       [-M] [-L dir]... file... [-l name]...
+
+DESCRIPTION
+    ld joins objects (the .o files a compiler or as writes) and the
+    members it needs of libraries (the .a files ar makes) into a
+    program SurfOS can run: a static ELF file for the i386, loaded at
+    0x40000000. Every program starts with crt0.o, which has _start and
+    calls main, and ends with libsurf.a, the C library:
+
+        ld -o hello /initrd/lib/crt0.o hello.o -lsurf
+
+    The code comes first (what is in .text.startup before the rest),
+    then the read-only data, the data and the zeroed data, each part
+    from a page boundary but the last. This is the layout every SurfOS
+    program has, and the only one: there are no linker scripts.
+
+    A library gives only the members that define a symbol something
+    still asks for: one that is undefined, or one that so far is
+    only a common symbol (int limit; in one file) while the member
+    defines it as data (int limit = 100;). A member that defines the
+    name as a function is not taken for a common symbol: int index;
+    in a program is not the C library's index(). The start symbol
+    counts as asked for, so crt0.o may be a library's member.
+    With --gc-sections a common symbol that nothing kept refers to
+    gets no room in the program.
+
+    Libraries are searched again until none gives more, so their
+    order does not matter, and a library named twice is read once
+    more for nothing. GNU's ld reads each library once, where it
+    stands. A library early on the line can therefore give a member
+    here that GNU's would not: with
+
+        ld -o p crt0.o main.o liba.a libb.a
+
+    where libb's member needs baz and liba's member has baz and also
+    hook, of which main.o has a weak definition, liba's member is
+    taken once libb has been read, and its hook replaces main.o's
+    weak one. GNU's ld never goes back to liba (baz stays undefined,
+    or unneeded under --gc-sections), and the program keeps main.o's
+    hook. Put a library after everything that needs it and the two
+    linkers agree.
+
+    Searching again is for undefined symbols only. For a common
+    symbol a library gives its member only where it stands on the
+    line, as GNU's ld does: when the common symbol came before the
+    library, or from a member of that library. With
+
+        ld -o p start.o libdef.a tent.o
+
+    where tent.o has int limit; and libdef's member int limit = 100;
+    the program's limit is tent.o's, zero: nothing asked for limit
+    when libdef.a was read. With tent.o before libdef.a it is 100.
+    Inside one library the member that defines limit may stand
+    before the member that brings int limit; it is then taken when
+    limit is a name new to the program, and not when the program
+    already had limit as a weak symbol: GNU's ld does not look at
+    that library a second time for it, and neither does this one.
+
+    A member of a library that is an ELF file of another kind (an
+    object for another machine, a 64-bit one, a program) is passed
+    over with a warning that names it. A member that says it is an
+    i386 object and is damaged is an error, and no program is made.
+    A member that is no ELF file is passed over silently, and a
+    library with nothing in it gives nothing.
+
+    The program is written beside its name and renamed into place.
+    When the link fails the file that was there stays as it was.
+
+    What ld does not do: shared libraries and position independent
+    code, linker scripts, -r (one object out of several), debug
+    information (it is left out of the program), section groups,
+    thread-local storage. Of the i386's relocations it takes
+    R_386_32, R_386_PC32 and R_386_PLT32, and names any other it
+    meets. Equal strings of several objects are not joined into one.
+
+OPTIONS
+    -o file         The program's name; a.out without.
+    -e symbol       Where the program starts; _start without. Also
+                    --entry symbol, --entry=symbol, -entry symbol,
+                    -entry=symbol, and -esymbol joined.
+    -s              No symbol table in the program. Also --strip-all.
+    --gc-sections   Leave out every section that nothing reached from
+                    the start refers to. With compilers that give
+                    each function a section, as SurfOS's programs
+                    are built, a program gets only what it uses.
+    --no-gc-sections
+                    Keep every section, as without --gc-sections.
+    -Ttext address  Load at this address instead of 0x40000000. It
+                    must be a multiple of 4096. Also -Ttext=address.
+    -M              Print a map: every part with its address and
+                    size, the sections and symbols in it, and with
+                    --gc-sections what was left out. Also --print-map.
+    -L dir          Look for -l libraries in dir, before the folders
+                    named later and /initrd/lib.
+    -l name         The library lib<name>.a.
+
+    Taken, and meaning nothing new here, so that a link line written
+    for GNU's ld needs no change: -m elf_i386, -melf_i386, -nostdlib,
+    -static, --no-undefined, --start-group and --end-group, and their
+    short forms -( and -). (Inside a group GNU's ld also takes
+    members for common symbols on its later passes; this ld's later
+    passes are for undefined symbols only, group or not.)
+
+    Refused: -r and --relocatable, every -T but -Ttext, and any other
+    option, by its name. These are all the options there are.
+
+MESSAGES
+    hello.o: error: in function 'main': undefined reference to 'f'
+        Nothing defines f. The object and the function that ask are
+        named; a library may be missing from the command.
+    b.o: error: multiple definition of 'x': first in a.o (.data)
+        Two objects define x. A definition marked weak gives way
+        instead, and a common symbol (int x; in two files, where the
+        compiler makes such) becomes one.
+    ...relocation 3 does not fit / is R_386_GOT32X
+        The object is damaged, or was built for a shared library
+        (compile without -fPIC).
+
+    The names etext, edata, end and __bss_start (with _ and __ in
+    front too) are the ends of the code, the data and the program,
+    and the start of the zeroed data, for a program that asks for
+    them and does not define them.
+
+    A name from a file (a symbol, a section, a library's member) is
+    printed with every control character in it written as \xNN, and
+    so is every byte that is not part of well-formed UTF-8. Other
+    characters are printed as they are. A message of more than 500
+    bytes is cut between two characters and ends in three dots.
+
+STATUS
+    0; 1 when the objects do not link; 2 for a file that cannot be
+    read or written, memory, or a mistake in the command.
+
+EXAMPLES
+    ld -o prog /initrd/lib/crt0.o main.o util.o -lsurf
+    ld --gc-sections -s -o prog /initrd/lib/crt0.o main.o -lsurf
+    ld -M -o prog /initrd/lib/crt0.o main.o -L /hda1/lib -lmine -lsurf
+
+SEE ALSO
+    ar, nm

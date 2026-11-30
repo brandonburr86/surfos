@@ -1,0 +1,5 @@
+00000000 T _start
+fffffffc D before
+00000190 D biased
+00000000 D table
+00000010 D tend

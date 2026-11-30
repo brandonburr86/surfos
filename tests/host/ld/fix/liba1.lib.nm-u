@@ -1,0 +1,9 @@
+
+l_a.o:
+         U lib_b
+
+l_unused.o:
+
+l_c.o:
+
+a_very_long_member_name_indeed.o:

@@ -235,6 +235,39 @@ $(USER_LIBM):
 	@mkdir -p $(dir $@)
 	@echo "AR   $@"
 	$(Q)rm -f $@ && $(AR) rcs $@
+USER_PROGS  += ld ar nm      # 11/22/26 (the C toolchain, track ld): the linker, libraries of objects, symbol lists
+# ld, ar and nm (11/22/26, docs/superpowers/plans/2026-11-22-c-toolchain-ld.md): user/cc/ld/. The linker (link.c,
+# output.c), the ELF reader (elfread.c), the archives (archive.c) and nm's listing (nmlist.c) are libraries without a
+# system call, host-tested by tests/host/test_ld.c; the three mains and ldio.c are all that touches a file (-Iuser/bin
+# for saveutil.h). Each track of the toolchain builds its own objects of what the stages share (user/cc/tcbuf.c,
+# tcfile.c), here as tc_tcbuf.o and tc_tcfile.o.
+TCLD_LIB      = link.o output.o elfread.o archive.o tc_tcbuf.o
+TCLD_IO       = ldio.o tc_tcfile.o
+TCLD_OBJ      = $(addprefix $(BUILD)/user/cc/ld/,ldmain.o armain.o nmmain.o nmlist.o $(TCLD_LIB) $(TCLD_IO))
+$(BUILD)/user/cc/ld/%.o: user/cc/ld/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -Iuser/bin -c $< -o $@
+$(BUILD)/user/cc/ld/tc_%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/ld: $(addprefix $(BUILD)/user/cc/ld/,ldmain.o $(TCLD_LIB) $(TCLD_IO)) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) \
+	    $(addprefix $(BUILD)/user/cc/ld/,ldmain.o $(TCLD_LIB) $(TCLD_IO)) $(USER_LIB)
+$(BUILD)/user/bin/ar: $(addprefix $(BUILD)/user/cc/ld/,armain.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) \
+	    $(addprefix $(BUILD)/user/cc/ld/,armain.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_LIB)
+$(BUILD)/user/bin/nm: $(addprefix $(BUILD)/user/cc/ld/,nmmain.o nmlist.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) \
+	    $(addprefix $(BUILD)/user/cc/ld/,nmmain.o nmlist.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_LIB)
+-include $(TCLD_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -1661,6 +1694,85 @@ tc-rt-expected: $(TC_LINUXRT_LIBS)
 test-tc-rt-surfos: $(KERNEL) images
 	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode surfos --build $(BUILD) --qemu $(QEMU) --initrd $(INITRD) --disk $(DISKIMG) \
 		--lib $(IMAGES)/initrd/lib --include $(IMAGES)/initrd/include
+
+# 11/22/26 (the C toolchain, track ld): ld, ar and nm as host tools at $(BUILD)/host/tc/, the same sources and mains
+# as the programs' (-DTC_HOST: ldio.c writes a file with POSIX's calls there, since saveutil.h reads SurfOS's stat),
+# in strict C99 so that the toolchain's own compiler will take them. test_ld drives the libraries from memory against
+# the objects, archives and GNU-linked programs kept in tests/host/ld/fix/ (tests/host/ld/mkfix.sh makes them in the
+# build's Docker image); oracle.py holds the three tools to those files too, and where GNU's binutils for the i386 are
+# installed (the image; not the Mac) to GNU's ld, ar and nm themselves, both ways. The sanitizer and fuzzing runs are
+# the Mac's (test_ld.c's header).
+TCLD_HOST_FLAGS = $(HOSTFLAGS) -std=c99 -pedantic -Wextra -D_POSIX_C_SOURCE=200809L -DTC_HOST -Iuser/bin
+TCLD_HOST_LIB   = $(addprefix user/cc/ld/,link.c output.c elfread.c archive.c) user/cc/tcbuf.c
+TCLD_HOST_HDRS  = $(wildcard user/cc/ld/*.h) user/cc/tc.h
+$(BUILD)/host/tc/ld: user/cc/ld/ldmain.c user/cc/ld/ldio.c $(TCLD_HOST_LIB) user/cc/tcfile.c $(TCLD_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCLD_HOST_FLAGS) $(filter %.c,$^) -o $@
+$(BUILD)/host/tc/ar: user/cc/ld/armain.c user/cc/ld/ldio.c user/cc/ld/archive.c user/cc/ld/elfread.c user/cc/tcbuf.c \
+                     user/cc/tcfile.c $(TCLD_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCLD_HOST_FLAGS) $(filter %.c,$^) -o $@
+$(BUILD)/host/tc/nm: user/cc/ld/nmmain.c user/cc/ld/nmlist.c user/cc/ld/ldio.c user/cc/ld/archive.c user/cc/ld/elfread.c \
+                     user/cc/tcbuf.c user/cc/tcfile.c $(TCLD_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCLD_HOST_FLAGS) $(filter %.c,$^) -o $@
+$(BUILD)/host/test_ld: tests/host/test_ld.c $(TCLD_HOST_LIB) user/cc/ld/nmlist.c user/cc/tcfile.c $(TCLD_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCLD_HOST_FLAGS) -Iuser/cc/ld $(filter %.c,$^) -o $@
+unittest: unittest-tc-ld
+.PHONY: unittest-tc-ld
+unittest-tc-ld: $(BUILD)/host/test_ld $(BUILD)/host/tc/ld $(BUILD)/host/tc/ar $(BUILD)/host/tc/nm
+	$(BUILD)/host/test_ld
+	$(PYTHON) tests/host/ld/oracle.py --tools $(BUILD)/host/tc
+# TC_LD=1: every user program is linked by $(BUILD)/host/tc/ld instead of GNU's ld (tests/host/ld/tcld.py stands in
+# for $(LD) and takes "-T user/user.ld" out: that layout is built into the linker), so that the smoke test runs from
+# an initrd SurfOS's own linker made. TC_LD=check: and each program is held against GNU's link of the same objects,
+# byte for byte (tcld.py --check). Any other value is refused, 0 too. Without TC_LD nothing here changes the build.
+# With it the programs depend on the linker and on tcld.py as on their objects, so a changed linker links them again.
+# How they were linked last is written in a file beside them (tc-ld, tc-ld-check or gnu-ld). When this build links
+# them another way, in any direction (GNU's to SurfOS's, back, and from 1 to check, which must run the comparison
+# and not find the programs done), every program is linked again, and no file's time decides that: the programs
+# then depend on FORCE, and the file's rule removes them before it writes the new word, so that a build stopped
+# half-way finds the ones it had not reached missing. (Had the programs only depended on the file, a file system
+# or a make that keeps whole seconds would have found a program linked in the second the word was written up to
+# date, and for good.) When it is the same way nothing here has a rule, so make -n says what make would do. The
+# file is read while make reads this (cat) and written, like the programs removed, only by its rule: make -n
+# deletes and writes nothing. A tree in which TC_LD was never used has no such file, and its default build has no
+# rule for one.
+# These lines must stand below the last "USER_PROGS +=": $(USER_BINS) is read here, as it is so far. The linker is
+# set for every file of $(BUILD)/user/bin whatever comes later, and a program this block had not seen stops the
+# build with its name instead of being linked without its dependencies here (or, as it was, by GNU's ld silently).
+TCLD_STAMP = $(BUILD)/user/bin/.linked-by-tc-ld
+TCLD_BINS := $(USER_BINS)
+ifneq ($(filter-out 1 check,$(TC_LD)),)
+$(error TC_LD=$(TC_LD): only TC_LD=1 (the user programs linked by SurfOS's own ld) and TC_LD=check (and each held against GNU's link))
+endif
+ifneq ($(TC_LD),)
+TCLD_BY = tc-ld$(if $(filter check,$(TC_LD)),-check)
+TCLD_LATE = $(error $@ joined USER_PROGS below the TC_LD lines of the Makefile: move the lines below it, so that it depends on the linker too)
+$(BUILD)/user/bin/%: LD = $(if $(filter $@,$(TCLD_BINS)),,$(TCLD_LATE))$(PYTHON) tests/host/ld/tcld.py $(if $(filter check,$(TC_LD)),--check) $(BUILD)/host/tc/ld --
+$(TCLD_BINS): $(BUILD)/host/tc/ld tests/host/ld/tcld.py tests/host/ld/elfcmp.py $(TCLD_STAMP)
+else
+TCLD_BY = gnu-ld
+ifneq ($(wildcard $(TCLD_STAMP)),)
+$(TCLD_BINS): $(TCLD_STAMP)
+endif
+endif
+TCLD_WAS := $(shell cat $(TCLD_STAMP) 2>/dev/null)
+ifneq ($(TC_LD)$(wildcard $(TCLD_STAMP)),)
+ifneq ($(TCLD_WAS),$(TCLD_BY))
+$(TCLD_BINS): FORCE
+$(TCLD_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@rm -f $(TCLD_BINS)
+	@echo "$(TCLD_BY)" > $@
+endif
+endif
+# (the end of TC_LD's block: tests/host/ld/oracle.py runs these lines in a makefile of its own)
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
