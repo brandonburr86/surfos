@@ -35,11 +35,12 @@ static u32 align_up(u32 x, u32 a) {                     /* x is below LD_ADDR_TO
     return (x + a - 1) & ~(a - 1) & U32_MAX;
 }
 
-/* cur goes on by size bytes: 0, or 1 when the program would pass its top (said, unless this is only a trial) */
-static int advance(struct ld *l, u32 *cur, u32 size, int trial) {
+/* cur goes on by size bytes, the size of what (a section, or a common symbol) of the input file: 0, or 1 when
+   the program would pass its top (said with the input's name and what it was, unless this is only a trial) */
+static int advance(struct ld *l, u32 *cur, u32 size, int trial, const char *file, const char *kind, const char *what) {
     if(*cur > l->top || size > l->top - *cur) {
-        if(!trial) ld_error(l, NULL, "the program is too large: it would pass 0x%lx%s", l->top,
-                            l->top == LD_USER_TOP ? ", where SurfOS keeps a program's stack" : "");
+        if(!trial) ld_error(l, file, "the program is too large: with %s %s (0x%lx bytes) it would pass 0x%lx%s", kind,
+                            what, size, l->top, l->top == LD_USER_TOP ? ", where SurfOS keeps a program's stack" : "");
         return 1;
     }
     *cur += size;
@@ -111,7 +112,7 @@ static int lay_list(struct ld *l, struct ld_isec *is, u32 *cur, int trial, int f
         elf_sec(&is->obj->v, is->ndx, &s);
         if(!flat) *cur = align_up(*cur, s.align);
         if(!trial) is->addr = *cur;
-        if(!flat && advance(l, cur, s.size, trial)) return 1;
+        if(!flat && advance(l, cur, s.size, trial, is->obj->name, "section", s.name)) return 1;
     }
     return 0;
 }
@@ -201,7 +202,7 @@ int ld_layout(struct ld *l) {
                     if(!common_kept(l, g)) continue;
                     cur = align_up(cur, g->align);
                     if(!trial) g->addr = cur;
-                    over = advance(l, &cur, g->size, trial);
+                    over = advance(l, &cur, g->size, trial, g->obj ? g->obj->name : NULL, "common symbol", g->name);
                 }
             }
             over = over || lay_list(l, o->head, &cur, trial, o->gone) || lay_list(l, o->head2, &cur, trial, o->gone);

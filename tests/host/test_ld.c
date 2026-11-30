@@ -923,10 +923,17 @@ static void test_damaged(void) {
     damaged(secs, 4, syms, 4, rel, 1, NULL, "section .data is thread-local storage");
     secs[1].flags = AW;
     secs[2].size = 0x3fc00000ul;                        /* zeroes up to the stack's room: one byte too many */
-    damaged(secs, 4, syms, 4, rel, 1, NULL, "the program is too large: it would pass 0x7fc00000, where SurfOS keeps");
+    damaged(secs, 4, syms, 4, rel, 1, NULL, "a.o: error: the program is too large: with section .bss (0x3fc00000 bytes) it "
+            "would pass 0x7fc00000, where SurfOS keeps");
     secs[2].size = 0xfffffff0ul;
-    damaged(secs, 4, syms, 4, rel, 1, NULL, "the program is too large");
+    damaged(secs, 4, syms, 4, rel, 1, NULL, "a.o: error: the program is too large: with section .bss (0xfffffff0 bytes)");
     secs[2].size = 8;
+    save = syms[2];
+    syms[2].shndx = SHN_COMMON;                         /* a common symbol of a size no program has room for */
+    syms[2].value = 4;
+    syms[2].size = 0xfffffff0ul;
+    damaged(secs, 4, syms, 4, rel, 1, NULL, "a.o: error: the program is too large: with common symbol d (0xfffffff0 bytes)");
+    syms[2] = save;
     secs[3].type = SHT_GROUP;
     damaged(secs, 4, syms, 4, rel, 1, NULL, "section .comment is a section group (COMDAT)");
     secs[3].type = SHT_PROGBITS;
