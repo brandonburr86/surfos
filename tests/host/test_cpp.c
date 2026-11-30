@@ -1163,7 +1163,7 @@ static void test_limits(void) {
 
     /* Names chosen to fall on one chain of the table (FNV-1a's low 15 bits all zero): each is looked for among
        all those before it. A couple of thousand are a program still; 20000 are the run's budget, at the
-       14150th, and never the 200 million steps they would take. */
+       14111th, and never the 200 million steps they would take. */
     {
         char *names = malloc(20000 * 8 + 1), *p = names;
         unsigned long h, v, count;
@@ -1192,7 +1192,7 @@ static void test_limits(void) {
             names[2000 * 8] = 'a' + 2000 % 26;
             cpp_steps = 0;
             pp(names);
-            CHECK(status == 1 && !strcmp(said, "t.c:14150: error: this run is too large (all its lines together may cost what 100000000 tokens do)\n"));
+            CHECK(status == 1 && !strcmp(said, "t.c:14111: error: this run is too large (all its lines together may cost what 100000000 tokens do)\n"));
             CHECK(cpp_steps < CPP_RUN_BUDGET + 20000ul * CPP_CHAIN_FREE + 100000ul);
             printf("test_cpp: 20000 names on one chain stop at the run's budget after %lu steps\n", cpp_steps);
         }
@@ -1224,6 +1224,55 @@ static void test_limits(void) {
     big_add("x\n", 1);
     pp(big);
     CHECK(status == 0 && !strcmp(text_out(), "x\n") && cpp_total > 80000ul && cpp_total < 84000ul);
+
+    /* a name is kept to the run's end, and ## makes them by the million from a few lines (8 to the 4th a line
+       here; 815 MB before the run's budget said stop): a new name costs the run 32 and half its length */
+    big_reset();
+    big_add("#define C(a,b) a##b\n#define D0(p) C(p,0)C(p,1)C(p,2)C(p,3)C(p,4)C(p,5)C(p,6)C(p,7)\n", 1);
+    for(i = 1; i <= 3; i++) {
+        int j;
+
+        snprintf(big + strlen(big), 32, "#define D%d(p) ", i);
+        for(j = 0; j < 8; j++) snprintf(big + strlen(big), 32, "D%d(C(p,%d))", i - 1, j);
+        big_add("\n", 1);
+    }
+    big_add("#define E_(...)\n#define E(x) E_(x)\n", 1);
+    for(i = 0; i < 2000; i++) snprintf(big + strlen(big), 32, "E(D3(v%d))\n", i);
+    big_add("after\n", 1);
+    pp(big);
+    CHECK(status == 1 && !strstr(text_out(), "after") &&         /* each line makes 4680 names; before, it ran to the end */
+          !strcmp(said, "t.c:506: error: this run is too large (all its lines together may cost what 100000000 tokens do)\n"));
+    /* so is the record of a file's name that #line asks for: two names in turn, 40000 times */
+    big_reset();
+    big_add("#line 1 \"a\"\n#line 1 \"b\"\n", 20000);
+    pp(big);
+    CHECK(status == 0 && said[0] == 0 && cpp_total > 40000ul * CPP_NAME_COST && cpp_total < 40000ul * (CPP_NAME_COST + 12));
+    /* and what is written: a token costs 1 however long, so a string of 100000 bytes written ten times cost 10 */
+    big_reset();
+    big_add("#define S \"", 1);
+    big_add("x", 100000);
+    big_add("\"\n", 1);
+    big_add("S\n", 10);
+    pp(big);
+    CHECK(status == 0 && out.len == 10 * 100003 && cpp_total > 10ul * 100003 / CPP_OUT_BYTES && cpp_total < 10ul * 100003 / CPP_OUT_BYTES + 60000ul);
+
+    /* and the text of a file, held while it is open: its bytes count once for every file open above it, so that
+       files of 16 MB inside one another end at the budget (a fifth of a GB) and not at 64 deep (1.1 GB) */
+    {
+        static struct mfile one[1];
+
+        big_reset();
+        big_add("/*", 1);
+        big_add("x", 320000);
+        big_add("*/\n#include \"in.c\"\n", 1);
+        one[0].path = "in.c";
+        one[0].text = big;
+        files = one;
+        nfiles = 1;
+        go("in.c");
+        CHECK(status == 1 && strstr(said, "#include nested too deeply (64 at most)") && loads == 65);
+        CHECK(cpp_total > 10000ul * (64 * 65 / 2) && cpp_total < 10100ul * (64 * 65 / 2));     /* before: 10000 * 65 */
+    }
 
     /* a call inside an argument inside an argument */
     big_reset();

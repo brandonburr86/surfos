@@ -21,10 +21,12 @@ the algorithm Dave Prosser wrote for the committee that drafted C89, in which ev
 the set of macros it must not be replaced by (its hide set). The sets are kept as the trees of
 Okasaki and Gill's "Fast Mergeable Integer Maps" (1998).
 
-No work here grows faster than what the budgets count. CPP_BUDGET is a line's: a token, its spelling, the
-nodes and the steps of the hide sets. CPP_RUN_BUDGET is the whole run's: all that its lines spent, and
-the steps along a chain of names past the first few, since names can be chosen to fall on one chain. The
-files a run opens are counted too (CPP_FILES_MAX).
+No work here grows faster than what the budgets count, and no memory that lasts. CPP_BUDGET is a line's: a
+token, its spelling, the nodes and the steps of the hide sets. CPP_RUN_BUDGET is the whole run's: all that
+its lines spent; every token, line's end and directive read, in a group that is left out too; the steps
+along a chain of names past the first few, since names can be chosen to fall on one chain; and what stays
+to the run's end or is held long: a new name, a file's name, the bytes of a file opened, the places of its
+line splices, the bytes written. The files a run opens are counted too (CPP_FILES_MAX).
 */
 
 #ifndef _CPP_H
@@ -44,8 +46,12 @@ files a run opens are counted too (CPP_FILES_MAX).
 #define CPP_WALK        16
 #define CPP_WALK_NODE   8               /* what a new node costs, in steps */
 #define CPP_RUN_BUDGET  100000000ul     /* what a whole run may cost, counted as CPP_BUDGET is and never given
-                                           back; and a file opened counts 1 for every 32 bytes of it */
+                                           back; and a file opened counts 1 for every 32 bytes of it, times the
+                                           files it is opened inside of */
 #define CPP_CHAIN_FREE  8               /* steps along a chain of names that cost nothing: each one more counts 1 */
+#define CPP_NAME_COST   32              /* what a new name costs the run, or a new record of a file's name, since it is
+                                           kept to the run's end; and every 2 bytes of it one more */
+#define CPP_OUT_BYTES   2               /* bytes of the text written that cost the run 1 */
 #define CPP_FILES_MAX   100000l         /* files a run opens, counting each time one is opened */
 #define CPP_HASH        4096            /* chains of names to begin with; a power of 2. It doubles as they fill */
 #define CPP_HS_HASH     4096            /* chains of hide sets' nodes to begin with, likewise */

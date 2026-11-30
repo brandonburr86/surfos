@@ -201,7 +201,9 @@ static int try_path(struct cpp *c, const char *dir, size_t dn, const char *name,
     r = c->o->files->load(c->o->files->ctx, path, &text);
     if(r >= 0 && !text.failed) {
         c->files++;
-        cpp_spend_run(c, (unsigned long)(text.len / 32) + 1);       /* too much: said, and the run is ending */
+        /* (too much: said, and the run is ending.) Its text is held while it is open, under every file that is
+           open now: its bytes count once for each of those, or 64 files of 16 MB inside one another are a GB */
+        cpp_spend_run(c, ((unsigned long)(text.len / 32) + 1) * (unsigned long)(c->depth > 0 ? c->depth : 1));
     }
     if(text.failed) {
         c->nomem = 1;

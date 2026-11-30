@@ -184,6 +184,7 @@ struct sym *cpp_lookup(struct cpp *c, const char *s, size_t n, int make) {
     if(steps > CPP_CHAIN_FREE) cpp_spend_run(c, steps - CPP_CHAIN_FREE);       /* a chain that long is no accident: */
     if(y) return y;                                                             /* its steps are the run's to pay */
     if(!make) return NULL;
+    cpp_spend_run(c, CPP_NAME_COST + (unsigned long)(n / 2));   /* it stays to the run's end: ## can make millions */
     y = tc_malloc(sizeof(*y) + n + 1);
     if(!y) {
         c->nomem = 1;
@@ -213,6 +214,7 @@ struct sym *cpp_intern(struct cpp *c, const char *s, size_t n) {
 struct fname *cpp_fname(struct cpp *c, const char *name, size_t n) {
     struct fname *f;
 
+    cpp_spend_run(c, CPP_NAME_COST + (unsigned long)(n / 2));   /* it stays to the run's end: #line can ask for millions */
     f = tc_malloc(sizeof(*f) + n + 1);
     if(!f) {
         c->nomem = 1;
@@ -364,6 +366,16 @@ static void out_sync(struct cpp *c, struct fname *file, int line) {
     c->omark = 0;
 }
 
+/* What was written since this was last asked is charged to the run: a token costs one whatever its length,
+   and a few lines of a macro that is a string of a megabyte would write all the memory there is. */
+static void out_paid(struct cpp *c) {
+    size_t n = c->out->len > c->opaid ? (c->out->len - c->opaid) / CPP_OUT_BYTES : 0;
+
+    if(n == 0) return;
+    c->opaid += n * CPP_OUT_BYTES;
+    cpp_spend_run(c, (unsigned long)n);
+}
+
 /* t is written. A line of the text that begins with # is a marker or a #pragma of this file's own (or, in
    assembly, a comment that went through whole), and whoever reads the text takes it so: a token # (or %:,
    which is the same token) that comes to stand first on a line, after a splice or out of a macro, gets a
@@ -401,6 +413,7 @@ static void emit(struct cpp *c, const struct tok *t) {
     c->pkind = t->kind;
     c->ppunct = t->punct;
     c->plast = t->n ? t->s[t->n - 1] : 0;
+    out_paid(c);
 }
 
 /* A line of the text's that is written whole, as line of file: first, then text[0..n). */
@@ -420,6 +433,7 @@ static void emit_line(struct cpp *c, struct fname *file, int line, const char *f
     if(mid) c->omark = 1;
     else if(c->oline < CPP_LINE_MAX) c->oline++;
     c->obol = 1;
+    out_paid(c);
 }
 
 /* A #pragma the preprocessor does not know goes on to the compiler, on a line of its own. Not in assembly:
@@ -662,6 +676,7 @@ int cpp_run(const struct cpp_opts *o, const char *path, struct tc_buf *out, stru
     c.d = d;
     c.top.file = 1;
     c.obol = 1;
+    c.opaid = out->len;
     tc_buf_init(&c.scratch);
 
     if(cpp_setup(&c) == 0) options(&c);
