@@ -15,7 +15,8 @@ the files are an array of strings, the messages are kept, and the memory is coun
   - two tokens written side by side are never read back as others (every pair of punctuators and
     of the other kinds, read back with the preprocessor's own lexer: one check, 4356 pairs);
   - the hide sets' operations against a model, with numbers close together and far apart;
-  - assembly (cpp_opts' assembler): the assembler's # comments among the preprocessor's lines;
+  - assembly (cpp_opts' assembler): the assembler's # comments among the preprocessor's lines, a
+    statement on several lines written as one, # and ## as assembly's macros use them;
   - work that is counted (cpp_steps) stays far under what lists and searches cost: chains of macros,
     arguments handed down, many names, many #line names, many headers;
   - every allocation of a run refused in turn: status 2, a message, nothing left allocated;
@@ -691,6 +692,56 @@ static void test_assembly(void) {
          "# 1 \"t.c\"\na\n# c1\n\n\n# c2 more\n\n7\n\nF\n# c3\n(1)\n", 0, "");
     reset_opts();
     OK("# define X # x\nX\n", " # x\n");                                        /* and C is as it was */
+
+    /* A line of assembly is a statement, and the assembler ends it at the newline: what the preprocessor reads
+       as one line is written as one, the next lines' numbers put right after it. (The third review: each of
+       these was written on the lines it stood on, as C is, and the assembler read "1 +" and "2".) */
+    {
+        static const char src[] =
+            "#define F(a,b) a+b\n\t.long 1 + \\\n\t2\n\tnop\n\tmovl $F(1,\n\t2), %eax\n\tnop\n"
+            "\tmovl $1, /* a comment\n\tover two lines */ %eax\n\tnop\n"
+            "\t.byte 1, 2, \\\n\t      3, 4\n\t.ascii \"ab\" \\\n\t       \"cd\"\nF\n(3,4) x\n";
+
+        opt_asm = 1;
+        ONLY(src, "        .long 1 + 2\n        nop\n        movl $1+2, %eax\n        nop\n        movl $1, %eax\n        nop\n"
+                  "        .byte 1, 2, 3, 4\n        .ascii \"ab\" \"cd\"\n3+4 x\n", 0, "");
+        opt_markers = 1;
+        ONLY(src, "# 1 \"t.c\"\n\n        .long 1 + 2\n\n        nop\n        movl $1+2, %eax\n\n        nop\n        movl $1, %eax\n\n"
+                  "        nop\n        .byte 1, 2, 3, 4\n\n        .ascii \"ab\" \"cd\"\n\n3+4 x\n", 0, "");
+        /* a statement written on many lines: a marker puts the count right */
+        ONLY("#define G(a) a\n\tG(\n\n\n\n\n\n\n\n\n\n1) z\n\tnop\n", "# 1 \"t.c\"\n\n        1 z\n# 13 \"t.c\"\n        nop\n", 0, "");
+        reset_opts();
+        OK(src, "        .long 1 +\n2\n        nop\n        movl $1+2\n, %eax\n        nop\n        movl $1,\n%eax\n        nop\n"
+                "        .byte 1, 2,\n3, 4\n        .ascii \"ab\"\n\"cd\"\n3+4\nx\n");      /* C: on the lines it was written on */
+        opt_asm = 1;
+    }
+    /* a line ends where a name that takes arguments has none: the lines after it are looked at and put back */
+    ONLY("#define F(x) x\n#define E\n\tcall F\n\tnop\n\tcall F\n# c\n\tnop\n\tcall F\nE\tret\nE E\n\thlt F\n",
+         "        call F\n        nop\n        call F\n# c\n        nop\n        call F\nret\n        hlt F\n", 0, "");
+    /* lines past the last number there is are still lines */
+    ONLY("#line 2147483647\na\nb\nc d\n", "a\nb\nc d\n", 0, "");
+    /* a comment's line between the arguments of a call can go nowhere: it is said and left out (GCC takes its
+       words for arguments, clang says the call has no end) */
+    ONLY("#define F(a,b) a+b\n\tmovl F($1\n# note\n,$2), %eax\n\tnop\n", "        movl $1+$2, %eax\n        nop\n", 1,
+         "t.c:3: error: a line that begins with # stands between the arguments of a macro: it is left out\n");
+    ONLY("#define F(a,b) a+b\n#if 0\nF(1\n# note\n,2)\n#endif\nF(1\n# define X 3\n,X)\n", "1+3\n", 0, "");
+
+    /* in a macro with parameters, a # that no parameter follows is the assembler's: a comment to the line's end,
+       or the sign of a number; before a parameter it makes a string, as in C (GCC and clang do both) */
+    ONLY("#define STR(x) .ascii #x\n#define LOAD(x) movl x, %eax # load it\n#define SAY(x) x  # don't\n#define N(x) # x\n"
+         "#define IMM(x) movl #x, #1\n\tSTR(hello)\n\tLOAD($1)\n\tSAY(nop)\n\tN(7)\n\tIMM(2)\n",
+         "        .ascii \"hello\"\n        movl $1, %eax # load it\n        nop # don't\n        \"7\"\n        movl \"2\", #1\n", 0, "");
+    /* a ## that makes no token of C's makes what the assembler reads: the two side by side, and nothing said */
+    ONLY("#define P(a,b) a ## b\n#define R eax\n#define S(x) #x\n#define XS(x) S(x)\n"
+         "P(%,eax) P($,1) P(.,L1) P(-,1) P(foo,:) P(%, R) P( - , - ) XS(P(%,eax)) P(+,-)1\n",
+         "%eax $1 .L1 -1 foo: %eax -- \"%eax\" +-1\n", 0, "");
+    /* side by side where ## stood, and nowhere else: as a macro's argument the right side goes by the list's spaces */
+    ONLY("#define W(x) a x,x\n#define K W( ## eax\nK )\n", "a eax,eax\n", 0, "");
+    /* \r, \f and \v are blanks after the # as space and tab are */
+    ONLY("#\r5 \"zz.s\"\n#\f7\n#\v9\n#\r \f\vdefine X 1\nX\n#\fnote\n", "##\r5 \"zz.s\"\n##\f7\n##\v9\n1\n#\fnote\n", 0, "");
+    reset_opts();
+    SAYS("#define P(a,b) a ## b\nP(%,eax)\n", "% eax\n", 1, "t.c:2: error: ## of \"%\" and \"eax\" does not make one token\n");
+    SAYS("#define LOAD(x) movl x # load\n", "", 1, "t.c:1: error: # is not followed by a parameter of the macro\n");
 }
 
 /* --- options -------------------------------------------------------------------------------- */
@@ -1586,6 +1637,7 @@ static void test_damaged(int rounds) {
         files = tree;
         nfiles = 5;
         opt_markers = round & 1;
+        opt_asm = round % 8 >= 6;                               /* a quarter of them as assembly */
         go("rich.c");
         if(status != 0 && status != 1) {
             if(bad++ < 5) printf("FAIL: damaged text, round %d: status %d\n%s", round, status, said);
@@ -1640,6 +1692,7 @@ static void test_soup(int rounds) {
         files = tree;
         nfiles = 2;
         opt_markers = round & 1;
+        opt_asm = round % 8 >= 6;                               /* a quarter of them as assembly */
         go("soup.c");
         if(status != 0 && status != 1) {
             if(bad++ < 5) printf("FAIL: soup, round %d: status %d\n%s", round, status, said);

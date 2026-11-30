@@ -180,20 +180,20 @@ void cpp_define(struct cpp *c, struct tok *t, int line) {
         b->param = -1;
         b->op = M_TEXT;
         b->space = (unsigned char)(i > 0 && t->space);
-        if(funlike && is_hash(t)) {                     /* # and the parameter after it are one thing */
-            idx = param_of(t->next, nparams, variadic);
-            if(idx < 0) {
-                cpp_say(c, TC_ERROR, line, "# is not followed by a parameter of the macro");
-                goto fail;
-            }
+        idx = funlike && is_hash(t) ? param_of(t->next, nparams, variadic) : -1;
+        if(funlike && is_hash(t) && idx < 0 && !c->o->assembler) {
+            cpp_say(c, TC_ERROR, line, "# is not followed by a parameter of the macro");
+            goto fail;
+        }
+        if(idx >= 0) {                                  /* # and the parameter after it are one thing */
             b->op = M_STRINGIFY;
             b->param = idx;
             b->kind = T_STRING;
             b->s = "";
             t = t->next;
             continue;
-        }
-        if(is_hashhash(t)) {
+        }                                               /* (in assembly any other # is the assembler's: the rest of */
+        if(is_hashhash(t)) {                            /* the line is its comment, or what follows is a number) */
             if(i == 0 || !t->next) {
                 cpp_say(c, TC_ERROR, line, "## cannot be at either end of a macro's replacement");
                 goto fail;
@@ -490,7 +490,8 @@ static struct tok *stringify(struct cpp *c, const struct tok *arg, const struct 
 }
 
 /* a ## b: a becomes the one token both spellings make together. 0 when they make none or several: that
-   is said, and both stay as they were. */
+   is said, and both stay as they were. In assembly it is not said: %eax, $1 and .L1 are no tokens of C's,
+   and the two go on side by side, which is what the assembler was to read. */
 static int paste(struct cpp *c, struct tok *a, const struct tok *b, const struct tok *name) {
     struct lexer lx;
     struct raw r;
@@ -518,7 +519,8 @@ static int paste(struct cpp *c, struct tok *a, const struct tok *b, const struct
     cpp_lex_init(&lx, text, n + 1, NULL, 0);
     cpp_lex(c, &lx, &r, LEX_NOQUOTE | LEX_NOCOMMENT);
     if(r.s != text || r.n != n || r.kind == T_NL || r.kind == T_EOF || r.kind == T_OTHER) {
-        cpp_say_at(c, TC_ERROR, name->file, name->line, "## of \"%.40s\" and \"%.40s\" does not make one token", a->s, b->s);
+        if(!c->o->assembler)
+            cpp_say_at(c, TC_ERROR, name->file, name->line, "## of \"%.40s\" and \"%.40s\" does not make one token", a->s, b->s);
         return 0;
     }
     text[n] = 0;
@@ -573,7 +575,10 @@ static struct tok *piece(struct cpp *c, const struct call *k, const struct mtok 
             t->n = b->n;
         }
     }
-    if(t) t->space = b->space;
+    if(t) {
+        t->space = b->space;
+        t->glued = 0;                                   /* it stands where the list has it, not where it was made */
+    }
     return t;
 }
 
@@ -602,6 +607,10 @@ static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *
             t = piece(c, &k, &m->body[++i], 1);
             if(!t) return NULL;
             if(paste(c, tail, t, name)) t = t->next;
+            else if(c->o->assembler) {
+                t->space = 0;
+                t->glued = 1;
+            }
         } else {
             t = piece(c, &k, b, i + 1 < m->nbody && m->body[i + 1].op == M_PASTE);
             if(!t && b->space) space = 1;               /* an argument that came to nothing: the white space */
@@ -634,6 +643,7 @@ static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *
     }
     if(head) {
         head->space = name->space;
+        head->glued = name->glued;
         head->bol = name->bol;
         head->indent = name->indent;
     }
@@ -670,6 +680,7 @@ static struct tok *builtin(struct cpp *c, struct tok *t) {
     n = cpp_tok_text(c, kind, b->p, b->len);
     if(!n) return NULL;
     n->space = t->space;
+    n->glued = t->glued;
     n->bol = t->bol;
     n->indent = t->indent;
     n->file = t->file;

@@ -128,6 +128,7 @@ struct tok {
     unsigned char space;                /* white space came before it */
     unsigned char bol, indent;          /* it began its line, after that many columns */
     unsigned char noexp;                /* a macro's name that was met where it may not be replaced: never again */
+    unsigned char glued;                /* in assembly, the right side of a ## that made no token: no space before it */
 };
 
 /* What the lexer gives: a token still in the file's own text. */

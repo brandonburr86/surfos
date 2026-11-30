@@ -3,11 +3,19 @@
 
     python3 tests/host/cpp/asm.py build/O0/host/tc/cpp
 
-Every .S of libsurf (user/libsurf/) and tests/host/cpp/kept/mixed.S goes through cpp -x assembler-with-cpp and
+Every .S of libsurf (user/libsurf/) and of tests/host/cpp/kept/ goes through cpp -x assembler-with-cpp and
 what comes out is assembled for the i386, with the line markers in and with -P. Where the host's own compiler
 has an assembler's mode for its preprocessor (GCC and clang do), the same file goes through that too, and the
 two objects must be the same bytes. The assembler is GNU's as --32, or clang's for the i386 where there is
 none (the Mac); with neither, cpp is still run and must take every file, and the test says what it left out.
+
+kept/mixed.S has the preprocessor's lines among the assembler's comments. kept/stmt_*.S (11/26/26, the third
+review) are statements written on more than one line (a backslash, a call's arguments, a comment that ends
+on the next line, data continued), which must reach the assembler as one line each, and macros with the
+assembler's own # and with ## making %eax, $1 and .L1.
+
+On a machine that has the team's guard (../06-gates/tools/capped.py) every program started here runs under
+it, 4 GB and 300 seconds.
 """
 import os
 import subprocess
@@ -16,9 +24,13 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 FOLDERS = ['-Iuser/include', '-Iinclude']
+KEPT = 'tests/host/cpp/kept'
+CAPPED = os.path.join(ROOT, '..', '06-gates', 'tools', 'capped.py')
 
 
 def run(argv):
+    if os.path.exists(CAPPED):
+        argv = [sys.executable, CAPPED, '--mem-gb', '4', '--seconds', '300', '--'] + argv
     try:
         p = subprocess.run(argv, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as e:
@@ -45,7 +57,8 @@ def main(argv):
         return 2
     cpp = os.path.abspath(argv[1])
     lib = os.path.join(ROOT, 'user', 'libsurf')
-    files = ['user/libsurf/' + n for n in sorted(os.listdir(lib)) if n.endswith('.S')] + ['tests/host/cpp/kept/mixed.S']
+    files = ['user/libsurf/' + n for n in sorted(os.listdir(lib)) if n.endswith('.S')]
+    files += [KEPT + '/' + n for n in sorted(os.listdir(os.path.join(ROOT, KEPT))) if n.endswith('.S')]
     checks = failures = compared = 0
     with tempfile.TemporaryDirectory() as tmp:
         ways = assemblers(tmp)

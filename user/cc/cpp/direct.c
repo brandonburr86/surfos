@@ -582,7 +582,7 @@ static int asm_directive(const char *hash, const char *end) {
     const char *p = hash + 1, *q;
     int d;
 
-    while(p < end && (*p == ' ' || *p == '\t')) p++;
+    while(p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\f' || *p == '\v')) p++;
     for(q = p; q < end && *q >= 'a' && *q <= 'z'; q++) { }              /* every directive's name is small letters */
     if(q < end && ((*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9') || *q == '_')) return 0;    /* a longer word */
     for(d = 0; d < D_COUNT; d++)
@@ -593,37 +593,52 @@ static int asm_directive(const char *hash, const char *end) {
 /* The next token of the text, directives obeyed on the way; NULL at the end of the first file, or when
    the run is ending. READ_PAREN: a macro's name was read and its ( is looked for: the ( if the next token
    is one, and NULL otherwise, with that token (or directive, or the file's end) still to come: it is
-   looked at quietly and the text is put back, so nothing of it is kept in the arena, and what there is to
-   say of it is said when it is read. READ_ARGS: a call's arguments are being read, which the file's end
-   ends: NULL, and the end is still to come. */
+   looked at quietly and the text is put back as it was found, the ends of lines before that token too, so
+   nothing of it is kept in the arena, and what there is to say of it is said when it is read. READ_ARGS: a
+   call's arguments are being read, which the file's end ends: NULL, and the end is still to come.
+
+   A line's end read on the way of a plain read ends a line of the source (c->obreak, which assembly's lines
+   go by): the ends inside a call's arguments do not, nor those before its (. */
 struct tok *cpp_read_token(struct cpp *c, int how) {
-    struct lexer before;
+    struct lexer before, first;
     struct src *s;
     struct raw r;
 
+    if(!c->src) return NULL;
+    first = c->src->lx;
     for(;;) {
         s = c->src;
         if(!s || !going(c)) return NULL;
         before = s->lx;
         cpp_lex(c, &s->lx, &r, how == READ_PAREN ? LEX_QUIET : c->skipping ? LEX_NOQUOTE : 0);
         if(r.kind == T_EOF) {
-            if(how == READ_PAREN) s->lx = before;
+            if(how == READ_PAREN) s->lx = first;
             if(how != READ_ON) return NULL;             /* the next plain read comes here again */
             cpp_pop_file(c, 0);
             continue;
         }
-        if(r.kind == T_NL) continue;
+        if(r.kind == T_NL) {
+            if(how == READ_ON) c->obreak = 1;
+            continue;
+        }
         if(how == READ_PAREN) {
+            if(r.kind != T_PUNCT || r.punct != P_LPAREN) {
+                s->lx = first;
+                return NULL;
+            }
             s->lx = before;
-            if(r.kind != T_PUNCT || r.punct != P_LPAREN) return NULL;
             cpp_lex(c, &s->lx, &r, 0);                  /* it is the (: read once more, to keep */
         } else if(r.bol && r.kind == T_PUNCT && (r.punct == P_HASH || r.punct == P_HASH2)) {
             if(c->o->assembler && r.punct == P_HASH && !asm_directive(r.s, s->lx.end)) {
                 s->lx.p = memchr(r.s, '\n', (size_t)(s->lx.end - r.s));        /* there is one: the text ends in it */
-                if(!c->skipping) {                      /* a comment of the assembler's: its line goes through whole */
-                    if(s->guard != GUARD_INSIDE) s->guard = GUARD_NONE;
-                    cpp_emit_comment(c, s->name, r.line, r.s, (size_t)(s->lx.p - r.s));
+                if(c->skipping) continue;
+                if(how == READ_ARGS) {                  /* a comment's line cannot go into the middle of a statement, */
+                    cpp_say(c, TC_ERROR, r.line,        /* nor be one of the call's arguments */
+                            "a line that begins with # stands between the arguments of a macro: it is left out");
+                    continue;
                 }
+                if(s->guard != GUARD_INSIDE) s->guard = GUARD_NONE;    /* a comment of the assembler's: its line goes */
+                cpp_emit_comment(c, s->name, r.line, r.s, (size_t)(s->lx.p - r.s));     /* through whole */
                 continue;
             }
             directive(c);
