@@ -1560,6 +1560,9 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 # the tool to what clang made of each (kept/puzzles.clang; with a clang, the kept text is held to it too); asm.py puts
 # libsurf's .S files and kept/mixed.S through -x assembler-with-cpp and assembles what comes out; cpp_write0 is the
 # program built so that a write to a file writes nothing (tests/host/cpp/write0.h), for tool.py to see what it says.
+# 11/26/26 (the third round): puzzles.py makes two kinds of program more (lists whose parentheses do not match, strings
+# of calls with empty arguments), and asm.py takes every .S of tests/host/cpp/kept/: stmt_*.S are statements written
+# on several lines, and macros with the assembler's own # and ##.
 TCCPP_HOST_SRC = $(TCCPP_LIB_SRC) user/cc/tcbuf.c
 TCCPP_HOST_DEP = $(TCCPP_HOST_SRC) user/cc/cpp/cpp.h user/cc/tc.h
 $(BUILD)/host/tc/cpp: user/cc/cpp/main.c user/cc/tcfile.c $(TCCPP_HOST_DEP) user/bin/saveutil.h tests/host/cli/cli_host.h

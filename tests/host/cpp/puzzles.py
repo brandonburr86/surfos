@@ -2,7 +2,7 @@
 """Generated puzzles of macro replacement, against clang's text (11/22/26, the C toolchain, track cpp).
 
     python3 tests/host/cpp/puzzles.py build/O0/host/tc/cpp           status 1 when any differs
-    python3 tests/host/cpp/puzzles.py --keep CPP                     write kept/puzzles.clang anew (needs clang)
+    python3 tests/host/cpp/puzzles.py --keep CPP                     only write kept/puzzles.clang anew (needs clang)
     python3 tests/host/cpp/puzzles.py --also gcc CPP                 and say how another compiler's text compares
 
 Where the standard leaves open which names are replaced again when a text is scanned a second time, SurfOS's cpp
@@ -14,12 +14,21 @@ tests/host/cpp/kept/puzzles.clang; a program that clang refuses or warns about, 
 same tokens for every kept program, with or without a clang; where there is one, the kept text is held to it too,
 so that it stays true. One program at a time: nothing here runs side by side.
 
+Three kinds of program are made. The first (numbers from 0) is the mix above. The second (from 10000; 11/26/26,
+the third review) has replacement lists whose parentheses do not match: a list ends in a call it does not close,
+or closes one that another list opened, and the text supplies the ) that are missing, so that calls begin inside
+a replacement and end after it. The third (from 20000) makes strings of calls whose arguments are empty, with
+something after them: where the white space of an argument that came to nothing ends up.
+
 A program made here is small (seven macros of three things at most, nothing nested deeper than two calls), but
 macros that name each other can still grow without end when scanned. So no compiler is given a program before
 cpp itself, which has a budget, has made a short text of it, and on a machine that has the team's guard
-(../06-gates/tools/capped.py, 4 GB and 20 seconds) cpp and clang both run under it: a run the guard ends is an
-input without an answer, which is counted and left out, never a difference.
+(../06-gates/tools/capped.py) cpp and clang both run under it: fifty programs to one run of the guard (4 GB and
+300 seconds for the fifty, 20 seconds a program), and when the guard ends that, each of the fifty by itself (4
+GB, 20 seconds). A run that is ended is an input without an answer, which is counted and left out, never a
+difference.
 """
+import json
 import os
 import re
 import signal
@@ -29,6 +38,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 KEPT = os.path.join(ROOT, 'tests', 'host', 'cpp', 'kept', 'puzzles.clang')
 PROGRAMS = 900          # the numbers tried when the text is kept; those clang takes without a word are the test
+OPEN, N_OPEN = 10000, 700           # the second kind's numbers: lists whose parentheses do not match
+STRINGS, N_STRINGS = 20000, 300     # the third kind's: strings of calls with empty arguments
 CAPPED = os.path.join(ROOT, '..', '06-gates', 'tools', 'capped.py')
 ENDED = (124, 125)      # the guard's statuses: out of time, out of memory
 
@@ -76,6 +87,7 @@ class Rng:
 
 class Program:
     def __init__(self, seed):
+        self.kind = 2 if seed >= STRINGS else 1 if seed >= OPEN else 0
         self.r = Rng(seed)
         r = self.r
         # The names are such that ## of two of them, or of one and a digit, is often a third: what ## makes
@@ -158,8 +170,102 @@ class Program:
     def seq(self, params, depth, n):
         return ' '.join(self.atom(params, depth) for _ in range(n))
 
+    def open_end(self, params):
+        """the end of a list whose parentheses do not match: a ) too many, or a call that is not closed"""
+        r = self.r
+        if r.chance(50):
+            return ' )'
+        # a macro that takes one argument or any number, or two with the comma written: the ) may come from anywhere
+        name, n = r.pick([(m[0], m[1]) for m in self.macros if m[1] in (1, 2)] +
+                         [('ID', 1), ('ID', 1), ('ID2', 1), ('ID3', 1), ('CAT', 2), ('STR', 1)])
+        text = ' %s(' % name
+        if n == 2:
+            text += self.half(params) + ','
+        if r.chance(75):
+            text += ' ' + (r.pick(self.macros)[0] if r.chance(60) else self.word(params))
+        if r.chance(25):                         # and a whole call after it, of the simplest kind
+            ones = [m[0] for m in self.macros if m[1] == 1]
+            text += ' %s (%s)' % (r.pick(ones + ['ID']), r.pick(['1', 'a', 'x1']))
+        return text
+
+    def open_use(self):
+        """a line of the text for such lists: names and plain calls, never inside another call's arguments (an
+        argument is looked at by itself, where what a list leaves open can only be an error), then some )"""
+        r = self.r
+        parts = []
+        for _ in range(1 + r.below(2)):
+            name, n, _ = r.pick(self.macros)
+            if n is None or r.chance(25):
+                parts.append(name)
+            else:
+                parts.append('%s(%s)' % (name, ', '.join(r.pick(['1', 'a', 'x1', '']) for _ in range(n))))
+        return ' '.join(parts) + ' )' * (1 + r.below(5))
+
+    def open_text(self):
+        """the second kind. Often two of its lists are a pair: one opens a call on the other's name, and the
+        other names the first and closes, so that the first is met again inside its own call's argument"""
+        r = self.r
+        lines = [HEAD]
+        bodies = {}
+        if r.chance(60):
+            (x, _, _), (y, n, _) = self.macros[0], self.macros[1]
+            self.macros[0] = (x, None, False)
+            if n is not None:
+                n = 1
+                self.macros[1] = (y, 1, False)
+            other = y if n is None else '%s (%s)' % (y, r.pick(['1', 'a']))
+            bodies[x] = (self.word([]) + ' ' if r.chance(25) else '') + r.pick(['ID(', 'ID(', 'ID2(', 'ID3(', 'CAT(,', 'CAT(, z']) + ' ' + other
+            bodies[y] = (self.word([]) + ' ' if r.chance(25) else '') + x + ' )' + (' ' + self.word([]) if r.chance(20) else '')
+        for name, n, _ in self.macros:
+            params = [] if n is None else ['p%d' % i for i in range(n)]
+            body = bodies.get(name)
+            if body is None:
+                body = ' '.join(self.word(params) for _ in range(r.below(3))) + (self.open_end(params) if r.chance(65) else '')
+            lines.append('#define %s%s %s\n' % (name, '' if n is None else '(%s)' % ', '.join(params), body))
+        for _ in range(3 + r.below(4)):
+            lines.append(self.open_use() + '\n')
+        lines.append(') ) ) ) ) ) ) )\n')                # whatever is still open ends here
+        return ''.join(lines)
+
+    def strings(self):
+        """the third kind: every macro takes arguments and often ends in one; the text makes strings of calls"""
+        r = self.r
+        lines = [HEAD]
+        funcs = []
+        for name, _, _ in self.macros:
+            n = 1 + r.below(2)
+            params = ['p%d' % i for i in range(n)]
+            parts = [r.pick(params + ['a', 'x1', '+', '1']) for _ in range(r.below(3))]
+            k = r.below(100)
+            if k < 55:
+                parts.append(r.pick(params))
+            elif k < 80 and n == 2:
+                parts.append('p0 ## p1')
+            lines.append('#define %s(%s) %s\n' % (name, ', '.join(params), ' '.join(parts)))
+            funcs.append((name, n))
+        for _ in range(4 + r.below(4)):
+            out = ''
+            for _ in range(1 + r.below(3)):
+                k = r.below(100)
+                if k < 65:
+                    name, n = r.pick(funcs)
+                    inner, m = r.pick(funcs)
+                    args = [r.pick(['', '', '', 'a', 'b c', '%s(%s)' % (inner, ',' * (m - 1))]) for _ in range(n)]
+                    piece = '%s(%s)' % (name, ','.join(args))
+                elif k < 85:
+                    piece = r.pick(['+', '-', '[', ']', '<', '>'])
+                else:
+                    piece = r.pick(['a', 'b'])
+                out += piece + ('' if r.chance(70) else ' ')
+            lines.append(r.pick(['XSTR(%s)', 'XSTR(%s)', 'XSTR((%s))', 'XSTR([%s])', 'XSTR(-%s-)', 'XSTR(ID(%s))']) % out + '\n')
+        return ''.join(lines)
+
     def text(self):
         r = self.r
+        if self.kind == 2:
+            return self.strings()
+        if self.kind == 1:
+            return self.open_text()
         lines = [HEAD]
         for name, n, more in self.macros:
             if n is None:
@@ -200,16 +306,50 @@ def run(argv, text):
     return p.returncode, out.decode('latin-1'), err.decode('latin-1')
 
 
+def inner():
+    """--inner, under the guard: the programs on standard input through one tool, one after the other"""
+    job = json.load(sys.stdin)
+    done = []
+    for text in job['texts']:
+        p = subprocess.Popen(job['argv'], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            out, err = p.communicate(text.encode(), timeout=20)
+            done.append([p.returncode, out.decode('latin-1'), err.decode('latin-1')])
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            done.append([124, '', 'it did not end in 20 seconds'])
+    json.dump(done, sys.stdout)
+    return 0
+
+
+def run_all(argv, texts):
+    """every program through one tool: [(status, text, messages)], in fifties under the guard where there is one"""
+    if not os.path.exists(CAPPED):
+        return [run(argv, text) for text in texts]
+    done = []
+    for i in range(0, len(texts), 50):
+        some = texts[i:i + 50]
+        p = subprocess.run([sys.executable, CAPPED, '--mem-gb', '4', '--seconds', '300', '--', sys.executable,
+                            os.path.abspath(__file__), '--inner'], input=json.dumps({'argv': argv, 'texts': some}).encode(),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if p.returncode == 0:
+            done += [tuple(x) for x in json.loads(p.stdout.decode('latin-1'))]
+        else:                                   # the guard ended the fifty: each by itself says which one it was
+            done += [run(argv, text) for text in some]
+    return done
+
+
+def compiler(cc):
+    return [cc, '-E', '-P', '-x', 'c', '-std=c99', '-undef', '-']
+
+
 def is_clang(cc):
     try:
         p = subprocess.run([cc, '--version'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError:
         return False
     return p.returncode == 0 and b'clang' in p.stdout
-
-
-def by_compiler(cc, text):
-    return run([cc, '-E', '-P', '-x', 'c', '-std=c99', '-undef', '-'], text)
 
 
 def read_kept():
@@ -222,28 +362,29 @@ def read_kept():
 
 
 def keep(cc, cpp):
-    taken = long = ended = 0
+    taken = ended = 0
+    seeds = list(range(PROGRAMS)) + list(range(OPEN, OPEN + N_OPEN)) + list(range(STRINGS, STRINGS + N_STRINGS))
+    texts = [Program(seed).text() for seed in seeds]
+    mine = run_all([cpp, '-P', '-'], texts)                     # first cpp, which cannot run away
+    short = [i for i in range(len(seeds)) if mine[i][0] == 0 and len(mine[i][1]) <= 8000]
+    theirs = run_all(compiler(cc), [texts[i] for i in short])
     with open(KEPT, 'w', encoding='latin-1') as f:
         f.write('What clang made of the programs tests/host/cpp/puzzles.py makes from these numbers (--keep writes this file).\n')
-        for seed in range(PROGRAMS):
-            text = Program(seed).text()
-            code, out, err = run([cpp, '-P', '-'], text)        # first cpp, which cannot run away
-            if code != 0 or len(out) > 8000:
-                long += 1
-                continue
-            code, out, err = by_compiler(cc, text)
+        for i, (code, out, err) in zip(short, theirs):
             if code in ENDED:
                 ended += 1
             elif code == 0 and not err and len(out) < 2000 and '\n== ' not in out:
-                f.write('== %d\n%s' % (seed, out if out.endswith('\n') else out + '\n'))
+                f.write('== %d\n%s' % (seeds[i], out if out.endswith('\n') else out + '\n'))
                 taken += 1
     print('cpp puzzles: %d of %d programs kept with the text of %s (%d not given to it: cpp refuses them or makes a long '
-          'text of them; the guard ended %d of its runs)' % (taken, PROGRAMS, cc, long, ended))
+          'text of them; the guard ended %d of its runs)' % (taken, len(seeds), cc, len(seeds) - len(short), ended))
 
 
 def main(argv):
     also = None
     keeping = False
+    if len(argv) == 2 and argv[1] == '--inner':
+        return inner()
     if len(argv) > 1 and argv[1] == '--keep':
         keeping = True
         argv = argv[:1] + argv[2:]
@@ -260,13 +401,18 @@ def main(argv):
             print('cpp puzzles: --keep needs clang')
             return 2
         keep(clang, cpp)
+        return 0                # the test is the next run, without --keep: each fits in the guard's time by itself
 
     kept = read_kept()
     wrong = stale = other = ntokens = ended = 0
-    for seed in sorted(kept):
-        text = Program(seed).text()
+    seeds = sorted(kept)
+    texts = [Program(seed).text() for seed in seeds]
+    mine = run_all([cpp, '-P', '-'], texts)
+    here = run_all(compiler(clang), texts) if clang else None
+    others = run_all(compiler(also), texts) if also else None
+    for n, seed in enumerate(seeds):
         want = TOKEN.findall(kept[seed])
-        code, out, err = run([cpp, '-P', '-'], text)
+        code, out, err = mine[n]
         got = TOKEN.findall(out)
         if code != 0 or err or got != want:
             wrong += 1
@@ -279,18 +425,19 @@ def main(argv):
         else:
             ntokens += len(got)
         if clang:
-            c = by_compiler(clang, text)
+            c = here[n]
             if c[0] in ENDED:
                 ended += 1
             elif c[0] != 0 or TOKEN.findall(c[1]) != want:
                 stale += 1
         if also:
-            c = by_compiler(also, text)
+            c = others[n]
             if c[0] in ENDED:
                 ended += 1
             elif c[0] != 0 or TOKEN.findall(c[1]) != want:
                 other += 1
-    said = 'cpp puzzles: %d programs, %d tokens the same as clang made of them, %d wrong' % (len(kept), ntokens, wrong)
+    said = 'cpp puzzles: %d programs (%d with parentheses that do not match, %d of strings), %d tokens the same as clang made of them, %d wrong' % (
+        len(kept), sum(1 for s in kept if OPEN <= s < STRINGS), sum(1 for s in kept if s >= STRINGS), ntokens, wrong)
     if clang:
         said += '; the clang here makes the same of %d' % (len(kept) - stale - (ended if not also else 0))
     if also:
