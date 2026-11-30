@@ -192,6 +192,8 @@ prototype that does not fit an old-style definition before it (a different numbe
 `float` or `char` named after a definition whose parameter arrives promoted); a function or object declared inside a
 function and then declared otherwise, or `static`, by a later declaration in another block or at file scope; a
 function called without a declaration and defined `static` later; a storage class on the `void` of `(void)`.
+Since the third: two declarations of one object that are not qualified alike; an `extern` declaration in a block of
+an object that is `static` at file scope and hidden there by a local one.
 
 Taken beyond C99 because sources and headers use them: anonymous structures and unions as members; `_Static_assert` at
 file and block scope (`assert.h` has `static_assert`); `\e`; arithmetic on `void *` (in bytes, as GCC); a label at a
@@ -250,7 +252,7 @@ cc1 compiles the 23 in 0.9 s where `gcc -O0 -S` takes 4.8 s.
 
 `make unittest` runs `unittest-tc-cc1`.
 
-**Everywhere (the Mac too): `tests/host/test_cc1.c`, 350,793 checks on the Mac, 270,792 in Docker** (the difference is
+**Everywhere (the Mac too): `tests/host/test_cc1.c`, 351,744 checks on the Mac, 271,743 in Docker** (the difference is
 which host arithmetic can serve as a reference):
 
 - `fp.c`: 53 chosen constants and 20,000 random doubles read back against the host's `strtod`/`strtof`; 40,000 random
@@ -259,12 +261,13 @@ which host arithmetic can serve as a reference):
   91 constants as a source writes them, compiled, against the bytes they must become (hexadecimal ones with every
   suffix, the limits of `<float.h>`, operands kept in 80 bits, the NaNs of static storage, integers compared with
   constants).
-- The parser and type checker: 171 sources that must be refused, each with the line and the words of its first message
+- The parser and type checker: 192 sources that must be refused, each with the line and the words of its first message
   (38 of them from the first review: the flexible array member's initialiser in every form, the enumerator that does
   not fit, `packed` and `aligned` in each place they are refused, `f()` against a prototype, sizes that overflow; 37
   from the second: a prototype against an old-style definition in every way they can disagree, the bit-field of an
-  aligned typedef, attributes where GCC does not obey them, what a block said of the file's names);
-  16 that must be warned about and taken; 62 that must be taken without a word, several of them `_Static_assert`s that
+  aligned typedef, attributes where GCC does not obey them, what a block said of the file's names; 21 from the
+  third: declarations with linkage inside blocks, qualifiers between an object's declarations);
+  16 that must be warned about and taken; 65 that must be taken without a word, several of them `_Static_assert`s that
   hold a fix (sizes an initialiser gives, `long` against `unsigned int`, packed sizes, member and typedef attributes, a
   pointer widened, comparisons of integers with constants, declarators in doubled parentheses with the size each
   must have, an old-style definition after each prototype GCC takes it with); file and
@@ -274,7 +277,7 @@ which host arithmetic can serve as a reference):
 - Kept expectations: the assembly for the thirteen sources in `tests/host/cc1/expect/` is the text kept beside each
   (some 5,000 lines; `second.c` is the second review's: the integer loaded as it is or rounded first, an old-style
   definition's float after a prototype and without one, the machine's NaN in code and GCC's in data), and the assembly
-  for sixteen of the oracle's programs has the digest kept in `digests.txt`. Since the
+  for nineteen of the oracle's programs has the digest kept in `digests.txt`. Since the
   Docker run is a 32-bit build and the Mac's a 64-bit one, this is where "the same bytes on every host" is held.
   `test_cc1 DIR --update` writes them anew. Each source is compiled twice in one process: the same bytes.
 - Memory: every allocation of three runs refused in turn, and a large source's by steps: status 2, a message, nothing
@@ -291,19 +294,20 @@ which host arithmetic can serve as a reference):
   statements over 2,000 locals.
 - Damaged input: 1,500 seeded rounds of sources cut, changed and spliced with pieces of the language; each must end
   with status 0 or 1 and nothing allocated. `test_cc1 DIR fuzz N [seed]` runs more; 630,000 rounds were run on the Mac
-  under AddressSanitizer and UndefinedBehaviorSanitizer without a finding, 100,000 of them after the fix round and
-  60,000 more after the second review's. (No
+  under AddressSanitizer and UndefinedBehaviorSanitizer without a finding, 100,000 of them after the fix round,
+  60,000 more after the second review's and 40,000 after the third's. (No
   sanitizer build is part of `make unittest`: such a 32-bit binary hangs in the Docker image, as the other tracks'
   tests note.)
 
-**Where the host runs i386 programs (Docker; skipped with a message on the Mac): `tests/host/cc1/oracle.sh`, 75
+**Where the host runs i386 programs (Docker; skipped with a message on the Mac): `tests/host/cc1/oracle.sh`, 84
 checks.** GCC is the reference as `gcc -m32 -std=c99`, whose floating evaluation is the one cc1 has. Sources are
 preprocessed by `gcc -E -P` until the toolchain's `cpp` is merged (the script says so in its last line):
 
-- 22 programs of `tests/host/cc1/run/` (integers, control flow, pointers, structures, initialisers, 64-bit integers,
+- 25 programs of `tests/host/cc1/run/` (integers, control flow, pointers, structures, initialisers, 64-bit integers,
   floating point, variable arguments, bit-fields, the rest of the language twice over, small algorithms, the corners,
   the first review's reproductions in `review.c`, `fpwide.c` and `fpconst.c` for `FLT_EVAL_METHOD` 2, and the second
-  review's five: `fpcmp.c`, `oldstyle.c`, `declarator.c`, `attrs.c`, `nan.c`), each compiled
+  review's five, `fpcmp.c`, `oldstyle.c`, `declarator.c`, `attrs.c`, `nan.c`, and the third's three, `blockfn.c`,
+  `blockobj.c`, `tdname.c`), each compiled
   by cc1,
   assembled and linked by GCC, run, and compared in output and status with the same source built wholly by GCC.
 - The mixing test (`tests/host/cc1/mix/`): 39 functions of every argument and result kind (each integer size, the three
@@ -318,7 +322,7 @@ preprocessed by `gcc -E -P` until the toolchain's `cpp` is merged (the script sa
   `test_regex`, `test_strtod`, `test_libm`, `test_getopt`, `test_deflate`, `test_bc` and `test_awk` (92 programs against
   the system's awk) built by GCC and linked with cc1's objects: 809,007 checks of theirs pass. (awk's files reach
   `errno`, which libsurf declares as an `int` and glibc keeps per thread; for them the oracle spells it glibc's way.)
-- Generated programs, 37 of them (`tests/host/cc1/gen.py`, by seed, the same program on every host): 12 of 40 objects
+- Generated programs, 43 of them (`tests/host/cc1/gen.py`, by seed, the same program on every host): 12 of 40 objects
   each with random types and random initialisers (braces left out, designators nested, repeated and out of order,
   strings, sizes the initialiser gives), every object as a static one, an automatic one and an automatic one whose
   values are not constants; 12 of 40 structures each with random bit-fields and members, `packed` and `aligned` on
@@ -327,7 +331,9 @@ preprocessed by `gcc -E -P` until the toolchain's `cpp` is merged (the script sa
   give); 6 of 400 comparisons each between an integer and a floating expression of random shape (constants, objects,
   arithmetic, casts, signs, `?:`, commas, calls, assignments), at run time and folded; 6 of 40 functions each with a
   prototype and an old-style definition in either order, called before the definition, after it and through a
-  pointer; one function of 20,000 statements over 600 locals. Each
+  pointer; 6 of 60 functions and arrays each declared again inside nested blocks, with a prototype or a size and
+  without, before and after the definition, each then called with arguments only a prototype converts or measured
+  with `sizeof`; one function of 20,000 statements over 600 locals. Each
   prints what GCC's prints. With the compiler as it was before the fix round each of the first four seeds of both
   kinds fails (prints something else, or is refused); 108 more runs with other seeds were made by hand against the
   fixed one, and after the second review's round 600 more: 150 seeds of each of the four kinds, 100 items each, all as
@@ -437,6 +443,33 @@ which GCC 12 at `-O0` compiles with callers that pass a float and a body that re
 without `static` works): cc1 is consistent there, and the oracle's programs leave the form out.
 
 The process-wide test counters (`c1_steps`, `c1_reserve_peak`) stay as they are, as the integrator said.
+
+## The third review, and what was done about it
+
+A narrow third review found the second round sound, and four older defects beside what that round had touched, all
+in declarations:
+
+| | Finding | What changed |
+|---|---|---|
+| 1 | `double k();` in a block lost the prototype of `k` that was in sight, so `k(1)` passed an `int` (wrong code) | a declaration with linkage inside a function (a function, an `extern` object) takes the composite of its type and that of the declaration of its name in sight, when that one has linkage too: in an enclosing block, in the same block or at file scope (C99 6.2.7p4), and has its linkage (6.2.2p4). `run/blockfn.c`, `gen.py scope` |
+| 2 | `extern int a[];` in a block inside one with `extern int a[4];` forgot the size | the same rule: the composite type. `run/blockobj.c` |
+| 3 | `extern int x; extern int x;` in one block was refused | taken (only what has no linkage is declared once a block, 6.7p3); `int x; extern int x;` and the reverse in one block are still refused, as GCC refuses them |
+| 4 | `int (T);` with `T` a typedef's name was refused in a block, at file scope and as a member | where a declarator must name what it declares (an object, a function, a typedef, a member, an old-style parameter's declaration) a typedef's name after `(` is that name, declared anew; in a parameter declaration and a type name it stays a typedef name (6.7.5.3p11). `run/tdname.c` |
+
+And the nits beside them: what a block said of a name the file has not declared is now kept as the composite of all
+that was said, so `extern int a[];`, `a[3]` and `a[4]` in three functions is refused at the third; two declarations of
+one object must be qualified alike, in blocks and at file scope (`extern const int x; int x;` is refused, as GCC
+refuses it; none of SurfOS's 280 sources does it); and `extern int s;` in a block where the file's `static int s` is
+hidden by a local `s` is refused, since it would be external (a function declared so is taken, as GCC takes it).
+
+Measured and left: when the prototype is *not* in sight, hidden by a local object of the same name or said only in
+a block that has ended, `double k(); k(1)` passes the `int` for GCC too (both print garbage; the call has no defined
+meaning), so cc1 forms no composite there either, only checks that the types go together. The attribute at the start
+of a parenthesised declarator and the `_Bool` parameter of an old-style definition stay as they were, as the
+integrator said.
+
+With the compiler as it was before this round each of the six `scope` seeds the oracle runs is refused; 150 seeds of
+60 items were run by hand against the fixed one, all as GCC has them.
 
 ## For the integrator
 
