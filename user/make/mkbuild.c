@@ -417,7 +417,7 @@ static int look(struct mk *m, struct mk_file *w, struct mk_file *top, int depth)
 
 /* 0: up to date now. 1: it failed and the build goes on (-k). -1: the build ends. */
 static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int depth) {
-    struct mk_dep *d, *last = NULL;
+    struct mk_dep *d;
     int r, failed = 0, must, exists, ran = 0;
 
     if(f->state == MK_DONE) return f->failed;
@@ -442,12 +442,10 @@ static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int d
         if(r & 1) failed = 1;
         if(r & 2) must = 1;
         /* Without -k a failure ends make at once, and this is not reached; but under -q a target that is out of
-           date is a failure that only goes up: no more prerequisites are looked at, the ones that waited still
-           are (a name with no rule among them is then said), and the next goal has its turn. GNU make 4.3's -q. */
-        if(failed && !m->o.keep_going) {
-            last = d;
-            break;
-        }
+           date is a failure that only goes up: no more prerequisites are looked at in this pass, the ones that
+           wait still have the second (a name with no rule among them is then said, also one that stands after
+           this one), and the next goal has its turn. GNU make 4.3's -q. */
+        if(failed && !m->o.keep_going) break;
     }
     if(!f->is_target && !f->cmd) {              /* no rule makes it: a source */
         if(m->default_cmd) f->cmd = m->default_cmd;
@@ -464,13 +462,11 @@ static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int d
         }
     }
     for(d = must ? f->deps : NULL; d; d = d->next) {            /* the second: the ones that were only looked through */
-        if(!d->dropped && d->file->state != MK_DONE) {
-            r = update(m, d->file, f, depth + 1);
-            if(r < 0) return -1;
-            if(r) failed = 1;
-            if(r && !m->o.keep_going) break;
-        }
-        if(d == last) break;                    /* the first pass got no further */
+        if(d->dropped || d->file->state == MK_DONE || !waits(m, d->file)) continue;
+        r = update(m, d->file, f, depth + 1);
+        if(r < 0) return -1;
+        if(r) failed = 1;
+        if(r && !m->o.keep_going) break;
     }
     if(failed) {
         f->failed = 1;

@@ -787,7 +787,7 @@ def shaped_differs(g, o):
         bad.append(f'status (GNU {g["status"]}, SurfOS {o["status"]})')
     if g['lines'] != o['lines']:
         bad.append('the recipes run' if sorted(g['lines']) != sorted(o['lines']) else 'the order of the recipes')
-    if g['files'] != o['files'] - g['deleted']:
+    if g['files'] != o['files'] - (g['deleted'] - g['files']):       # (under -n it only says rm)
         bad.append('the files afterwards')
     if o['sanitizer']:
         bad.append('a sanitizer spoke')
@@ -870,7 +870,7 @@ def shaped_checks(count, first=1):
                         for line in body.splitlines():
                             print(f'        {label:6} | {line}')
                     print(f'        status: GNU {g["status"]}, SurfOS {o["status"]}; files afterwards: GNU '
-                          f'{" ".join(sorted(g["files"])) or "(none)"}; SurfOS {" ".join(sorted(o["files"] - g["deleted"])) or "(none)"}')
+                          f'{" ".join(sorted(g["files"])) or "(none)"}; SurfOS {" ".join(sorted(o["files"] - (g["deleted"] - g["files"]))) or "(none)"}')
     finally:
         sh.remove()
     return pairs
