@@ -1,0 +1,119 @@
+section .bss type=8 flags=AW align=1 entsize=0 size=0
+section .data type=1 flags=AW align=1 entsize=0 size=0
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
+section .rodata type=1 flags=A align=32 entsize=0 size=306
+section .rodata+00000000 6d90ee0056b0d0008cd47e00837d1900cb9e6500a75f9b00e6f1f400493d1500
+section .rodata+00000020 6c6173743a206b6579202575000000006c6173743a20706f696e746572202564
+section .rodata+00000040 2c256420627574746f6e73202575006c6173743a20776865656c202564006c61
+section .rodata+00000060 73743a20666f637573202575006c6173743a2073697a65202564782564006c61
+section .rodata+00000080 73743a20636c6f7365006c6173743a206576656e7420257500000000e7000000
+section .rodata+000000a0 2200000041000000710000008d000000a9000000cf0000007764656d6f202564
+section .rodata+000000c0 782564000068616e670063726173680075736167653a207764656d6f205b6861
+section .rodata+000000e0 6e67207c2063726173685d0a007764656d6f206372617368007764656d6f0077
+section .rodata+00000100 64656d6f2068616e67007764656d6f3a206e6f2077696e646f773a2025730a00
+section .rodata+00000120 6c6173743a206e6f7468696e672079657400
+section .text type=1 flags=AX align=1 entsize=0 size=1071
+section .text+00000000 5589e583ec088b45088b0025ffff000083f8060f87ce0000008b04859c000000
+section .text+00000020 ffe08b45088b400c506820000000ff7510ff750ce8fcffffff83c410e9c50000
+section .text+00000040 008b45088b480c8b45088b50088b45088b400483ec085152506830000000ff75
+section .text+00000060 10ff750ce8fcffffff83c420e9950000008b45088b400c50684f000000ff7510
+section .text+00000080 ff750ce8fcffffff83c410eb798b45088b400c50685e000000ff7510ff750ce8
+section .text+000000a0 fcffffff83c410eb5d8b45088b50088b45088b400483ec0c5250686d000000ff
+section .text+000000c0 7510ff750ce8fcffffff83c420eb3783ec04687e000000ff7510ff750ce8fcff
+section .text+000000e0 ffff83c410eb1f8b45088b0025ffff000050688a000000ff7510ff750ce8fcff
+section .text+00000100 ffff83c410909089ec5dc35589e55383ec348b45088b400801c089c3ba565555
+section .text+00000120 5589d8f7ea89d1c1fb1f89da89c829d08945f083ec08683b2e1000ff7508e8fc
+section .text+00000140 ffffff83c410c745f400000000eb6a8b45f48b1485000000008b45f48d48018b
+section .text+00000160 45088b40040fafc185c0790383c007c1f80389c18b45088b40040faf45f485c0
+section .text+00000180 790383c007c1f803f7d801c18b45088b40040faf45f485c0790383c007c1f803
+section .text+000001a0 83ec0852ff75f0516a0050ff7508e8fcffffff83c420ff45f4837df4077e908b
+section .text+000001c0 45088b50088b45088b400483ec0c525068b80000006a208d45d050e8fcffffff
+section .text+000001e0 83c4208b45f08d500883ec0c68d9e9b8008d45d050526a08ff7508e8fcffffff
+section .text+00000200 83c4208b45f083c01c83ec0c68e6f1f400ff750c506a08ff7508e8fcffffff83
+section .text+00000220 c420908b5dfc89ec5dc38d4c240483e4f0ff71fc5589e55756535183ec7889cb
+section .text+00000240 833b017e088b43048b4004eb05b8c40000008945e48d8578ffffffba20010000
+section .text+00000260 b90400000089c789d6f3a589f289f8668b0a6689088d558ab800000000668902
+section .text+00000280 83c202b90f00000089d7f3ab83ec0868c5000000ff75e4e8fcffffff83c41085
+section .text+000002a0 c00f94c025ff0000008945e083ec0868ca000000ff75e4e8fcffffff83c41085
+section .text+000002c0 c00f94c025ff0000008945dc833b017e2c837de0007526837ddc007520a10000
+section .text+000002e0 000083ec0868d000000050e8fcffffff83c410b802000000e926010000837de0
+section .text+00000300 007514837ddc007407b8ed000000eb0cb8f9000000eb05b8ff00000083ec0c68
+section .text+00000320 3b2e10006a0168f0000000686801000050e8fcffffff83c4208945d8837dd800
+section .text+00000340 7533a10000000083ec0c50e8fcffffff83c4108b150000000083ec0450680a01
+section .text+00000360 000052e8fcffffff83c410b801000000e9ae00000083ec088d8578ffffff50ff
+section .text+00000380 75d8e884fdffff83c41083ec0cff75d8e8fcffffff83c410837ddc007457b800
+section .text+000003a0 000000c70001000000eb4a83ec046a508d8578ffffff508d45c850e840fcffff
+section .text+000003c0 83c4108b45c86683f8067506837de000743d83ec088d8578ffffff50ff75d8e8
+section .text+000003e0 27fdffff83c41083ec0cff75d8e8fcffffff83c41083ec046aff8d45c850ff75
+section .text+00000400 d8e8fcffffff83c41085c07f9eeb019083ec0cff75d8e8fcffffff83c410b800
+section .text+00000420 0000008d65f0595b5e5f5d8d61fcc3
+reloc .rodata 0000009c R_386_32 section .text
+reloc .rodata 000000a0 R_386_32 section .text
+reloc .rodata 000000a4 R_386_32 section .text
+reloc .rodata 000000a8 R_386_32 section .text
+reloc .rodata 000000ac R_386_32 section .text
+reloc .rodata 000000b0 R_386_32 section .text
+reloc .rodata 000000b4 R_386_32 section .text
+reloc .text 0000001c R_386_32 section .rodata
+reloc .text 0000002a R_386_32 section .rodata
+reloc .text 00000035 R_386_PC32 snprintf
+reloc .text 0000005a R_386_32 section .rodata
+reloc .text 00000065 R_386_PC32 snprintf
+reloc .text 00000079 R_386_32 section .rodata
+reloc .text 00000084 R_386_PC32 snprintf
+reloc .text 00000095 R_386_32 section .rodata
+reloc .text 000000a0 R_386_PC32 snprintf
+reloc .text 000000bb R_386_32 section .rodata
+reloc .text 000000c6 R_386_PC32 snprintf
+reloc .text 000000d3 R_386_32 section .rodata
+reloc .text 000000de R_386_PC32 snprintf
+reloc .text 000000f3 R_386_32 section .rodata
+reloc .text 000000fe R_386_PC32 snprintf
+reloc .text 0000013f R_386_PC32 gw_fill
+reloc .text 00000155 R_386_32 section .rodata
+reloc .text 000001af R_386_PC32 gw_rect
+reloc .text 000001d1 R_386_32 section .rodata
+reloc .text 000001dc R_386_PC32 snprintf
+reloc .text 000001fc R_386_PC32 gw_text
+reloc .text 0000021b R_386_PC32 gw_text
+reloc .text 0000024e R_386_32 section .rodata
+reloc .text 0000025c R_386_32 section .rodata
+reloc .text 00000290 R_386_32 section .rodata
+reloc .text 00000298 R_386_PC32 strcmp
+reloc .text 000002b0 R_386_32 section .rodata
+reloc .text 000002b8 R_386_PC32 strcmp
+reloc .text 000002de R_386_32 stderr
+reloc .text 000002e6 R_386_32 section .rodata
+reloc .text 000002ec R_386_PC32 fprintf
+reloc .text 0000030a R_386_32 section .rodata
+reloc .text 00000311 R_386_32 section .rodata
+reloc .text 00000318 R_386_32 section .rodata
+reloc .text 00000332 R_386_PC32 gw_open
+reloc .text 00000343 R_386_32 errno
+reloc .text 0000034c R_386_PC32 strerror
+reloc .text 00000355 R_386_32 stderr
+reloc .text 0000035e R_386_32 section .rodata
+reloc .text 00000364 R_386_PC32 fprintf
+reloc .text 00000391 R_386_PC32 gw_present_all
+reloc .text 000003ee R_386_PC32 gw_present_all
+reloc .text 00000402 R_386_PC32 gw_next
+reloc .text 00000417 R_386_PC32 gw_close
+symbol 0001 wdemo.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 bars LOCAL OBJECT vis=0 .rodata 00000000 32
+symbol 0003 describe LOCAL FUNC vis=0 .text 00000000 267
+symbol 0004 draw LOCAL FUNC vis=0 .text 0000010b 287
+symbol 0005 snprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0006 gw_fill GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0007 gw_rect GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0008 gw_text GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0009 main GLOBAL FUNC vis=0 .text 0000022a 517
+symbol 0010 strcmp GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0011 stderr GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0012 fprintf GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0013 gw_open GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0014 errno GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0015 strerror GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0016 gw_present_all GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0017 gw_next GLOBAL NOTYPE vis=0 UND 00000000 0
+symbol 0018 gw_close GLOBAL NOTYPE vis=0 UND 00000000 0
+symtab locals-first=yes

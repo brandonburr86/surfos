@@ -1,0 +1,61 @@
+section .bss type=8 flags=AW align=1 entsize=0 size=0
+section .data type=1 flags=AW align=1 entsize=0 size=138
+section .data+00000000 0000000000000000080000000800000007000000180000001800000000000000
+section .data+00000020 2000000001000000010000000200000030000000050000000600000011123e00
+section .data+00000040 00000000000000000000ffffffff000000000000000001000000000000000100
+section .data+00000060 0000010000000100000002000000010000000200000076000000000000000100
+section .data+00000080 00000300000001000000
+section .note.GNU-stack type=1 flags= align=1 entsize=0 size=0
+section .note.other type=7 flags= align=1 entsize=0 size=4
+section .note.other+00000000 01000000
+section .rodata.str1.1 type=1 flags=AMS align=1 entsize=1 size=6
+section .rodata.str1.1+00000000 616200636400
+section .text type=1 flags=AX align=1 entsize=0 size=33
+section .text+00000000 9090ebfe90e9fcffffffe8fcffffffb800000000b814000000b81600000083c0
+section .text+00000020 11
+reloc .data 00000000 R_386_32 section .data
+reloc .data 00000008 R_386_32 section .data
+reloc .data 0000000c R_386_32 section .data
+reloc .data 00000014 R_386_32 section .data
+reloc .data 00000018 R_386_32 section .data
+reloc .data 00000020 R_386_32 section .data
+reloc .data 00000030 R_386_32 section .data
+reloc .data 0000003e R_386_32 section .data
+reloc .data 00000046 R_386_32 gx
+reloc .data 00000076 R_386_32 section .data
+reloc .data 0000007a R_386_32 section .rodata.str1.1
+reloc .data 0000007e R_386_32 mm
+reloc .data 00000082 R_386_32 section .rodata.str1.1
+reloc .data 00000086 R_386_32 mn
+reloc .text 00000006 R_386_PC32 jx
+reloc .text 0000000b R_386_PC32 jx
+reloc .text 00000010 R_386_32 jx
+reloc .text 00000015 R_386_32 section .text
+reloc .text 0000001a R_386_32 section .text
+symbol 0001 assign.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0002 x LOCAL NOTYPE vis=0 .data 00000008 0
+symbol 0003 y LOCAL NOTYPE vis=0 ABS 00000007 0
+symbol 0004 fwd LOCAL NOTYPE vis=0 .data 00000020 0
+symbol 0005 num LOCAL NOTYPE vis=0 ABS 00000011 0
+symbol 0006 e LOCAL NOTYPE vis=0 ABS ffffffff 0
+symbol 0007 b LOCAL NOTYPE vis=0 .text 00000000 0
+symbol 0008 c LOCAL NOTYPE vis=0 .text 00000001 0
+symbol 0009 d LOCAL NOTYPE vis=0 ABS 00000000 0
+symbol 0010 a LOCAL NOTYPE vis=0 ABS ffffffff 0
+symbol 0011 g LOCAL NOTYPE vis=0 ABS 00000000 0
+symbol 0012 h LOCAL NOTYPE vis=0 ABS 00000000 0
+symbol 0013 lx LOCAL NOTYPE vis=0 .text 00000016 0
+symbol 0014 second.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0015 al LOCAL NOTYPE vis=0 ABS 00000001 0
+symbol 0016 tg LOCAL NOTYPE vis=0 ABS 00000002 0
+symbol 0017 ord LOCAL NOTYPE vis=0 ABS 00000002 0
+symbol 0018 between LOCAL NOTYPE vis=0 .data 0000006e 0
+symbol 0019 mm LOCAL NOTYPE vis=0 .rodata.str1.1 00000003 0
+symbol 0020 mn LOCAL NOTYPE vis=0 .rodata.str1.1 00000003 0
+symbol 0021 aqb.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0022 t	ab\back"qA.c LOCAL FILE vis=0 ABS 00000000 0
+symbol 0023 gx GLOBAL NOTYPE vis=0 .data 00000046 0
+symbol 0024 jx WEAK NOTYPE vis=0 .text 00000006 0
+symbol 0025 gord GLOBAL NOTYPE vis=0 .data 0000007a 0
+symbol 0026 gbetween GLOBAL NOTYPE vis=0 .data 00000076 0
+symtab locals-first=yes

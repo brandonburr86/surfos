@@ -1,0 +1,19 @@
+# The kept corpus: NAME.s and what GNU as made of it, NAME.expect (oracle.py writes both lists).
+# crt0 is user/libsurf/crt0.S itself.
+forms
+addr
+imm
+regs
+syntax
+sections
+relax
+assign
+crt0
+gcc-crash
+gcc-du
+gcc-fputest
+gcc-libtest
+gcc-nc
+gcc-paste
+gcc-sh
+gcc-wdemo

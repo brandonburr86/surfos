@@ -268,6 +268,28 @@ $(BUILD)/user/bin/nm: $(addprefix $(BUILD)/user/cc/ld/,nmmain.o nmlist.o archive
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) \
 	    $(addprefix $(BUILD)/user/cc/ld/,nmmain.o nmlist.o archive.o elfread.o tc_tcbuf.o $(TCLD_IO)) $(USER_LIB)
 -include $(TCLD_OBJ:.o=.d)
+USER_PROGS  += as            # 11/22/26 (the C toolchain, track as): the assembler, user/cc/as/
+# as, AT&T i386 assembly into ELF32 objects (11/22/26, the C toolchain's track as: docs/superpowers/plans/
+# 2026-11-22-c-toolchain-as.md). user/cc/as/ is the stage as a library, as_run() of user/cc/tc.h, with no system call
+# in it, and main.c the program; tcbuf.c and tcfile.c are the toolchain's shared pieces, built here into objects of
+# as's own. The host builds are by unittest-tc-as, below.
+TC_AS_SRC     = $(wildcard user/cc/as/*.c)
+TC_AS_LIB     = $(filter-out user/cc/as/main.c,$(TC_AS_SRC)) user/cc/tcbuf.c
+TC_AS_OBJ     = $(TC_AS_SRC:user/cc/as/%.c=$(BUILD)/user/cc/as/%.o) $(BUILD)/user/cc/as/tc_tcbuf.o \
+                $(BUILD)/user/cc/as/tc_tcfile.o
+$(BUILD)/user/cc/as/%.o: user/cc/as/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/cc/as/tc_%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/as: $(TC_AS_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(TC_AS_OBJ) $(USER_LIB)
+-include $(TC_AS_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -1773,6 +1795,31 @@ $(TCLD_STAMP): FORCE
 endif
 endif
 # (the end of TC_LD's block: tests/host/ld/oracle.py runs these lines in a makefile of its own)
+
+# 11/22/26 (the C toolchain, track as)
+# The assembler on the host. $(BUILD)/host/tc/as is SurfOS's as from the same source and the same main (TC_HOST picks
+# only the host's way of replacing a file): the toolchain's harness and the other tracks' tests find it there.
+# test_as drives as_run() from memory: GNU as's bytes for the corpus are kept in tests/host/as/, so it checks them on
+# a Mac too. oracle.py runs GNU as, objdump and readelf themselves on the corpus and on GCC's output of user/bin
+# where they exist (the devenv's Docker image), and says that it skips where they do not. No sanitizers here (a
+# 32-bit sanitizer binary hangs in the Docker image): test_as.c's header says how to run them on the Mac.
+# make tc-as-fixtures writes the corpus and GNU's dumps afresh into $(BUILD)/tc-as-fixtures, to copy over
+# tests/host/as/ after a change to gen.py or to the corpus.
+$(BUILD)/host/tc/as: $(TC_AS_SRC) user/cc/tcbuf.c user/cc/tcfile.c user/cc/tc.h user/cc/as/as.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -DTC_HOST $(TC_AS_SRC) user/cc/tcbuf.c user/cc/tcfile.c -o $@
+$(BUILD)/host/test_as: tests/host/test_as.c $(TC_AS_LIB) user/cc/tc.h user/cc/as/as.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -Iuser/cc -Iuser/cc/as tests/host/test_as.c $(TC_AS_LIB) -o $@
+unittest: unittest-tc-as
+.PHONY: unittest-tc-as tc-as-fixtures
+unittest-tc-as: $(BUILD)/host/test_as $(BUILD)/host/tc/as
+	$(BUILD)/host/test_as
+	$(PYTHON) tests/host/as/oracle.py --as $(BUILD)/host/tc/as --test $(BUILD)/host/test_as
+tc-as-fixtures: $(BUILD)/host/test_as $(BUILD)/host/tc/as
+	$(PYTHON) tests/host/as/oracle.py --as $(BUILD)/host/tc/as --test $(BUILD)/host/test_as --update $(BUILD)/tc-as-fixtures
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \

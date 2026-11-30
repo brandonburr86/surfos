@@ -2042,6 +2042,28 @@ SMOKE = [
       ('rm /hda1/LDT /hda1/LDT2 /hda1/NEW.A /hda1/say.o /hda1/unused.o; ls /hda1 | grep -c -i "tmp$"; echo no leftovers',
        ['\r\n0\r\n', 'no leftovers\r\n', shown('SURF \u224b> ')]),
       ('exit', [])]),
+    # 11/22/26 (the C toolchain, track as): as on SurfOS. A text from a file and from a pipe into ELF32 objects on FAT,
+    # the first instructions' bytes right after the header (an immediate, a call left to the linker, a jump back made
+    # short), mistakes said with their lines and status 1 and no object, a file that was there kept when the new text is
+    # wrong, nothing left beside the object by its saving, a wrong command line and a file that is not there
+    ('surfsh', [shown('SURF \u224b> ')],
+     [('echo tc-as', ['tc-as\r\n', shown('SURF \u224b> ')]),
+      ("printf '\\t.text\\n\\t.globl f\\nf:\\tmovl $0x12345678, %%eax\\n\\tcall g\\n1:\\tjmp 1b\\n\\tret\\n' > /hda1/T.S; "
+       "as -o /hda1/T.O /hda1/T.S; echo status $?", ['status 0', shown('SURF \u224b> ')]),
+      ('file /hda1/T.O; od -A n -t x1 -j 52 -N 13 /hda1/T.O',
+       ['/hda1/T.O: ELF 32-bit LSB relocatable, Intel 80386\r\n', 'b8 78 56 34 12 e8 fc ff ff ff eb fe c3', shown('SURF \u224b> ')]),
+      ("printf 'f:\\tret\\n' | as -o /hda1/T2.O; echo status $?; file /hda1/T2.O",
+       ['status 0', '/hda1/T2.O: ELF 32-bit LSB relocatable', shown('SURF \u224b> ')]),
+      ("printf 'nop\\nbogus %%eax\\nmovl %%eax\\n' | as -o /hda1/T3.O -; echo status $?; test -e /hda1/T3.O || echo no-object",
+       ["standard input:2: error: `bogus' is not an instruction", "standard input:3: error: `movl' does not take these operands",
+        'status 1', 'no-object', shown('SURF \u224b> ')]),
+      ("printf 'incl (%%eax)\\ninc (%%eax)\\n' > /hda1/T.S; as -o /hda1/T.O /hda1/T.S; echo status $?; file /hda1/T.O",
+       ["/hda1/T.S:2: error: `inc' needs a size suffix", 'status 1', '/hda1/T.O: ELF 32-bit LSB relocatable',
+        shown('SURF \u224b> ')]),
+      ('as -q; echo status $?; as /hda1/NONE.S; echo status $?; test -e /hda1/T.O.tmp || test -e /hda1/T3.O.tmp || echo none-left',
+       ['usage: as [-o out.o]', 'status 2', 'as: /hda1/NONE.S: ', 'status 2', 'none-left', shown('SURF \u224b> ')]),
+      ('rm /hda1/T.S /hda1/T.O /hda1/T2.O; echo status $?', ['status 0', shown('SURF \u224b> ')]),
+      ('exit', [])]),
     # 10/25/26 (the filters, user/bin): sort and its -u -n -r, tr's ranges, -d and -s, uniq -c, seq and tail -n, grep's
     # patterns and -i -n -v -c -F (status 1 when nothing matches), tee into a file, and dmesg through grep and head
     ('surfsh', [shown('SURF \u224b> ')],
