@@ -2,7 +2,7 @@ libtest - checks of the C library's text, numbers and commands
 
 SYNOPSIS
     libtest regex | numbers | math | getopt | system | popen | closed
-    libtest order | all
+    libtest order | setjmp | all
 
 DESCRIPTION
     A test program for what the command-line tools lean on in libsurf:
@@ -14,7 +14,8 @@ DESCRIPTION
     libtest math works out a fingerprint of many results, which must be
     the same bits here as on the machine that built SurfOS. libtest
     popen needs a disk mounted on /hda1. libtest order prints around a
-    command, to see through a pipe that the order is kept.
+    command, to see through a pipe that the order is kept. libtest
+    setjmp checks setjmp and longjmp, which only a running program can.
 
 SEE ALSO
     regex

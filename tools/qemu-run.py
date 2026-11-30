@@ -1997,6 +1997,19 @@ SMOKE = [
       ('get cut.bin CUT.BIN\nquit', [re.compile(rb'the data connection: |cut\.bin: 426 cut'), '221 bye', re.compile(rb'\[exit status [12]\]'), PROMPT]),
       (net_ftp_result, ['No such file', '\r\n0\r\n', '\r\nnet-ftp-ok\r\n', PROMPT]),
       ('exit', [])]),
+    # 11/22/26 (the C toolchain, track rt), stage 1: libsurf's setjmp() and longjmp() (libtest setjmp: only a running
+    # program can show them), and what a program built on SurfOS is compiled and linked against is in the initrd:
+    # the headers, libsurf.a, crt0.o, libcc.a and libm.a (11/25/26: empty, for -lm), the first program to build and
+    # its makefile
+    ('surfsh', [shown('SURF ≋> ')],
+     [('echo tc-rt', ['tc-rt\r\n', shown('SURF ≋> ')]),
+      ('libtest setjmp', ['LIBTEST setjmp PASS', shown('SURF ≋> ')]),
+      ('ls /initrd/lib', ['crt0.o', 'libcc.a', 'libm.a', 'libsurf.a', shown('SURF ≋> ')]),
+      ('grep "^#define _S" /initrd/include/setjmp.h /initrd/include/sys/stat.h',
+       ['#define _SETJMP_H', '#define _SYS_STAT_H', shown('SURF ≋> ')]),
+      ('grep Hello /initrd/share/cc/hello.c; grep "^hello" /initrd/share/cc/Makefile',
+       ['printf("Hello from a program built on SurfOS.', 'hello: hello.o', 'hello.o: hello.c', shown('SURF ≋> ')]),
+      ('exit', [])]),
     # 10/25/26 (the filters, user/bin): sort and its -u -n -r, tr's ranges, -d and -s, uniq -c, seq and tail -n, grep's
     # patterns and -i -n -v -c -F (status 1 when nothing matches), tee into a file, and dmesg through grep and head
     ('surfsh', [shown('SURF \u224b> ')],

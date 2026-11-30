@@ -1,0 +1,4 @@
+#!/bin/sh
+# GNU's assembler under the name and the arguments of SurfOS's as (tests/cc/gnu/README).
+#     as -o out.o in.s
+exec as --32 "$@"

@@ -15,12 +15,17 @@
                                                       FAT32 partition holding /surfos-dev/surfos.bin and
                                                       /surfos-dev/initrd.tar, which GRUB's development entry
                                                       boots (tools/qemu-usb.py's devloop scenario)
+    tools/mkimage.py headers DEST SRC                  (11/22/26, the C toolchain) the headers of SRC (user/include)
+                                                      copied to DEST so that they stand by themselves, for the
+                                                      initrd's /initrd/include: a header that only passes on to
+                                                      a file outside SRC gets that file's text in its place
 
 Needs python3 and mtools (mformat, mmd, mcopy) for the disk images, and dosfstools (mkfs.fat) for the
 foreign one. The data stick needs nothing else: make_fat32() below writes FAT32 itself.
 """
 import datetime
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -366,8 +371,105 @@ def make_devstick(out, kernel, initrd, size_mb=512):
     return info
 
 
+# ---- 11/22/26 (the C toolchain, track rt): the headers a program built on SurfOS is compiled against ----------
+#
+# user/include is what the Makefile gives GCC, and twelve of its headers are one line: user/include/surfos/win.h is
+# #include "../../../include/surfos/win.h", the kernel's own file, which the kernel and the programs must agree on.
+# In the initrd there is no kernel tree beside /initrd/include, so the copy made here takes the text of such a file
+# in place of the line that names it. Whatever the copy includes must then be inside the copy: the build fails
+# otherwise, with the file and the name, rather than leave a header on SurfOS that cannot be compiled.
+
+INCLUDE_LINE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*(["<])([^">\n]+)[">]')
+
+
+def in_comment_after(line, inside):
+    """is the end of this line inside a /* */ comment, given whether its start was? A // comment and a string or
+    character constant hide a /* that stands in them."""
+    i, n = 0, len(line)
+    while i < n:
+        if inside:
+            j = line.find(b'*/', i)
+            if j < 0:
+                return True
+            inside, i = False, j + 2
+        elif line[i:i + 1] in (b'"', b"'"):
+            quote = line[i:i + 1]
+            i += 1
+            while i < n and line[i:i + 1] != quote:
+                i += 2 if line[i:i + 1] == b'\\' else 1
+            i += 1
+        elif line[i:i + 2] == b'//':
+            return False
+        elif line[i:i + 2] == b'/*':
+            inside, i = True, i + 2
+        else:
+            i += 1
+    return inside
+
+
+def include_lines(text):
+    """(line, what an #include on it names or None) for each line of a header; a line that begins inside a
+    comment names nothing, whatever it looks like"""
+    inside = False
+    for line in text.splitlines(keepends=True):
+        yield line, None if inside else INCLUDE_LINE.match(line)
+        inside = in_comment_after(line, inside)
+
+
+def header_text(path, src, depth=0):
+    """a header's bytes, with every quoted include of a file outside src replaced by that file's own. The text put
+    in ends its last line, whether the file did or not: what follows in the header starts a line of its own."""
+    if depth > 8:
+        sys.exit(f'{path}: includes nested too deep')
+    with open(path, 'rb') as f:
+        text = f.read()
+    out = []
+    for line, m in include_lines(text):
+        if m and m.group(1) == b'"':
+            target = os.path.normpath(os.path.join(os.path.dirname(path), m.group(2).decode()))
+            if os.path.commonpath([src, target]) != src:
+                if not os.path.isfile(target):
+                    sys.exit(f'{path}: "{m.group(2).decode()}" is not there')
+                inner = header_text(target, src, depth + 1)
+                out.append(inner if inner.endswith(b'\n') or not inner else inner + b'\n')
+                continue
+        out.append(line)
+    return b''.join(out)
+
+
+def make_headers(dest, src):
+    src, dest = os.path.abspath(src), os.path.abspath(dest)
+    count = 0
+    for root, dirs, names in os.walk(src):
+        dirs.sort()
+        to = os.path.normpath(os.path.join(dest, os.path.relpath(root, src)))
+        os.makedirs(to, exist_ok=True)
+        for n in sorted(names):
+            if n.startswith('.'):
+                continue                                    # a .DS_Store is no header
+            with open(os.path.join(to, n), 'wb') as f:
+                f.write(header_text(os.path.join(root, n), src))
+            count += 1
+    # nothing in the copy may ask for a file that is not in it
+    for root, dirs, names in os.walk(dest):
+        for n in names:
+            path = os.path.join(root, n)
+            with open(path, 'rb') as f:
+                for line, m in include_lines(f.read()):
+                    if not m:
+                        continue
+                    name = m.group(2).decode()
+                    places = [dest] if m.group(1) == b'<' else [root, dest]
+                    found = [os.path.normpath(os.path.join(p, name)) for p in places]
+                    if not any(os.path.isfile(t) and os.path.commonpath([dest, t]) == dest for t in found):
+                        sys.exit(f'{os.path.relpath(path, dest)}: the copy has no {name} for it to include')
+    print(f"{dest}: {count} headers from {os.path.relpath(src)}/")
+
+
 def main(argv):
-    if len(argv) >= 4 and argv[1] == 'disk':
+    if len(argv) == 4 and argv[1] == 'headers':
+        make_headers(argv[2], argv[3])
+    elif len(argv) >= 4 and argv[1] == 'disk':
         make_disk(argv[2], int(argv[3]), argv[4:])
     elif len(argv) == 4 and argv[1] == 'initrd':
         make_initrd(argv[2], argv[3])

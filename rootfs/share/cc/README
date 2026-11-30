@@ -1,0 +1,20 @@
+Building C programs on SurfOS
+
+This folder holds a first program to build (hello.c) and a makefile for it. /initrd cannot be
+written, so copy the folder to a disk and build in the copy (a mounted stick, /usb1p1 here):
+
+    cp -r /initrd/share/cc /usb1p1/cc
+    cd /usb1p1/cc
+    cc hello.c -o hello         or: make
+    ./hello
+
+What a program is built against is in the initrd:
+
+    /initrd/include     the C library's headers (stdio.h, stdlib.h, string.h, math.h, ...), and
+                        SurfOS's own (surf.h, gui.h, gk.h, surfos/)
+    /initrd/lib         crt0.o, which starts a program; libsurf.a, the C library; libcc.a, what
+                        the compiler's code calls (the division of 64-bit numbers); libm.a
+
+The mathematical functions (math.h) are in libsurf.a, which every program is linked with: a
+program needs no -lm for them. libm.a is there, with nothing in it, so that -lm is accepted:
+makefiles written for other systems say it.

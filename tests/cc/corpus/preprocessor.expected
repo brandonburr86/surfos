@@ -1,0 +1,18 @@
+11 22 9 5
+a + b|TEN|11|"quoted \\ text" 'c'
+spaces are squeezed|(11 + 11)|xy
+5 7 43 110
+25 3 4
+show: 5 and text
+show: 1
+7 3
+30 11 3 606 6
+6 2000 6
+1 2 2 1 1
+4 12 2 a four-sided shape
+main 1 98
+1000
+2000 another-name.c
+1 1 1
+12
+[status 0]

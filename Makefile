@@ -192,6 +192,49 @@ $(BUILD)/user/bin/wcode: $(WCODE_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(WCODE_OBJ) $(USER_LIB)
 -include $(WCODE_OBJ:.o=.d)
 USER_PROGS  += wkit          # 11/05/26 (the desktop applications, track kit): every widget of libgui's toolkit
+# 11/22/26 (the C toolchain, track rt): libcc.a, the compiler's run-time library (user/cc/rt/): the 64-bit divisions,
+# which cc1 and GCC both call by libgcc's names. Built by GCC for now, and written in the language cc1 takes. It is
+# made beside libsurf.a and crt0.o: build/O<level>/user/lib/ holds what a program is linked against.
+TC_RT_SRC     = $(wildcard user/cc/rt/*.c)
+TC_RT_OBJ     = $(TC_RT_SRC:user/cc/rt/%.c=$(BUILD)/user/cc/rt/%.o)
+USER_LIBCC    = $(BUILD)/user/lib/libcc.a
+$(BUILD)/user/cc/rt/%.o: user/cc/rt/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(USER_LIBCC): $(TC_RT_OBJ)
+	@mkdir -p $(dir $@)
+	@echo "AR   $@"
+	$(Q)rm -f $@ && $(AR) rcs $@ $(TC_RT_OBJ)
+-include $(TC_RT_OBJ:.o=.d)
+# 11/22/26 (the C toolchain, track rt): setjmp() and longjmp() (setjmp.h) are an assembly file among libsurf's objects,
+# which the wildcard of .c files above does not find
+USER_LIB_OBJ += $(BUILD)/user/lib/user/libsurf/setjmp.o
+$(BUILD)/user/lib/user/libsurf/setjmp.o: user/libsurf/setjmp.S
+	@mkdir -p $(dir $@)
+	@echo "UAS  $<"
+	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
+# 11/22/26 (the C toolchain, track rt): the sysroot, what a program built on SurfOS is compiled and linked against,
+# in both initrds (initrd_sysroot, in their rules below): /initrd/include, all of user/include made to stand by itself
+# (tools/mkimage.py headers: a header that only passes on to the kernel's own file gets its text), and /initrd/lib:
+# libsurf.a, crt0.o and libcc.a without GCC's debug information, which SurfOS's toolchain neither reads nor writes
+# and which is more than half their bytes. A copy is stripped; the build's own files keep theirs. The first program
+# to build there and its makefile are rootfs/share/cc/. 11/25/26: and libm.a, an archive with nothing in it: the
+# mathematical functions are in libsurf.a, and every makefile written for another system says -lm, which cc must
+# find a library for (rootfs/share/cc/README).
+OBJCOPY       = objcopy
+USER_LIBM     = $(BUILD)/user/lib/libm.a
+SYSROOT_LIBS  = $(USER_LIB) $(USER_CRT0) $(USER_LIBCC)
+SYSROOT_FILES = $(SYSROOT_LIBS) $(USER_LIBM) $(shell find user/include -type f 2>/dev/null)
+define initrd_sysroot
+mkdir -p $(1)/lib && $(PYTHON) tools/mkimage.py headers $(1)/include user/include > /dev/null && \
+for f in $(SYSROOT_LIBS); do $(OBJCOPY) --strip-debug $$f $(1)/lib/$$(basename $$f) || exit 1; done && \
+cp $(USER_LIBM) $(1)/lib/
+endef
+$(USER_LIBM):
+	@mkdir -p $(dir $@)
+	@echo "AR   $@"
+	$(Q)rm -f $@ && $(AR) rcs $@
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -417,10 +460,11 @@ define initrd_licenses
 mkdir -p $(1)/licenses && cp third_party/mbedtls/LICENSE $(1)/licenses/mbedtls.txt
 endef
 
-$(INITRD): $(ROOTFS_FILES) $(USER_BINS) tools/mkimage.py FORCE | $(IMAGES)
+$(INITRD): $(ROOTFS_FILES) $(USER_BINS) $(SYSROOT_FILES) tools/mkimage.py FORCE | $(IMAGES)
 	@echo "IMG  $@"
 	$(Q)rm -rf $(IMAGES)/initrd && mkdir -p $(IMAGES)/initrd/bin && cp -r rootfs/. $(IMAGES)/initrd/ && cp $(USER_BINS) $(IMAGES)/initrd/bin/
 	$(Q)$(call initrd_licenses,$(IMAGES)/initrd)
+	$(Q)$(call initrd_sysroot,$(IMAGES)/initrd)
 	$(Q)$(PYTHON) tools/mkimage.py initrd $@ $(IMAGES)/initrd --build-id $(BUILD_REV)
 
 # ---- user programs --------------------------------------------------------------------
@@ -568,11 +612,12 @@ SURFOS_REV   ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknow
 SURFOS_DIRTY ?= $(shell git rev-parse --git-dir >/dev/null 2>&1 && { test -z "$$(git status --porcelain 2>/dev/null)" && echo no || echo yes; } || echo unknown)
 OVMF_ARGS    = $(if $(OVMF_CODE),--ovmf-code $(OVMF_CODE)) $(if $(OVMF_VARS),--ovmf-vars $(OVMF_VARS))
 
-$(USB_INITRD): $(ROOTFS_FILES) $(USER_BINS) tools/mkimage.py FORCE
+$(USB_INITRD): $(ROOTFS_FILES) $(USER_BINS) $(SYSROOT_FILES) tools/mkimage.py FORCE
 	@echo "IMG  $@"
 	$(Q)rm -rf $(BUILD)/initrd && mkdir -p $(BUILD)/initrd/bin && cp -r rootfs/. $(BUILD)/initrd/ && cp $(USER_BINS) $(BUILD)/initrd/bin/
 	$(Q)$(call initrd_firmware,$(BUILD)/initrd)
 	$(Q)$(call initrd_licenses,$(BUILD)/initrd)
+	$(Q)$(call initrd_sysroot,$(BUILD)/initrd)
 	$(Q)$(PYTHON) tools/mkimage.py initrd $@ $(BUILD)/initrd --build-id $(BUILD_REV)
 
 usb-image: $(KERNEL) $(USB_INITRD) boot/grub-usb.cfg boot/grub-usb-bootstrap.cfg tools/mkusb.py
@@ -1526,6 +1571,96 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 	$(BUILD)/host/test_wcode
 	$(BUILD)/host/test_wcode_save
 	$(BUILD)/host/test_wcode_win
+
+# 11/22/26 (the C toolchain, track rt): libcc.a's divisions against the host's own (test_libcc). The functions are
+# compiled under other names: on a 32-bit host the compiler's / is itself a call to __udivdi3, which must reach the
+# host's library and not the code under test.
+TC_RT_NAMES   = -D__udivmoddi4=cc_udivmoddi4 -D__divmoddi4=cc_divmoddi4 -D__udivdi3=cc_udivdi3 -D__umoddi3=cc_umoddi3 \
+                -D__divdi3=cc_divdi3 -D__moddi3=cc_moddi3
+$(BUILD)/host/test_libcc: tests/host/test_libcc.c $(TC_RT_SRC) user/cc/rt/libcc.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -Iuser/cc/rt $(TC_RT_NAMES) tests/host/test_libcc.c $(TC_RT_SRC) -o $@
+unittest: unittest-tc-rt
+.PHONY: unittest-tc-rt
+unittest-tc-rt: $(BUILD)/host/test_libcc
+	$(BUILD)/host/test_libcc
+
+# 11/22/26 (the C toolchain, track rt): the sysroot's headers stand by themselves: every one of them through a
+# preprocessor that is given the copy and nothing else (tests/cc/test_sysroot.py)
+unittest-tc-rt: unittest-tc-rt-sysroot
+.PHONY: unittest-tc-rt-sysroot
+unittest-tc-rt-sysroot:
+	HOSTCC="$(HOSTCC)" SYSROOT_LIBM="$(TC_RT_LIBM)" $(PYTHON) tests/cc/test_sysroot.py
+# 11/25/26: the test looks at the sysroot's libm.a where the build's ar is GNU's (the Mac's makes no archive without
+# a member, and the sysroot is never built there)
+TC_RT_LIBM    = $(if $(filter Linux,$(shell uname -s)),$(USER_LIBM))
+unittest-tc-rt-sysroot: $(TC_RT_LIBM)
+
+# 11/22/26 (the C toolchain, track rt): the corpus of tests/cc/ through its harness, tests/cc/run.py (tests/cc/README
+# says what a test is and how its expected output is made). It runs where i386 Linux programs do (the build's
+# Docker container): libsurf on the Linux shim of tests/cc/linuxrt/ (libsurf.a with the shim's syscalls.o in the
+# place of its own, which must define every name the real one does), the shim's own check (SurfOS's limits kept:
+# 16 descriptors, 128 MB, 4 MB of stack, which "selftest stack" must not outlive; setjmp's registers; libcc.a's six
+# functions linked without libgcc), then every test three times: by GCC against glibc, whose output must be what
+# the corpus keeps and the same under GCC's checks for undefined behaviour, and through the harness with GNU's
+# tools standing in for the toolchain's (tests/cc/gnu/), at -O0 and at -O2. On the Mac it says that it is skipped.
+# make test-tc-rt-surfos runs the corpus on SurfOS in QEMU instead, against the headers and libraries as the
+# initrd has them (a boot; not part of unittest or test-all).
+TC_I386      := $(if $(HOST32),$(shell uname -sm | grep -Eq '^Linux (x86_64|i[3-6]86)$$' && echo yes))
+TC_LINUXRT    = $(BUILD)/host/tc/linuxrt
+TC_LINUXRT_LIBS = $(TC_LINUXRT)/crt0.o $(TC_LINUXRT)/libsurf.a $(TC_LINUXRT)/libcc.a $(TC_LINUXRT)/libm.a
+$(TC_LINUXRT)/%.o: tests/cc/linuxrt/%.S
+	@mkdir -p $(dir $@)
+	@echo "UAS  $<"
+	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
+$(TC_LINUXRT)/%.o: tests/cc/linuxrt/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(TC_LINUXRT)/libsurf.a: $(USER_LIB) $(TC_LINUXRT)/syscalls.o
+	@echo "AR   $@"
+	$(Q)$(NM) -g --defined-only $(BUILD)/user/lib/user/libsurf/syscalls.o | sed 's/.* //' | sort > $(TC_LINUXRT)/names.surfos
+	$(Q)$(NM) -g --defined-only $(TC_LINUXRT)/syscalls.o | sed 's/.* //' | sort > $(TC_LINUXRT)/names.linux
+	$(Q)missing="$$(comm -23 $(TC_LINUXRT)/names.surfos $(TC_LINUXRT)/names.linux | tr '\n' ' ')"; test -z "$$missing" \
+		|| { echo "tests/cc/linuxrt/syscalls.c does not define what user/libsurf/syscalls.c does: $$missing"; exit 1; }
+	$(Q)cp $(USER_LIB) $@.new && $(AR) d $@.new syscalls.o && $(AR) rs $@.new $(TC_LINUXRT)/syscalls.o && mv $@.new $@
+$(TC_LINUXRT)/libcc.a: $(USER_LIBCC)
+	@mkdir -p $(dir $@)
+	$(Q)cp $< $@
+$(TC_LINUXRT)/libm.a: $(USER_LIBM)
+	@mkdir -p $(dir $@)
+	$(Q)cp $< $@
+$(TC_LINUXRT)/selftest: $(TC_LINUXRT)/selftest.o $(TC_LINUXRT)/regs.o $(TC_LINUXRT_LIBS) user/user.ld
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(TC_LINUXRT)/crt0.o $(TC_LINUXRT)/selftest.o \
+		$(TC_LINUXRT)/regs.o $(TC_LINUXRT)/libsurf.a $(TC_LINUXRT)/libcc.a
+-include $(wildcard $(TC_LINUXRT)/*.d)
+unittest-tc-rt: unittest-tc-rt-corpus
+.PHONY: unittest-tc-rt-corpus test-tc-rt-surfos tc-rt-expected
+ifeq ($(TC_I386),yes)
+unittest-tc-rt-corpus: $(TC_LINUXRT)/selftest $(TC_LINUXRT_LIBS)
+	@mkdir -p $(TC_LINUXRT)/run
+	cd $(TC_LINUXRT)/run && { LINUXRT_WORD=seen ../selftest one "two words" < /dev/null > ../selftest.out; echo "[status $$?]" >> ../selftest.out; }
+	@cat $(TC_LINUXRT)/selftest.out
+	@grep -q '^LINUXRT PASS$$' $(TC_LINUXRT)/selftest.out && grep -q '^\[status 0\]$$' $(TC_LINUXRT)/selftest.out
+	@cd $(TC_LINUXRT)/run && { ../selftest stack > ../selftest-stack.out 2>&1; test $$? -ge 128; } \
+		&& echo "selftest stack: ended by the 4 MB limit, as on SurfOS" \
+		|| { echo "selftest stack: 6 MB of stack did not end the program"; cat ../selftest-stack.out; exit 1; }
+	$(PYTHON) tests/cc/run.py --oracle check --build $(BUILD)
+	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode linux --build $(BUILD)
+	TC_GNU_O=2 $(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode linux --build $(BUILD)
+else
+unittest-tc-rt-corpus:
+	@echo "unittest-tc-rt: the Linux shim and the corpus of tests/cc are skipped: this host cannot build and run i386 Linux programs (in Docker: devenv/build.sh unittest)"
+endif
+# after a new test: its expected output from GCC and glibc, written into tests/cc/corpus/ (in Docker, whose export
+# has it: copy build/docker/tests/cc/corpus/NAME.expected into the tree)
+tc-rt-expected: $(TC_LINUXRT_LIBS)
+	$(PYTHON) tests/cc/run.py --oracle write --build $(BUILD)
+test-tc-rt-surfos: $(KERNEL) images
+	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode surfos --build $(BUILD) --qemu $(QEMU) --initrd $(INITRD) --disk $(DISKIMG) \
+		--lib $(IMAGES)/initrd/lib --include $(IMAGES)/initrd/include
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \

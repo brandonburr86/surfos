@@ -1,0 +1,10 @@
+the first line
+upper case
+add 5
+add -12
+add 1000000
+not a number here
+a line that is longer than the forty bytes the program reads at a time, by some way
+
+add 7
+the last line has no newline: add

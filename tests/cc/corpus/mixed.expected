@@ -1,0 +1,43 @@
+to gcc, integers: 65 -128 255 -32768 65535 -21 4294967275 -2100000000 1
+to gcc, wide: -12884901891 f000000000000009 0.75 -0.625 0.5 456789
+to gcc, at once: 0.875 0.5 -4294967297 1
+to gcc, small structures: A | BC | CDE | -4000 | FJ | 8 -8 | 1.5 | -0.75 | 0.625 | -70000000000
+to gcc, mix: 6 6.5 600 6597069766656 1.5
+to gcc, large: 3 defghijklmno 4.5 3000000021 59
+to gcc, a member of a result: 9000000063 2.5 S
+to gcc, bit-fields: 5 5 2849 1 -385 | F 5000 1048570 -5
+to gcc, integer arguments: 11999879620 60129739243
+to gcc, wide arguments: 4214288.75
+to gcc, structure arguments: 92502976746093.12
+to gcc, bit-field arguments: 9465848
+to gcc, bit-fields there and back: 0 -5 2850 0 -485
+to gcc, a large one there and back: 15 Zghijk 15 5000000025
+to gcc, pointers: 103 606
+to gcc, a list: 0 -5 36
+to gcc, a list of every kind: 3306534885796.250
+to gcc, a list read on the other side: -3298534883305.750
+to gcc, the promotions in a list: 4.250
+to gcc, functions: 10 19 7 1
+to gcc, a function that returns a structure, called there: 6 5000000035
+from gcc, integers: 65 -128 255 -32768 65535 -21 4294967275 -2100000000 1
+from gcc, wide: -12884901891 f000000000000009 0.75 -0.625 0.5 456789
+from gcc, at once: 0.875 0.5 -4294967297 1
+from gcc, small structures: A | BC | CDE | -4000 | FJ | 8 -8 | 1.5 | -0.75 | 0.625 | -70000000000
+from gcc, mix: 6 6.5 600 6597069766656 1.5
+from gcc, large: 3 defghijklmno 4.5 3000000021 59
+from gcc, a member of a result: 9000000063 2.5 S
+from gcc, bit-fields: 5 5 2849 1 -385 | F 5000 1048570 -5
+from gcc, integer arguments: 11999879620 60129739243
+from gcc, wide arguments: 4214288.75
+from gcc, structure arguments: 92502976746093.12
+from gcc, bit-field arguments: 9465848
+from gcc, bit-fields there and back: 0 -5 2850 0 -485
+from gcc, a large one there and back: 15 Zghijk 15 5000000025
+from gcc, pointers: 103 606
+from gcc, a list: 0 -5 36
+from gcc, a list of every kind: 3306534885796.250
+from gcc, a list read on the other side: -3298534883305.750
+from gcc, the promotions in a list: 4.250
+from gcc, functions: 10 19 7 1
+from gcc, a function that returns a structure, called there: 6 5000000035
+[status 0]

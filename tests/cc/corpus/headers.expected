@@ -1,0 +1,23 @@
+named: 29
+kernel structures: 40 116 268 176 8 32 8 48 32 28
+windows: 88 16 20 16 8 72 8 604 136
+more: 112 24 16 24 640
+fcntl: 0 241 400 80 10000
+errno: 2 17 24 38 34
+limits: 2147483647 4294967295 -128 256 255
+unistd: 0 1 2 0 1 2
+stdint: -9223372036854775808 18446744073709551615 ffffffff -128 8
+float: 2 24 53 64 1
+surfos: SurfOS 1.0 1 2 32 4096
+words: 1 2 7 5
+ctype: 1 0 Q
+crc32: cbf43926
+math: 9 1 1
+stdarg: 4321
+string: 12 No such file or directory
+regex: 0 2 6 5
+time: 1971-01-01 00:00:00 Fri 0
+cp437: 2 195 169 130
+stdlib: 5 -123
+offsets: 16 256
+[status 0]

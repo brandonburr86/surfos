@@ -1,0 +1,12 @@
+for: 335190
+while: 106 4
+break and continue: 21 5
+primes: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67 71
+goto: 22
+short circuit: 21101 after 11 calls
+truth: 7 0 2
+comma: 5 5 33
+else: 11 A B C (lucky) C F
+recursion: 6765 9 61 1 1 21 111
+bits: 32
+[status 0]

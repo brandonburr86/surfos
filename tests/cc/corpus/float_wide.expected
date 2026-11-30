@@ -1,0 +1,15 @@
+FLT_EVAL_METHOD 2
+one expression: 1e+308 3e+38
+in main: 1e+308
+assignment: inf
+cast: inf inf
+argument: inf
+return: inf inf
+sums: 9007199254740994 9007199254740992 9007199254740992
+compare: 1 1 0
+across a call: 1e+308 1e+308 1e+308
+thirteen deep: 5e+307 5e+307
+constants: 1 0 1 0 1 1
+float: inf 3e+38 1
+long double: 1
+[status 0]

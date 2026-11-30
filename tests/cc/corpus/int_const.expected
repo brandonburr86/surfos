@@ -1,0 +1,24 @@
+decimal: 4 8 8 8 8
+decimal: 1 1 1 1
+decimal: 1 8 -2147483648
+hex: 4 4 4 8 8 8
+hex: 1 0 0 1 1 0
+hex: 1 1 1 0
+octal: 511 8 4 4 8 0
+octal: 1 1 1
+suffix: 4 4 4 8 8 8 4 8
+suffix: 0 1 0 1 0 0
+suffix: 4 8 8 0
+suffix: 4294967295 4294967295 18446744073709551615 -9223372036854775808
+suffix: 0 1
+floating: 8 4 12 8 4
+floating: 1 1 0
+character: 4 97 0 -1 -1 127
+character: 10 39 34 92 65
+character: 1 1
+sizeof: 4 1 1 0
+sizeof: 0 7
+ptrdiff: 4 1 4
+arithmetic: 4294967296 0 4294967296 1
+arithmetic: 1 1
+[status 0]

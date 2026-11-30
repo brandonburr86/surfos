@@ -1,0 +1,9 @@
+blocks: 0 wrong
+calloc and realloc: 0 9371250
+a string doubled 6 times: 320 grows
+a megabyte: 130560
+list: 50 items, 0 out of order, first item4, last item19
+static: 3 10 20 30 0
+automatic: 10 10 10
+a deep stack: 419979
+[status 0]
