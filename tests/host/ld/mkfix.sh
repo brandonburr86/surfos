@@ -38,7 +38,8 @@ gcc -m32 -march=i486 -ffreestanding -fno-builtin -nostdlib -nostdinc -fno-pie -f
     -fno-asynchronous-unwind-tables -fcf-protection=none -O0 -c $SRC/m_strong.c -o $W/m_strong.o     # plain sections
 for f in start m_asm o_start o_body o_more c_body c_more e_got e_group n_start x_a x_b x_c x_d x_e x_f s_start s_say \
          x_pa x_pb x_z8 k_main k_def k_weak k_common k_user k_start b_tab \
-         q_main q_strfn q_kinds q_tn q_do q_df q_ab q_start q_tent q_def q_m3 q_f q_gap q_wx q_rz; do
+         q_main q_strfn q_kinds q_tn q_do q_df q_ab q_start q_tent q_def q_m3 q_f q_gap q_wx q_rz \
+         r_wn r_wu r_wd r_def r_xc r_xcu r_udef r_mr r_wref r_wdef r_m r_ifn r_u r_u2 r_u3 r_u4 r_al; do
     gcc $AF -c $SRC/$f.S -o $W/$f.o
 done
 gcc -m64 -ffreestanding -fno-pie -c $SRC/l_unused.c -o $W/e_x64.o               # an object for another machine
@@ -52,7 +53,11 @@ gcc -m64 -ffreestanding -fno-pie -c $SRC/l_unused.c -o $W/e_x64.o               
         && ar rcsD libk.a k_weak.o k_common.o k_def.o && ar rcsD libstart.a l_unused.o k_start.o \
         && ar rcsD libfn.a q_strfn.o && ar rcsD libkinds.a q_tn.o q_do.o q_df.o q_ab.o \
         && ar rcsD libdef.a q_def.o && ar rcsD libdf.a q_def.o q_f.o && ar rcsD libf.a q_f.o \
-        && ar rcsD libempty.a )
+        && ar rcsD libempty.a \
+        && ar rcsD libw1.a r_def.o r_xc.o && ar rcsD libw2.a r_def.o r_xcu.o r_udef.o && ar rcsD libw3.a r_xc.o r_def.o \
+        && ar rcsD libs1.a r_def.o r_wref.o r_xc.o && ar rcsD libs2.a r_wref.o r_def.o r_xc.o \
+        && ar rcsD libs3.a r_def.o r_wdef.o r_xc.o && ar rcsD libs4.a r_wdef.o r_def.o r_xc.o \
+        && ar rcsD libifn.a r_ifn.o )
 
 # what GNU's ld is given: the same files with the merge marks off
 mkdir $W/g
@@ -86,6 +91,17 @@ $LD -o $OUT/lib-late.gnu $G/q_start.o $G/q_tent.o $G/libdef.a
 $LD -o $OUT/lib-same.gnu $G/q_m3.o $G/libdf.a
 $LD -o $OUT/lib-before.gnu $G/q_m3.o $G/libdef.a $G/libf.a
 $LD -o $OUT/lib-empty.gnu $G/q_start.o $G/libempty.a                           # a library with nothing in it (libm.a)
+# a name that is new, weakly referred to or weakly defined when a library's member makes it a common symbol
+# (11/30/26): three rows by three libraries, and the weak name from the library's own member in four orders
+for row in n u d; do
+    for k in 1 2 3; do $LD -o $OUT/weak-$row$k.gnu $G/r_w$row.o $G/libw$k.a 2> /dev/null; done
+done
+for k in 1 2 3 4; do $LD -o $OUT/same-$k.gnu $G/r_mr.o $G/libs$k.a 2> /dev/null; done
+$LD -o $OUT/com-ifunc.gnu $G/r_m.o $G/libifn.a                                 # an indirect function is no data
+# common symbols under --gc-sections: only what something kept refers to
+$LD --gc-sections -o $OUT/gc-unused.gnu $G/r_u.o
+$LD --gc-sections -o $OUT/gc-commons.gnu $G/r_u4.o $G/r_u2.o $G/r_u3.o
+$LD -o $OUT/balign.gnu $G/r_al.o                                               # sh_addralign of a .bss at 0x...10
 # corners of the layout, each held to GNU's ld
 $LD -o $OUT/gap.gnu $G/q_gap.o                                                 # a hole of whole pages: two headers
 $LD -o $OUT/wcode.gnu $G/q_wx.o 2> /dev/null                                   # writable code: with the data

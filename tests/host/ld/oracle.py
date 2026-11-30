@@ -98,6 +98,26 @@ LINKS = [
     ('lib-same.gnu', [], ['q_m3.obj', 'libdf.lib'], False),
     ('lib-before.gnu', [], ['q_m3.obj', 'libdef.lib', 'libf.lib'], False),
     ('lib-empty.gnu', [], ['q_start.obj', 'libempty.lib'], False),
+    # a name that is new, weak or weakly defined when a library's member makes it common (three rows by three
+    # libraries), the weak name from the library's own member (four orders), an indirect function's member;
+    # common symbols under --gc-sections; sh_addralign of a .bss that starts at 0x...10
+    ('weak-n1.gnu', [], ['r_wn.obj', 'libw1.lib'], False),
+    ('weak-n2.gnu', [], ['r_wn.obj', 'libw2.lib'], False),
+    ('weak-n3.gnu', [], ['r_wn.obj', 'libw3.lib'], False),
+    ('weak-u1.gnu', [], ['r_wu.obj', 'libw1.lib'], False),
+    ('weak-u2.gnu', [], ['r_wu.obj', 'libw2.lib'], False),
+    ('weak-u3.gnu', [], ['r_wu.obj', 'libw3.lib'], False),
+    ('weak-d1.gnu', [], ['r_wd.obj', 'libw1.lib'], False),
+    ('weak-d2.gnu', [], ['r_wd.obj', 'libw2.lib'], False),
+    ('weak-d3.gnu', [], ['r_wd.obj', 'libw3.lib'], False),
+    ('same-1.gnu', [], ['r_mr.obj', 'libs1.lib'], False),
+    ('same-2.gnu', [], ['r_mr.obj', 'libs2.lib'], False),
+    ('same-3.gnu', [], ['r_mr.obj', 'libs3.lib'], False),
+    ('same-4.gnu', [], ['r_mr.obj', 'libs4.lib'], False),
+    ('com-ifunc.gnu', [], ['r_m.obj', 'libifn.lib'], False),
+    ('gc-unused.gnu', ['--gc-sections'], ['r_u.obj'], False),
+    ('gc-commons.gnu', ['--gc-sections'], ['r_u4.obj', 'r_u2.obj', 'r_u3.obj'], False),
+    ('balign.gnu', [], ['r_al.obj'], False),
     # the layout's corners: a hole of whole pages, writable code, read-only zeroes
     ('gap.gnu', [], ['q_gap.obj'], False),
     ('wcode.gnu', [], ['q_wx.obj'], False),

@@ -14,8 +14,10 @@ GNU's nm printed, and the programs GNU's ld linked from those objects with user/
     common symbols apart, which GNU orders by its hash table), the local symbols in GNU's order;
     among them a library's member taken for a common symbol when it defines it as data and never
     when it defines a function, a library that stands before the common symbol and gives nothing,
-    the start file taken from a library, symbols outside their sections, an empty aligned .bss
-    both ways GNU lays it out, a hole of whole pages, writable code, read-only zeroes;
+    a name that was weak before a library's member made it common (nine cells and four orders),
+    common symbols under --gc-sections, the start file taken from a library, symbols outside
+    their sections, an empty aligned .bss both ways GNU lays it out, a hole of whole pages,
+    writable code, read-only zeroes, each section header's alignment;
   - the shared symbols in the order the inputs first name them, whatever the entry is called;
   - the same bytes on every host: each output's checksum is a constant below, the same on the
     64-bit Mac and in the 32-bit build of the Docker image;
@@ -332,6 +334,23 @@ static const char *const lib_before[] = { "q_m3.obj", "libdef.lib", "libf.lib", 
 static const char *const lib_empty[] = { "q_start.obj", "libempty.lib", NULL };
 static const char *const gap_prog[] = { "q_gap.obj", NULL }, *const wcode_prog[] = { "q_wx.obj", NULL };
 static const char *const rozero_prog[] = { "q_rz.obj", NULL };
+static const char *const weak_n1_in[] = { "r_wn.obj", "libw1.lib", NULL };
+static const char *const weak_n2_in[] = { "r_wn.obj", "libw2.lib", NULL };
+static const char *const weak_n3_in[] = { "r_wn.obj", "libw3.lib", NULL };
+static const char *const weak_u1_in[] = { "r_wu.obj", "libw1.lib", NULL };
+static const char *const weak_u2_in[] = { "r_wu.obj", "libw2.lib", NULL };
+static const char *const weak_u3_in[] = { "r_wu.obj", "libw3.lib", NULL };
+static const char *const weak_d1_in[] = { "r_wd.obj", "libw1.lib", NULL };
+static const char *const weak_d2_in[] = { "r_wd.obj", "libw2.lib", NULL };
+static const char *const weak_d3_in[] = { "r_wd.obj", "libw3.lib", NULL };
+static const char *const same_1_in[] = { "r_mr.obj", "libs1.lib", NULL };
+static const char *const same_2_in[] = { "r_mr.obj", "libs2.lib", NULL };
+static const char *const same_3_in[] = { "r_mr.obj", "libs3.lib", NULL };
+static const char *const same_4_in[] = { "r_mr.obj", "libs4.lib", NULL };
+static const char *const com_ifunc_in[] = { "r_m.obj", "libifn.lib", NULL };
+static const char *const gc_unused_in[] = { "r_u.obj", NULL };
+static const char *const gc_commons_in[] = { "r_u4.obj", "r_u2.obj", "r_u3.obj", NULL };
+static const char *const balign_in[] = { "r_al.obj", NULL };
 static const char *const say_prog[] = { "s_start.obj", "s_main.obj", "libsay.lib", NULL };
 static const char *const hello[] = { "crt0.obj", "hello.obj", "libmini.lib", NULL };
 
@@ -398,6 +417,27 @@ static void test_links(void) {
     one_link("lib-same.gnu", lib_same, 0, 0, NULL, 0, 0xac2674c7ul);
     one_link("lib-before.gnu", lib_before, 0, 0, NULL, 0, 0xdd7fe334ul);
     one_link("lib-empty.gnu", lib_empty, 0, 0, NULL, 0, 0x9168a024ul);    /* an archive with nothing in it: libm.a */
+    /* a name that is new, weakly referred to or weakly defined when a library's member makes it a common symbol:
+       the nine cells and the four orders of test_weak_then_common() as GNU's ld linked them; an indirect function's
+       member; common symbols under --gc-sections; sh_addralign of a .bss whose start is aligned less than what
+       is in it (11/30/26) */
+    one_link("weak-n1.gnu", weak_n1_in, 0, 0, NULL, 0, 0xc32ed7d2ul);
+    one_link("weak-n2.gnu", weak_n2_in, 0, 0, NULL, 0, 0x24b36cc6ul);
+    one_link("weak-n3.gnu", weak_n3_in, 0, 0, NULL, 0, 0xc32ed7d2ul);
+    one_link("weak-u1.gnu", weak_u1_in, 0, 0, NULL, 0, 0x1a31a027ul);
+    one_link("weak-u2.gnu", weak_u2_in, 0, 0, NULL, 0, 0x915ec0c5ul);
+    one_link("weak-u3.gnu", weak_u3_in, 0, 0, NULL, 0, 0xe92d9db0ul);
+    one_link("weak-d1.gnu", weak_d1_in, 0, 0, NULL, 0, 0xb871a10eul);
+    one_link("weak-d2.gnu", weak_d2_in, 0, 0, NULL, 0, 0x7ab34d42ul);
+    one_link("weak-d3.gnu", weak_d3_in, 0, 0, NULL, 0, 0x3fdbed5bul);
+    one_link("same-1.gnu", same_1_in, 0, 0, NULL, 0, 0x7ef12b54ul);
+    one_link("same-2.gnu", same_2_in, 0, 0, NULL, 0, 0x7ef12b54ul);
+    one_link("same-3.gnu", same_3_in, 0, 0, NULL, 0, 0xf8454b2cul);
+    one_link("same-4.gnu", same_4_in, 0, 0, NULL, 0, 0xf8454b2cul);
+    one_link("com-ifunc.gnu", com_ifunc_in, 0, 0, NULL, 0, 0xee78e792ul);
+    one_link("gc-unused.gnu", gc_unused_in, 1, 0, NULL, 0, 0x10670f9dul);
+    one_link("gc-commons.gnu", gc_commons_in, 1, 0, NULL, 0, 0x12aae671ul);
+    one_link("balign.gnu", balign_in, 0, 0, NULL, 0, 0x32b5bf69ul);
     /* corners of the layout: two headers at a hole of whole pages, the second aligned as its section; writable
        code with the data; read-only zeroes after .bss */
     one_link("gap.gnu", gap_prog, 0, 0, NULL, 0, 0x21138e3dul);
