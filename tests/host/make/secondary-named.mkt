@@ -1,0 +1,20 @@
+.SECONDARY: b: b waits, c does not.
+@file Makefile
+.SECONDARY: b
+all: a
+a: b c
+	@echo $@ from $^; touch $@
+b: src
+	@echo $@ from $^; touch $@
+c:
+	@echo $@ from $^; touch $@
+@touch src a
+@run -n
+@touch c
+@touch a
+@run -n
+@run
+@touch src
+@run -n
+@run
+@run

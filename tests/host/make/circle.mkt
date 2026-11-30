@@ -1,0 +1,7 @@
+A circle in the graph is said and dropped.
+@file Makefile
+a: b
+	echo a
+b: a
+	echo b
+@run

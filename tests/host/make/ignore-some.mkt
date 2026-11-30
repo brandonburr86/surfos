@@ -1,0 +1,7 @@
+.IGNORE with names.
+@file Makefile
+.IGNORE: a
+all: a b
+a: ; false
+b: ; false
+@run

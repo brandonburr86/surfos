@@ -1,0 +1,7 @@
+A folder as a prerequisite.
+@file Makefile
+out: src
+	@echo from folder; touch out
+@dir src
+@run
+@run

@@ -1,0 +1,9 @@
+(S2.) -B under .SECONDARY: src1 is there and made in its turn; t2, which is not and has no rule, is found out after it.
+@file Makefile
+.SECONDARY:
+all: t2 src1
+src1:
+	@echo "$@ from $^"
+	@touch $@
+@touch src1
+@run -r -B

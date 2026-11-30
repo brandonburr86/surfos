@@ -1,0 +1,9 @@
+-k deeper down: every target that does not need the failed one is made.
+@file Makefile
+all: x y
+x: x1 x2 ; @echo x
+x1: ; @false
+x2: ; @echo x2
+y: ; @echo y
+@run -k
+@run

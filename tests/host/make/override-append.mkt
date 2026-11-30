@@ -1,0 +1,8 @@
+override with +=, against the command line.
+@file Makefile
+override CFLAGS += -Wall
+X = file
+override X += more
+all: ; @echo [$(CFLAGS)] [$(X)]
+@run
+@run CFLAGS=-O2 X=cmd

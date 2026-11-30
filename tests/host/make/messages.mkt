@@ -1,0 +1,15 @@
+Nothing to be done for, and is up to date.
+@file Makefile
+all: prog
+prog: src
+	cp src prog
+.PHONY: all
+@touch src
+@run
+@run
+@run prog
+@run src
+@run all prog
+@run -n
+@run -s
+@run -q

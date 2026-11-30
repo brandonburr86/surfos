@@ -1,0 +1,12 @@
+A goal of the command line is a name that ought to exist: a rule that needs it applies at once, and the circle is dropped.
+@file Makefile
+.SECONDARY:
+%.b: %.a
+	@echo b from a; touch $@
+%.a: %.b
+	@echo a from b; touch $@
+@run -r x.a
+@fresh
+@run -r x.b
+@fresh
+@run -r -n x.b x.a

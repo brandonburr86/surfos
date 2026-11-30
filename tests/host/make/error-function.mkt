@@ -1,0 +1,8 @@
+The error function stops make.
+@file Makefile
+ifndef REQUIRED
+$(error REQUIRED is not set)
+endif
+all: ; @echo $(REQUIRED)
+@run
+@run REQUIRED=1

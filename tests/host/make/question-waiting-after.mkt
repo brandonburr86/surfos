@@ -1,0 +1,9 @@
+-q: y.c is out of date; x.a, which waits, stands after it and has no rule, is still said (status 2).
+@needs 4
+@file Makefile
+all: y.c x.a x.c
+%.c: %.b
+	@echo "$@ from $^"
+.SECONDARY:
+@touch y.c y.b
+@run -r -q

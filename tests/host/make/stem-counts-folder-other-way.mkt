@@ -1,0 +1,13 @@
+(M3.) d/x.a is there: of the two rules that match it equally long, the first, d/%, whose prerequisite is itself; the suffix rule's commands are not run for it.
+@needs 4
+@file Makefile
+all: d/x.d
+d/%: d/x.a
+	@echo "folder rule: $@ from $^"
+%.a: p1
+	@echo "suffix rule: $@ from $^"
+.PHONY: p1
+@dir d
+@touch d/x.a
+@run -r
+@run -r

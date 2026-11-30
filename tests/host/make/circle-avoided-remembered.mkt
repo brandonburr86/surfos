@@ -1,0 +1,21 @@
+A rule that would close a circle is not the one chosen for a file in the middle of a chain (the third review's first makefile).
+@file Makefile
+.SECONDARY:
+all: px.b
+%.d: %.f
+	cp $< $@
+%.f: %.d
+	cp $< $@
+%.d: %.e %.d.f
+	cat $^ > $@
+p%.e:
+	echo e > $@
+p%.f: %
+	cp $< $@
+%.b: %.f
+	cp $< $@
+@file x.f
+f
+@run -r -n
+@run -r
+@run -r

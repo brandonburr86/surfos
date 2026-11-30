@@ -1,0 +1,12 @@
+The same after .SECONDARY with no names.
+@file Makefile
+.SECONDARY:
+all: a
+a: b
+	@echo $@ from $^; touch $@
+b: src
+	@echo $@ from $^; touch $@
+@touch src a
+@run -n all b
+@run -n b all
+@run all b

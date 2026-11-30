@@ -331,6 +331,25 @@ $(BUILD)/user/bin/cpp: $(TCCPP_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	@echo "ULD  $@"
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(TCCPP_OBJ) $(USER_LIB)
 -include $(TCCPP_OBJ:.o=.d)
+USER_PROGS  += make          # 11/22/26 (the C toolchain, track make): make, a program of several files in user/make/
+# make (11/22/26): everything in user/make/ but main.c makes no system call, and tests/host/test_make.c runs it against
+# files, a clock and commands of its own. It uses the toolchain's buffer, messages and counted memory (user/cc/tcbuf.c,
+# tcfile.c), built here into objects of make's own, so that this block needs no other track's rule.
+MK_SRC        = $(wildcard user/make/*.c)
+MK_OBJ        = $(MK_SRC:user/make/%.c=$(BUILD)/user/make/%.o) $(BUILD)/user/make/tc/tcbuf.o $(BUILD)/user/make/tc/tcfile.o
+$(BUILD)/user/make/%.o: user/make/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -Iuser/cc -c $< -o $@
+$(BUILD)/user/make/tc/%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
+$(BUILD)/user/bin/make: $(MK_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(MK_OBJ) $(USER_LIB)
+-include $(MK_OBJ:.o=.d)
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -1668,6 +1687,18 @@ unittest-code: $(BUILD)/host/test_wcode $(BUILD)/host/test_wcode_save $(BUILD)/h
 	$(BUILD)/host/test_wcode_save
 	$(BUILD)/host/test_wcode_win
 
+# 11/22/26 (the C toolchain, the foundation): what the stages share, user/cc/tc.h: the buffer, the messages (a long
+# one cut between characters, 11/30/26), the counted memory, a file read whole. Built as the header of
+# tests/host/test_tc.c says, from tcbuf.c and tcfile.c as they are.
+$(BUILD)/host/test_tc: tests/host/test_tc.c user/cc/tcbuf.c user/cc/tcfile.c user/cc/tc.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -Wextra -D_POSIX_C_SOURCE=200809L -Iuser/cc tests/host/test_tc.c user/cc/tcbuf.c user/cc/tcfile.c -o $@
+unittest: unittest-tc
+.PHONY: unittest-tc
+unittest-tc: $(BUILD)/host/test_tc
+	$(BUILD)/host/test_tc
+
 # 11/22/26 (the C toolchain, track rt): libcc.a's divisions against the host's own (test_libcc). The functions are
 # compiled under other names: on a 32-bit host the compiler's / is itself a call to __udivdi3, which must reach the
 # host's library and not the code under test.
@@ -1933,6 +1964,28 @@ ifneq ($(HOST32),)
 else
 	@echo "cc1: the execution oracle, the mixing test and the self-compilation are skipped: this host does not run i386 programs"
 endif
+
+# 11/22/26 (the C toolchain, track make): make as a host tool, $(BUILD)/host/tc/make (the same source and main; a recipe
+# runs through the host's sh there), and its tests. test_make runs everything but main.c against a world of its own
+# (SurfOS's rule for times, the wait for the clock, what is refused, the limits, every allocation refused in turn) and
+# damages the makefiles of the corpus, tests/host/make/; tests/test_make.py runs the host tool against GNU make on that
+# corpus, process against process (4.3 in the devenv; with no GNU make on PATH it says so and passes). No sanitizer
+# build here: test_make.c's header says how to run them on the Mac. -D_FILE_OFFSET_BITS=64: at -m32 a folder of the
+# devenv's volume cannot be read otherwise (its file numbers do not fit 32 bits, and readdir() gives up).
+MK_HOST_SRC = $(filter-out user/make/main.c,$(wildcard user/make/*.c))
+$(BUILD)/host/tc/make: $(wildcard user/make/*.c) user/make/mk.h user/cc/tc.h user/cc/tcbuf.c user/cc/tcfile.c
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -DMK_HOST_POSIX -D_FILE_OFFSET_BITS=64 -Iuser/cc -Iuser/make $(filter %.c,$^) -o $@
+$(BUILD)/host/test_make: tests/host/test_make.c $(MK_HOST_SRC) user/make/mk.h user/cc/tc.h user/cc/tcbuf.c
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -D_FILE_OFFSET_BITS=64 -Iuser/cc -Iuser/make $(filter %.c,$^) -o $@
+unittest: unittest-tc-make
+.PHONY: unittest-tc-make
+unittest-tc-make: $(BUILD)/host/test_make $(BUILD)/host/tc/make
+	$(BUILD)/host/test_make tests/host/make
+	$(PYTHON) tests/test_make.py $(BUILD)/host/tc/make
 
 # 11/22/26 (the C toolchain, track driver): cc on the host. $(BUILD)/host/tc/cc is the program from the same source and
 # the same main (TC_HOST: a file is replaced with the host's own calls, since saveutil.h reads SurfOS's struct stat),

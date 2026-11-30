@@ -1,0 +1,20 @@
+A rule whose first prerequisite cannot be made is not searched further: nothing is left behind, and x.g takes x.src.
+@file Makefile
+.SECONDARY:
+%.e: common %.a
+	@echo $@ from $^; touch $@
+%.a: %.d
+	@echo $@ from $^; touch $@
+%.d: %.src
+	@echo $@ from $^; touch $@
+%.e: %.k
+	@echo $@ from $^; touch $@
+%.k: %.src
+	@echo $@ from $^; touch $@
+%.g: %.d
+	@echo $@ from $^; touch $@
+%.g: %.src
+	@echo $@ from $^; touch $@
+@touch x.src
+@run -r -n x.e x.g
+@run -r x.e x.g

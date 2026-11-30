@@ -1,0 +1,5 @@
+A command before any rule.
+@file Makefile
+	echo stray
+all: ; @echo x
+@run

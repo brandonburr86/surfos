@@ -1,0 +1,26 @@
+(M5.) A suffix rule never takes the place of the pattern rule that says the same: the pattern rule is the one used, whichever comes first.
+@file Makefile
+.SUFFIXES: .a .c
+all: y.c
+.a.c:
+	@echo "suffix: $@ from $^"
+%.c: %.a
+	@echo "pattern: $@ from $^"
+@touch y.a
+@run -r
+@file Makefile
+.SUFFIXES: .a .c
+all: y.c
+%.c: %.a
+	@echo "pattern: $@ from $^"
+.a.c:
+	@echo "suffix: $@ from $^"
+@run -r
+@file Makefile
+all: y.o
+.c.o:
+	@echo "suffix: $@ from $^"
+%.o: %.c
+	@echo "pattern: $@ from $^"
+@touch y.c
+@run

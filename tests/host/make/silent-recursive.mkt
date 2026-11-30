@@ -1,0 +1,6 @@
+-s does not reach the commands' own output.
+@file Makefile
+all:
+	echo visible
+	@echo also
+@run -s

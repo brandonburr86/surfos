@@ -1,0 +1,6 @@
+A pattern rule with no prerequisites applies to every name that matches.
+@file Makefile
+all: a.txt b.txt
+%.txt:
+	@echo text $@ [$*] [$<] [$^]
+@run

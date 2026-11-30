@@ -1,0 +1,11 @@
+undefine: the macro is gone.
+@needs 4
+@file Makefile
+A = 1
+undefine A
+ifdef A
+$(info defined)
+endif
+$(info [$(A)] $(origin A) $(flavor A))
+all: ; @:
+@run

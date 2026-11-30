@@ -1,0 +1,11 @@
+A name that .SECONDARY or .INTERMEDIATE lists and that has no rule is a mistake only when it is needed.
+@file Makefile
+.SECONDARY: zz
+.INTERMEDIATE: yy
+all: a
+a: zz yy
+	@echo $@ from $^; touch $@
+@touch a
+@run
+@rm a
+@run -k

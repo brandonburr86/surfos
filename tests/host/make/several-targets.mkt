@@ -1,0 +1,11 @@
+A rule with several targets is one rule for each.
+@file Makefile
+all: a b
+a b: src
+	@echo making $@; touch $@
+@touch src
+@run
+@run
+@touch src
+@run a
+@run

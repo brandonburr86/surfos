@@ -1,0 +1,26 @@
+What GNU make does and its manual does not say: a name that could not be made once, as a rule's missing prerequisite, is not searched for again. x.a fails as x.c's prerequisite while its only rule is in use, x.c is then found another way and x.a with it, and when x.b needs x.a GNU make says there is no rule for x.e (the manual's algorithm would build it). y.e is built: its y.b has a rule of its own.
+@file Makefile
+.SECONDARY:
+all: y.e x.e
+%.d: %.a %.d
+	@echo r0 $@ from $^; touch $@
+%.d: %.e
+	@echo r1 $@ from $^; touch $@
+%.e: %.a %.b
+	@echo r2 $@ from $^; touch $@
+%.c: %.a %.d
+	@echo r3 $@ from $^; touch $@
+%.c: %.d
+	@echo r4 $@ from $^; touch $@
+%.a: %.c
+	@echo r5 $@ from $^; touch $@
+%.b: %.c %.a
+	@echo r6 $@ from $^; touch $@
+%.b: %
+	@echo r7 $@ from $^; touch $@
+%.d: %.e %.d
+	@echo r8 $@ from $^; touch $@
+y.b:
+	@echo explicit $@; touch $@
+@run -r -n
+@run -r -k

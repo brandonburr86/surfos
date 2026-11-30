@@ -1,0 +1,10 @@
+Lines joined with \.
+@file Makefile
+OBJS = a.o \
+       b.o \
+       c.o
+all: $(OBJS) \
+     extra
+	@echo $^
+a.o b.o c.o extra: ; @:
+@run

@@ -1,0 +1,8 @@
+A macro expanded when used and one expanded when set.
+@file Makefile
+A = $(B)
+B = late
+C := $(B)
+B = later
+all: ; @echo $(A) $(C)
+@run

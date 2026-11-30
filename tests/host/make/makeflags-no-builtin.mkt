@@ -1,0 +1,7 @@
+-r added to MAKEFLAGS in a makefile takes the built-in rules away.
+@needs 4
+@file Makefile
+MAKEFLAGS += -r
+all: a.o
+@touch a.c
+@run -n

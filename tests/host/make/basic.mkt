@@ -1,0 +1,19 @@
+A program of two objects through a pattern rule: -n, the build, nothing left to do, one source changed.
+@file Makefile
+OBJS = a.o b.o
+prog: $(OBJS)
+	cat $(OBJS) > $@
+%.o: %.c
+	cp $< $@
+@file a.c
+a
+@file b.c
+b
+@run -n
+@run
+@run
+@run prog
+@touch b.c
+@run -n
+@run
+@run

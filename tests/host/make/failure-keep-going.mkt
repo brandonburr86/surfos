@@ -1,0 +1,11 @@
+-k: what needs the failed target is left, the rest is made.
+@file Makefile
+all: one two
+one: bad
+	echo one
+bad:
+	false
+two:
+	echo two
+@run -k
+@run

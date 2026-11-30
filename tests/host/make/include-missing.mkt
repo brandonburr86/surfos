@@ -1,0 +1,5 @@
+include of a file that is not there.
+@file Makefile
+include nothere.mk
+all: ; @echo never
+@run

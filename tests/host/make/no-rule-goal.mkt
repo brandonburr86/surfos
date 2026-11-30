@@ -1,0 +1,3 @@
+A goal with no rule and no file.
+@run thing
+@run -n thing.o

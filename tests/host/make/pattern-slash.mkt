@@ -1,0 +1,7 @@
+A pattern with a / in it is matched against the whole name.
+@file Makefile
+all: out/a.o out/sub/b.o
+out/%.o: src/%.c
+	@echo $@ from $< stem $*
+@touch src/a.c src/sub/b.c
+@run

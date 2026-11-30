@@ -1,0 +1,17 @@
+Brackets and functions inside ifeq.
+@file Makefile
+X = a b
+ifeq ($(filter a,$(X)),a)
+$(info 1)
+endif
+ifeq ($(words $(X)),$(words x y))
+$(info 2)
+endif
+ifneq ($(findstring c,$(X)),)
+$(info wrong)
+endif
+ifeq ($(strip $(subst a,,$(X))),b)
+$(info 3)
+endif
+all: ; @:
+@run

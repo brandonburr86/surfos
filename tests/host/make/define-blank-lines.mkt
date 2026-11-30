@@ -1,0 +1,11 @@
+A define keeps its empty lines, the first ones too.
+@file Makefile
+define X
+
+a
+
+b
+endef
+$(info [$(X)])
+all: ; @:
+@run

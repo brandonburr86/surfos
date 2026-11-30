@@ -1,0 +1,6 @@
+Under -n a line with + runs, and what it writes is there.
+@file Makefile
+all:
+	+echo made > made.txt
+	echo not this > other.txt
+@run -n

@@ -1,0 +1,19 @@
+One middle file below two files, one older than the source and one newer: it is made for the one that needs it.
+@file Makefile
+%.t: %.b
+	@echo $@ from $^; touch $@
+%.u: %.b
+	@echo $@ from $^; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+@touch x.u x.a x.t
+@gone x.b
+@run -r -n x.t x.u
+@gone x.b
+@run -r -n x.u x.t
+@gone x.b
+@run -r x.t x.u
+@fresh
+@touch x.u x.a x.t
+@gone x.b
+@run -r x.u x.t

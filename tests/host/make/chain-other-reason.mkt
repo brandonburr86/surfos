@@ -1,0 +1,12 @@
+The top is out of date for another reason (new is newer): the missing middle file is made before the top's commands, though its own source is old.
+@file Makefile
+all: x.t
+%.t: %.b new
+	@echo $@ from $^; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+@touch x.a x.t new
+@gone x.b
+@run -r -n
+@gone x.b
+@run -r

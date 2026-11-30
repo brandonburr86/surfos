@@ -1,0 +1,11 @@
+(M3.) The rule whose % matches least: the folder counts for a rule whose target has no slash, so lib/%.o comes before %.o for lib/bar.o (the GNU manual's own example).
+@needs 4
+@file Makefile
+%.o: %.c
+	@echo "generic: $@ from $^"
+lib/%.o: lib/%.c
+	@echo "lib: $@ from $^"
+@dir lib
+@touch lib/bar.c bar.c
+@run -r lib/bar.o
+@run -r bar.o

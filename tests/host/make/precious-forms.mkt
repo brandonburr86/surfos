@@ -1,0 +1,9 @@
+.PRECIOUS with a pattern and with no names: neither keeps a plain target (a pattern is about chain files).
+@file Makefile
+.DELETE_ON_ERROR:
+.PRECIOUS: %.keep
+.PRECIOUS:
+all: a.keep b.go
+a.keep b.go:
+	echo data > $@; false
+@run -k

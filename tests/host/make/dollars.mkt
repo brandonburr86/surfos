@@ -1,0 +1,6 @@
+$$ is the shell's $.
+@file Makefile
+all:
+	@for i in 1 2; do echo $$i; done
+	@X=5; echo $$X $${X}
+@run

@@ -1,0 +1,5 @@
+A conditional that is not closed.
+@file Makefile
+ifdef X
+all: ; @echo x
+@run

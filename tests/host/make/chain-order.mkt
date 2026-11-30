@@ -1,0 +1,14 @@
+Two middle files, one with a newer source: the order they are made in.
+@file Makefile
+all: x.t
+%.t: %.b %.c
+	@echo $@ from $^; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+%.c: %.a2
+	@echo $@ from $^; touch $@
+@touch x.a x.t x.a2
+@gone x.b x.c
+@run -r -n
+@gone x.b x.c
+@run -r

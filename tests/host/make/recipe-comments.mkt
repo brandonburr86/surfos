@@ -1,0 +1,10 @@
+Comments and empty lines between a rule's commands.
+@file Makefile
+all:
+	@echo one
+# a comment between
+
+	@echo two
+	# for the shell
+	@echo three
+@run

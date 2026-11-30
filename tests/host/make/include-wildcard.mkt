@@ -1,0 +1,12 @@
+include with a wildcard, and files that include files.
+@file Makefile
+include *.mk
+all: ; @echo $(ORDER)
+@file a.mk
+ORDER += a
+include sub/deep.inc
+@file b.mk
+ORDER += b
+@file sub/deep.inc
+ORDER += deep
+@run

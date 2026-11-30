@@ -1,0 +1,8 @@
+MAKELEVEL in a make that a make started.
+@needs 4
+@file Makefile
+all:
+	@echo level $(MAKELEVEL)
+	@$(MAKE) -s inner
+inner: ; @echo inner level $(MAKELEVEL)
+@run

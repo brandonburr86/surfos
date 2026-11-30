@@ -1,0 +1,10 @@
+Wildcards in a rule's names and the wildcard function.
+@file Makefile
+$(info [$(wildcard *.c)] [$(wildcard sub/*.h)] [$(wildcard nothing*)] [$(wildcard a.c)] [$(wildcard zz.c)] [$(wildcard */*.h)])
+all: *.c
+	@echo $^
+some: [ab].c ?.c
+	@echo $^
+@touch b.c a.c sub/x.h sub/y.h other.txt
+@run
+@run some

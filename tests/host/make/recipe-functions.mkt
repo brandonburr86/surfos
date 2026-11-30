@@ -1,0 +1,7 @@
+Functions inside commands.
+@file Makefile
+all: a b
+	@echo $(if $(V),verbose,quiet) $(foreach x,1 2 3,n$(x)) $(words $^) $(addsuffix .o,$(basename $^))
+a b: ; @:
+@run
+@run V=1

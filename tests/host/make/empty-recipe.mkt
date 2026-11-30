@@ -1,0 +1,6 @@
+An inline command, and a rule with ; and nothing after it.
+@file Makefile
+all: a ; @echo inline $<
+a: ;
+@run
+@run a

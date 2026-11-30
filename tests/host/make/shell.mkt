@@ -1,0 +1,6 @@
+The shell function.
+@file Makefile
+X := $(shell echo hi there)
+Y := $(shell printf 'a\nb\n\n')
+all: ; @echo [$(X)] [$(Y)] [$(shell echo late)]
+@run

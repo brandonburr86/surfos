@@ -1,0 +1,10 @@
+A phony prerequisite: its target is made every time.
+@file Makefile
+out: gen
+	echo out; touch out
+.PHONY: gen
+gen:
+	echo gen
+@run
+@run
+@run -n

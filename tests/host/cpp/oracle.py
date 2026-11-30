@@ -34,7 +34,8 @@ PREDEFINED = ['__i386__=1', '__surfos__=1', '__SURFCC__=1', '__CHAR_BIT__=8', '_
 CLOCK = ['__DATE__="Nov 22 2026"', '__TIME__="12:00:00"']
 # Where both look for headers: libsurf's, then the kernel's (libsurf's own sources see them), then the folders
 # some programs' rules add in the Makefile, so that their files are compared too and not refused by both.
-FOLDERS = ['user/include', 'include', 'user/undertow', 'user/bin', 'third_party/mbedtls/include']
+FOLDERS = ['user/include', 'include', 'user/undertow', 'user/bin', 'third_party/mbedtls/include',
+           'user/cc']                   # 11/30/26: the toolchain's own sources include "tc.h" from there
 KEPT = 'tests/host/cpp/kept'
 
 TOKEN = re.compile(r'''

@@ -1,0 +1,16 @@
+Pattern rules one after another, in folders.
+@file Makefile
+.SECONDARY:
+all: out/a.z b.z
+%.z: %.y
+	cp $< $@
+	@echo $* $(@D) $(@F) $(<D) $(<F)
+%.y: %.x
+	cp $< $@
+@file out/a.x
+a
+@file b.x
+b
+@run -n
+@run
+@run

@@ -1,0 +1,11 @@
+$? is the prerequisites that made the target out of date.
+@file Makefile
+lib: a b c
+	@echo changed: $?
+	@touch lib
+@touch a b c
+@run
+@touch b
+@run
+@touch c a
+@run

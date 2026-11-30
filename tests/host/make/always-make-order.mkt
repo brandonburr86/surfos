@@ -1,0 +1,17 @@
+(S2.) -B: the files that wait are still made after the others.
+@file Makefile
+all: x.t
+%.t: %.b e.out
+	@echo "$@ from $^"
+	@touch $@
+%.b: %.a
+	@echo "$@ from $^"
+	@touch $@
+e.out:
+	@echo "$@ from $^"
+	@touch $@
+@touch x.a
+@gone x.b
+@run -r -B
+@gone x.b
+@run -r -B -n

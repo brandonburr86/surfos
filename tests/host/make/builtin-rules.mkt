@@ -1,0 +1,9 @@
+The built-in rules for C, with no makefile.
+@touch hello.c
+@run -n hello
+@run -n hello.o
+@run -n CC=gcc CFLAGS=-O2 hello.o
+@env CFLAGS=-g
+@run -n hello.o
+@run -n -e hello.o
+@run -n -r hello.o

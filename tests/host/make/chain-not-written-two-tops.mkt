@@ -1,0 +1,13 @@
+(M7.) A chain file whose commands do not write it is looked through again for the second target: x.u, newer than x.a, is not made.
+@file Makefile
+all: x.t x.u
+%.t: %.b
+	@echo "$@ from $^"
+	@touch $@
+%.u: %.b
+	@echo "$@ from $^"
+	@touch $@
+%.b: %.a
+	@echo "$@ from $^"
+@touch x.a x.u
+@run -r

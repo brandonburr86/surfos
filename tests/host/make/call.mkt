@@ -1,0 +1,17 @@
+call, with foreach and inside itself.
+@file Makefile
+objs = $(patsubst %.c,%.o,$(1))
+mods := a b
+srcs_a := a1.c a2.c
+srcs_b := b1.c
+all_objs := $(foreach m,$(mods),$(call objs,$(srcs_$(m))))
+pick = $(word $(1),$(2))
+$(info [$(all_objs)] [$(call pick,2,x y z)])
+nested = $(call pick,1,$(call objs,$(1)))
+$(info [$(call nested,q.c r.c)])
+outer = <$(1) $(call inner,in) $(2)>
+inner = ($(1) $(2))
+$(info [$(call outer,a,b)])
+$(info [$(call pick, 2 ,x y z)] [$(call objs,a.c,ignored)])
+all: ; @:
+@run

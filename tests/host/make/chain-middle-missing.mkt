@@ -1,0 +1,20 @@
+A file in the middle of a chain of implicit rules that no makefile names is not made for its own sake: with x.b gone and x.c newer than x.a there is nothing to do; when x.a is newer, x.b is made on the way to x.c. -n and -q say the same.
+@file Makefile
+all: x.c
+%.c: %.b
+	@echo $@ from $^; touch $@
+%.b: %.a
+	@echo $@ from $^; touch $@
+@touch x.a
+@gone x.b
+@run -r
+@run -r
+@run -r -n
+@run -r -q
+@touch x.a
+@gone x.b
+@run -r -n
+@run -r -q
+@gone x.b
+@run -r
+@run -r

@@ -1,0 +1,7 @@
+A pattern rule's prerequisite that is no file but is named in the makefile counts as being there.
+@file Makefile
+all: a.o
+%.o: %.c
+	@echo compile $<
+a.c:
+@run

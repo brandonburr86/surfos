@@ -1,0 +1,16 @@
+A macro from the makefile, the command line and the environment; override; what the commands get.
+@file Makefile
+A = file
+override B = forced
+C ?= default
+export D = exported
+E = not exported
+all:
+	@echo $(A) $(B) $(C) $(origin A) $(origin B) $(origin C)
+	@echo env: $$D $$A $$E.
+@run
+@run A=cmd B=cmd C=cmd
+@env A=env
+@env C=env
+@run
+@run -e

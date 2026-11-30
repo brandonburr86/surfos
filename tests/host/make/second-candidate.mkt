@@ -1,0 +1,9 @@
+Two pattern rules for one target: the one whose prerequisite is there.
+@file Makefile
+all: a.o b.o
+%.o: %.s
+	@echo from s $<
+%.o: %.c
+	@echo from c $<
+@touch a.c b.s
+@run
