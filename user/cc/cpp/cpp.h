@@ -278,6 +278,9 @@ struct cpp {
     int obreak;                         /* a line of the source ended, outside any call's arguments, since the last
                                            token was written */
     int omark;                          /* the next token is written after a marker, wherever it stands */
+    struct fname *sfile;                /* where the line of the source being read began: its first token's file */
+    int sline;                          /* and line, whatever became of that token */
+    size_t opaid;                       /* how much of the text written the run's budget was charged for */
     int pkind, ppunct, plast;           /* the token written last: its kind, and its last byte */
 };
 

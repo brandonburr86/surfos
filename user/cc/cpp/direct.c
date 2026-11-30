@@ -662,6 +662,10 @@ struct tok *cpp_read_token(struct cpp *c, int how) {
             continue;
         }
         if(s->guard != GUARD_INSIDE) s->guard = GUARD_NONE;
+        if(how == READ_ON && r.bol) {                   /* a line of the source begins here */
+            c->sfile = s->name;
+            c->sline = r.line;
+        }
         return cpp_tok_raw(c, &r);
     }
 }

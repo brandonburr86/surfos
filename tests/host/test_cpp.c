@@ -795,6 +795,10 @@ static void test_assembly(void) {
     /* and the two never make a comment's opener between them (GCC and clang write / * and / / too) */
     ONLY("#define P(a,b) a ## b\n\tpushl P(/,*) 1 */ %ebx ; nop\n\tP(/,/) x ; P(*,/) ; P(/,=)\n",
          "        pushl / * 1 */ %ebx ; nop\n        / / x ; */ ; /=\n", 0, "");
+    /* a statement stands at the line it began on, also when what began it came to nothing there and its first
+       token written is lines below (GCC's line; clang writes it at the token's own) */
+    opt_markers = 1;
+    ONLY("#define E(a,b)\n\tE(1,\n2) movl $1, %eax\n\tnop\n#define N\nN\nN\n\thlt\n", "# 1 \"t.c\"\n\nmovl $1, %eax\n\n        nop\n\n\n\n        hlt\n", 0, "");
     reset_opts();
     SAYS("#define P(a,b) a ## b\nP(%,eax)\n", "% eax\n", 1, "t.c:2: error: ## of \"%\" and \"eax\" does not make one token\n");
     SAYS("#define LOAD(x) movl x # load\n", "", 1, "t.c:1: error: # is not followed by a parameter of the macro\n");

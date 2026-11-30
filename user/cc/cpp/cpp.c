@@ -372,19 +372,23 @@ static void out_sync(struct cpp *c, struct fname *file, int line) {
    C's tokens stand on the lines they were written on, so that the compiler's messages name them. In assembly
    a line is a statement, and the assembler ends one at every newline: there a line of the text is a line of
    the source as the preprocessor reads lines, whole, with its splices, its comments and the arguments of
-   its calls, however many lines those were written on. It is written at the line it began on, and the
+   its calls, however many lines those were written on. It is written at the line it began on, also when
+   its first tokens came to nothing there and the first one written stood lines below (c->sline), and the
    count is put right before the next (out_sync(): empty lines, or a marker). */
 static void emit(struct cpp *c, const struct tok *t) {
     struct tc_buf *o = c->out;
-    int i, join = 0;
+    int i, join = 0, line = t->line;
 
     if(c->o->assembler) {
         if(!c->obol && !c->obreak && t->file == c->ofile) join = 1;
-        else if(!c->obol && t->file == c->ofile && t->line == c->oline) c->omark = 1;   /* a new statement that has the
+        else {
+            if(t->file == c->sfile && c->sline < line) line = c->sline;
+            if(!c->obol && t->file == c->ofile && line == c->oline) c->omark = 1;       /* a new statement that has the
                                                            last one's number, past the last number there is: a marker */
+        }
         c->obreak = 0;
     }
-    if(!join) out_sync(c, t->file, t->line);
+    if(!join) out_sync(c, t->file, line);
     if(c->obol) {
         i = t->bol ? t->indent : 0;
         if(i == 0 && (t->s[0] == '#' || (t->s[0] == '%' && t->n > 1 && t->s[1] == ':'))) i = 1;
