@@ -588,6 +588,29 @@ static const struct bad bad[] = {
     { "int f(register void);", 1, "takes no storage class" },
     { "_Static_assert(16777217.0f != 16777217, \"an integer against a constant is compared exactly\");", 1, "a static assertion failed" },
     { "_Static_assert((float)16777216.0f != 16777217, \"against a cast it is rounded first\");", 1, "a static assertion failed" },
+    /* the third review: declarations with linkage inside blocks (what may come twice, what must agree, and with
+       what), qualifiers between the declarations of one object, a typedef's name declared anew at file scope */
+    { "int f(void) {\n extern int x;\n extern float x; return 0; }", 3, "'x' is declared again with another type (first on line 2)" },
+    { "int f(void) { int x; extern int x; return x; }", 1, "'x' is declared twice in this block" },
+    { "int f(void) { extern int x; int x; return x; }", 1, "'x' is declared twice in this block" },
+    { "int f(void) { static int x; extern int x; return x; }", 1, "'x' is declared twice in this block" },
+    { "int f(void) { extern int a[3]; extern int a[4]; return 0; }", 1, "'a' is declared again with another type" },
+    { "int f(void) { extern int x; extern const int x; return x; }", 1, "'x' is declared again with another type" },
+    { "void f(void) { extern int a[]; }\nvoid g(void) { extern int a[3]; }\nvoid h(void) { extern int a[4]; }", 3, "'a' is declared again with another type (first on line 1)" },
+    { "void f(void) { int k(); }\nvoid g(void) { int k(int); }\nvoid h(void) { int k(double); }", 3, "'k' is declared again with another type (first on line 1)" },
+    { "void f(void) { extern const int x; }\nint x;", 2, "'x' is declared again as something else (first on line 1)" },
+    { "void f(void) { extern int x; }\nvoid g(void) { extern const int x; }", 2, "'x' is declared again with another type (first on line 1)" },
+    { "int x;\nvoid f(void) { extern const int x; }", 2, "'x' is declared again with another type (first on line 1)" },
+    { "void f(void) { extern int *p; }\nint *const p = 0;", 2, "'p' is declared again as something else" },
+    { "extern const int x;\nint x;", 2, "'x' is declared again as something else (first on line 1)" },
+    { "extern int x; volatile int x;", 1, "'x' is declared again as something else" },
+    { "static int s;\nint f(void) { int s = 1; { extern int s; return s; } }", 2, "'s' is extern here, where the file's is hidden, and static on line 1" },
+    { "int s;\nint f(void) { int s = 1; { extern float s; return 0; } }", 2, "'s' is declared again with another type (first on line 1)" },
+    { "double k(double x) { return x; }\nint f(void) { float k(); return 0; }", 2, "'k' is declared again with another type (first on line 1)" },
+    { "int f(void) {\n double k(double);\n { double k(int); return 0; } }", 3, "'k' is declared again with another type (first on line 2)" },
+    { "int f(void) { double k(float); { double k(); } return 0; }", 1, "'k' is declared again with another type" },
+    { "typedef int T;\nint (T);", 2, "'T' is declared again as something else (first on line 1)" },
+    { "typedef int T; T (T);", 1, "'T' is declared again as something else" },
 };
 
 struct warned {
@@ -615,6 +638,9 @@ static const struct warned warned[] = {
 
 /* What must be taken without a word: corners of the grammar and the type rules. */
 static const char *const good[] = {
+    "/* the third review: block declarations */ double k(double x) { return x * 2; } int f(void) { double k(); extern int x; extern int x; int g(void); int g(void); double h(); double h(double); { double k(); return (int)k(1) + x + g() + (int)h(1); } } int x; int a[3]; int f2(void) { extern int a[]; extern int a[3]; return (int)sizeof a; } int f3(void) { extern int b[4]; { extern int b[]; { extern int b[]; return (int)sizeof b; } } } int b[4]; _Static_assert(sizeof a == 12, \"a\");",
+    "/* a block's extern against others */ void f(void) { extern int a[]; } void g(void) { extern int a[3]; } void h(void) { extern int a[3]; } void f2(void) { extern const int x; } const int x = 1; extern const char m[]; const char m[] = \"x\"; typedef const int CI; extern CI y; const int y = 2; static int s; int f3(void) { { extern int s; return s; } } int t; int f4(void) { int t = 1; { extern int t; return t; } } static int sg(void); int f5(void) { int sg = 1; { int sg(void); return sg(); } } static int sg(void) { return 1; } int f6(void) { static int u; { extern int u; return u; } } int f7(int v) { { extern int v; return v; } }",
+    "/* a typedef's name declared anew */ typedef int T; typedef char U; int f(void) { int (T); T = 3; return T + 1; } int g(void) { int ((T)) = 5; return T; } int h(void) { T (T) = 6; return T; } int k(void) { char (U)[3]; int (T)(void); return (int)sizeof U; } int m(void) { int (T), (V) = 2; T = 1; return T + V; } struct s { int (T); char (U); T (V); }; int n(void) { struct s v; v.T = 4; v.U = 5; return v.T + v.U; } int w(int (T)); int w(int (*p)(T)) { return p(8); } int q(x) int (x); { return x; } _Static_assert(sizeof(int (*)(T)) == 4 && sizeof(struct s) == 12, \"sizes\");",
     "/* the second review, M1 */ _Static_assert(16777217.0f == 16777217 && (4294967295u == 4294967296.0f) == 0 && 9007199254740993LL != 9007199254740992.0, \"exactly, against a constant\"); _Static_assert((float)16777217.0f == 16777217 && -(float)(-16777216.0f) == 16777217 && (float)16777217 == 16777217 && 9007199254740993LL == (double)9007199254740992.0, \"rounded first, against a cast\"); _Static_assert(((0 ? -16777216.0f : (float)16777216.0f) == 16777217) == 0 && ((float)16777217 + 0 == 16777217) == 0 && (1 ? 16777216.0f : (float)1.0f) != 16777217, \"a ?: either of whose results is a constant, a sum\");",
     "/* M2 */ int f(int); int f(c) char c; { return c; } double g(double); double g(x) float x; { return x; } int h(char); int h(c) char c; { return c; } int k(c) char c; { return c; } int k(int); double m(x) float x; { return x; } double m(double); int v(int a, ...); int v(a) int a; { return a; } void q(const int); void q(a) int a; { } int r(int *); int r(a) int a[]; { return a[0]; } int s(void); int s() { return 0; } enum e { A }; int t(enum e); int t(x) unsigned x; { return 0; } double w(int, float); double w(a, b) int a; float b; { return a + b; } double w(int, float); double (*wp)(int, float) = w; int z() { return 0; } int z(void);",
     "/* S1 */ int ((x)); char ((c)); double ((d)) = 1.5; int ((f))(void) { return 0; } int (*((p)))(void); int g(int ((a))) { return a; } char (((c3))); double ((*dp)); char ((ca))[3]; char (((cb))[5]); char ((*(pa))[7]); short (((*(fp2))))(int); char (*((*pp))); double (((da)[2]))[3]; struct s { char ((m)); double ((n))[2]; char ((*(q))); int (((b))) : 3; }; _Static_assert(sizeof(x) == 4 && sizeof(c) == 1 && sizeof(d) == 8 && sizeof(c3) == 1 && sizeof(*dp) == 8 && sizeof(ca) == 3 && sizeof(cb) == 5 && sizeof(*pa) == 7 && sizeof(p) == 4 && sizeof(fp2(0)) == 2 && sizeof(**pp) == 1 && sizeof(da) == 48, \"each has the type after its parentheses\"); _Static_assert(sizeof(char ((*))[6]) == 4 && sizeof(double (((*)))) == 4 && sizeof(struct s) == 28, \"abstract ones and members too\"); int h(void) { char ((lc)) = 1; double (((ld))) = 2; return sizeof(lc) + sizeof(ld) + f(); }",
@@ -838,7 +864,7 @@ static const char *const expect_names[] = {
 };
 static const char *const digest_names[] = {
     "basic", "ints", "control", "pointers", "init", "ll", "fp", "misc", "algos", "more", "review", "fpwide", "fpconst",
-    "oldstyle", "declarator", "nan"
+    "oldstyle", "declarator", "nan", "blockfn", "blockobj", "tdname"
 };
 
 static void test_expect(void) {
