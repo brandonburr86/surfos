@@ -675,9 +675,16 @@ int ld_write(struct ld *l) {
         for(k = 0; k < l->nosec; k++) {
             const struct ld_osec *o = &l->osec[l->order[k]];
 
+            u32 align = o->align;
+
             if(!o->shndx) continue;
+            /* sh_addralign is never more than the address satisfies: user.ld gives its four sections their starts
+               (ALIGN(4096), ALIGN(4)) whatever is in them, and GNU's ld then writes the largest alignment the
+               start has, up to the section's own (.bss at 0x40001004 holding something aligned to 64: 4; at
+               0x40001010: 16). The header's p_align keeps the section's own. */
+            while(align > 1 && (o->addr & (align - 1))) align /= 2;
             put_shdr(&heads, (u32)names.len, o->nobits ? SHT_NOBITS : SHT_PROGBITS, o->flags, o->addr, o->offset,
-                     o->size, 0, 0, o->align, 0);
+                     o->size, 0, 0, align, 0);
             tc_buf_put(&names, o->name, strlen(o->name) + 1);
             nsec++;
         }

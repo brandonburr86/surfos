@@ -7,8 +7,8 @@
 nothing with the linker's C, and held against each other:
 
   - the entry point;
-  - every section a program loads: its name, address, size, kind (bytes or zeroes), rights, its bytes, and the
-    place in the file its header gives (sh_offset), for a section of zeroes too;
+  - every section a program loads: its name, address, size, kind (bytes or zeroes), rights, its bytes, the
+    place in the file its header gives (sh_offset), for a section of zeroes too, and its alignment (sh_addralign);
   - every program header: address, sizes in the file and in memory, rights, its alignment and its place in the
     file (p_offset), which for a header with no bytes in the file is GNU's too; and in the linker's file, that each one's place in
     the file is its address modulo a page;
@@ -110,7 +110,7 @@ def compare(gnu_path, tc_path, commons=False):
         if a['name'] != b['name']:
             continue
         rights = SHF_WRITE | SHF_ALLOC | SHF_EXEC
-        for key in ('addr', 'size', 'offset'):
+        for key in ('addr', 'size', 'offset', 'align'):
             if a[key] != b[key] and not (commons and key == 'size' and a['name'] == '.bss'):
                 bad.append(f"{a['name']}: {key} GNU 0x{a[key]:x}, ours 0x{b[key]:x}")
         if (a['type'] == SHT_NOBITS) != (b['type'] == SHT_NOBITS):

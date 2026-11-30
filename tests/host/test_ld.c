@@ -214,6 +214,10 @@ static int differs(const char *what, const struct tc_buf *gnu, const struct tc_b
             printf("  %s: section %s is at 0x%lx in the file by its header; GNU's at 0x%lx\n", what, b.name, b.offset, a.offset);
             bad++;
         }
+        if(a.align != b.align) {                        /* sh_addralign */
+            printf("  %s: section %s is aligned to %lu by its header; GNU's to %lu\n", what, b.name, b.align, a.align);
+            bad++;
+        }
         i++;
         j++;
     }
@@ -359,12 +363,12 @@ static void one_link(const char *gnu, const char *const *inputs, int gc, int str
 }
 
 static void test_links(void) {
-    one_link("multi-gc.gnu", multi, 1, 0, NULL, 0, 0xb3151691ul);
-    one_link("multi-all.gnu", multi, 0, 0, NULL, 0, 0x8e5d82a3ul);
-    one_link("multi-entry.gnu", multi, 1, 0, "other_entry", 0, 0xb8fb3f45ul);
-    one_link("multi-strip.gnu", multi, 1, 1, NULL, 0, 0x1ecc6515ul);
-    one_link("orphans-gc.gnu", orphans, 1, 0, NULL, 0, 0xc9dc6895ul);
-    one_link("orphans-all.gnu", orphans, 0, 0, NULL, 0, 0xc85b51bdul);
+    one_link("multi-gc.gnu", multi, 1, 0, NULL, 0, 0xbe953da1ul);
+    one_link("multi-all.gnu", multi, 0, 0, NULL, 0, 0x2ba6a3d3ul);
+    one_link("multi-entry.gnu", multi, 1, 0, "other_entry", 0, 0xc8a96e35ul);
+    one_link("multi-strip.gnu", multi, 1, 1, NULL, 0, 0xe6156e65ul);
+    one_link("orphans-gc.gnu", orphans, 1, 0, NULL, 0, 0xdf2f33b1ul);
+    one_link("orphans-all.gnu", orphans, 0, 0, NULL, 0, 0xc457acd9ul);
     one_link("commons.gnu", commons_prog, 1, 0, NULL, 1, 0x6787924cul);
     one_link("names.gnu", names_prog, 0, 0, NULL, 0, 0xe3d27ed8ul);
     one_link("edge-a.gnu", edge_a, 0, 0, NULL, 0, 0xc199a57cul);
@@ -372,10 +376,10 @@ static void test_links(void) {
     one_link("edge-c.gnu", edge_c, 0, 0, NULL, 0, 0x0edf8eadul);
     one_link("edge-d.gnu", edge_d, 0, 0, NULL, 0, 0xcbcfc789ul);
     one_link("edge-e.gnu", edge_e, 0, 0, NULL, 0, 0x0a08c1ddul);
-    one_link("edge-f.gnu", edge_f, 0, 0, NULL, 0, 0x809bd6fful);
-    one_link("hello.gnu", hello, 1, 0, NULL, 0, 0xde23913dul);
+    one_link("edge-f.gnu", edge_f, 0, 0, NULL, 0, 0xc87a126ful);
+    one_link("hello.gnu", hello, 1, 0, NULL, 0, 0xf8db4579ul);
     one_link("say.gnu", say_prog, 1, 0, NULL, 0, 0xe3e51445ul);
-    one_link("pad-a.gnu", pad_a, 0, 0, NULL, 0, 0xb5473cfeul);
+    one_link("pad-a.gnu", pad_a, 0, 0, NULL, 0, 0x75685372ul);
     one_link("pad-b.gnu", pad_b, 0, 0, NULL, 0, 0xf2b612b8ul);
     one_link("pull.gnu", pull_prog, 0, 0, NULL, 0, 0x464004d9ul);
     one_link("entry.gnu", entry_prog, 0, 0, NULL, 0, 0xf74b0170ul);
