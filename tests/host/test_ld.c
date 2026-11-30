@@ -2308,13 +2308,40 @@ static void test_escaped_names(void) {
     CLEAN();
 }
 
-/* nm's letter for zeroes is b whatever the section's rights, and t for code even when it is zeroes: GNU nm's
-   letters, measured (a read-only section of zeroes is what the kept program rozero has) */
-static void test_nm_zeroes(void) {
-    static const struct bsec secs[] = { { "rozero", SHT_NOBITS, SHF_ALLOC, 1, NULL, 4 }, { "zw", SHT_NOBITS, AW, 1, NULL, 4 },
-                                        { "zx", SHT_NOBITS, AX, 1, NULL, 4 }, { "ro", SHT_PROGBITS, SHF_ALLOC, 1, NULL, 4 } };
-    static const struct bsym syms[] = { { "a_ro", 0, 0, STB_GLOBAL, STT_NOTYPE, 1 }, { "b_w", 0, 0, STB_GLOBAL, STT_NOTYPE, 2 },
-                                        { "c_x", 0, 0, STB_GLOBAL, STT_NOTYPE, 3 }, { "d_r", 0, 0, STB_GLOBAL, STT_NOTYPE, 4 } };
+/* nm's letters are GNU nm's, measured on sections of every right and name: code is t, loaded or not and even
+   when it is zeroes; zeroes are b whatever their rights (a read-only section of zeroes is what the kept program
+   rozero has); of what a program does not load, debug information is N for a local symbol too, what may be
+   written is ?, the rest n; an indirect function is i, local, global or weak. */
+static void test_nm_letters(void) {
+    static const struct bsec secs[] = {
+        { "rozero", SHT_NOBITS, SHF_ALLOC, 1, NULL, 4 }, { "zw", SHT_NOBITS, AW, 1, NULL, 4 },
+        { "zx", SHT_NOBITS, AX, 1, NULL, 4 }, { "ro", SHT_PROGBITS, SHF_ALLOC, 1, NULL, 4 },
+        { ".debug_x", SHT_PROGBITS, 0, 1, NULL, 4 }, { ".comment", SHT_PROGBITS, 0, 1, NULL, 4 },
+        { "nw", SHT_PROGBITS, SHF_WRITE, 1, NULL, 4 }, { "nx", SHT_PROGBITS, SHF_EXECINSTR, 1, NULL, 4 },
+        { ".text", SHT_PROGBITS, AX, 1, NULL, 4 }, { ".line", SHT_PROGBITS, 0, 1, NULL, 4 },
+        { ".stabstr", SHT_PROGBITS, 0, 1, NULL, 4 }, { ".zdebug_y", SHT_PROGBITS, 0, 1, NULL, 4 },
+        { ".gnu.linkonce.wi.q", SHT_PROGBITS, 0, 1, NULL, 4 }, { ".gnu.debuglink", SHT_PROGBITS, 0, 1, NULL, 4 },
+        { "nwz", SHT_NOBITS, SHF_WRITE, 1, NULL, 4 },
+    };
+    static const struct bsym syms[] = {
+        { "a_ro", 0, 0, STB_GLOBAL, STT_NOTYPE, 1 }, { "b_w", 0, 0, STB_GLOBAL, STT_NOTYPE, 2 },
+        { "c_x", 0, 0, STB_GLOBAL, STT_NOTYPE, 3 }, { "d_r", 0, 0, STB_GLOBAL, STT_NOTYPE, 4 },
+        { "e_debug_local", 0, 0, STB_LOCAL, STT_NOTYPE, 5 }, { "f_debug", 0, 0, STB_GLOBAL, STT_NOTYPE, 5 },
+        { "g_comment_local", 0, 0, STB_LOCAL, STT_NOTYPE, 6 }, { "h_comment", 0, 0, STB_GLOBAL, STT_NOTYPE, 6 },
+        { "i_written_local", 0, 0, STB_LOCAL, STT_NOTYPE, 7 }, { "j_written", 0, 0, STB_GLOBAL, STT_NOTYPE, 7 },
+        { "k_code_local", 0, 0, STB_LOCAL, STT_NOTYPE, 8 }, { "l_code", 0, 0, STB_GLOBAL, STT_NOTYPE, 8 },
+        { "m_ifunc_local", 0, 0, STB_LOCAL, STT_GNU_IFUNC, 9 }, { "n_ifunc", 0, 0, STB_GLOBAL, STT_GNU_IFUNC, 9 },
+        { "o_ifunc_weak", 0, 0, STB_WEAK, STT_GNU_IFUNC, 9 }, { "p_line", 0, 0, STB_LOCAL, STT_NOTYPE, 10 },
+        { "q_stab", 0, 0, STB_LOCAL, STT_NOTYPE, 11 }, { "r_zdebug", 0, 0, STB_LOCAL, STT_NOTYPE, 12 },
+        { "s_linkonce", 0, 0, STB_LOCAL, STT_NOTYPE, 13 }, { "t_debuglink", 0, 0, STB_LOCAL, STT_NOTYPE, 14 },
+        { "u_zeroes", 0, 0, STB_LOCAL, STT_NOTYPE, 15 },
+    };
+    static const char want[] =
+        "00000000 B a_ro\n00000000 B b_w\n00000000 T c_x\n00000000 R d_r\n00000000 N e_debug_local\n00000000 N f_debug\n"
+        "00000000 n g_comment_local\n00000000 N h_comment\n00000000 ? i_written_local\n00000000 ? j_written\n"
+        "00000000 t k_code_local\n00000000 T l_code\n00000000 i m_ifunc_local\n00000000 i n_ifunc\n00000000 i o_ifunc_weak\n"
+        "00000000 N p_line\n00000000 N q_stab\n00000000 N r_zdebug\n00000000 N s_linkonce\n00000000 n t_debuglink\n"
+        "00000000 b u_zeroes\n";
     struct tc_buf o, text;
     struct nm_opts no;
     struct tc_diag d;
@@ -2322,12 +2349,12 @@ static void test_nm_zeroes(void) {
 
     tc_buf_init(&o);
     tc_buf_init(&text);
-    build(&o, secs, 4, syms, 4, NULL, 0, NULL);
+    build(&o, secs, 15, syms, 21, NULL, 0, NULL);
     memset(&no, 0, sizeof(no));
     diag_init(&d, &s);
     CHECK(nm_list(&no, "z.o", o.p, o.len, 0, &text, &d) == 0 && s.n == 0 && tc_buf_terminate(&text) == 0);
-    CHECK(is(&text, "00000000 B a_ro\n00000000 B b_w\n00000000 T c_x\n00000000 R d_r\n"));
-    if(text.p && !is(&text, "00000000 B a_ro\n00000000 B b_w\n00000000 T c_x\n00000000 R d_r\n")) printf("  nm: %s", text.p);
+    CHECK(is(&text, want));
+    if(text.p && !is(&text, want)) printf("  nm: %s", text.p);
     tc_buf_free(&o);
     tc_buf_free(&text);
     CLEAN();
@@ -3150,7 +3177,7 @@ int main(int argc, char **argv) {
     test_order_steps();
     test_escaped_names();
     test_escaped_utf8();
-    test_nm_zeroes();
+    test_nm_letters();
     test_long_message();
     test_archives();
     test_bad_archives();

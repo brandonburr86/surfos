@@ -40,6 +40,13 @@ static int by_value(const void *a, const void *b) {
     return by_name(a, b);
 }
 
+/* a section GNU nm takes for debug information by its name, as it was seen to: .debug*, .zdebug*, .stab*,
+   .line and .gnu.linkonce.wi.* (.comment, .note.* and .gnu.debuglink are not) */
+static int debug_name(const char *name) {
+    return !strncmp(name, ".debug", 6) || !strncmp(name, ".zdebug", 7) || !strncmp(name, ".stab", 5) ||
+           !strcmp(name, ".line") || !strncmp(name, ".gnu.linkonce.wi.", 17);
+}
+
 static char letter_of(const struct elf_view *v, const struct elf_sym *s) {
     struct elf_sec sec;
     char c;
@@ -49,15 +56,21 @@ static char letter_of(const struct elf_view *v, const struct elf_sym *s) {
         return 'U';
     }
     if(s->shndx == SHN_COMMON) return 'C';
+    if(s->type == STT_GNU_IFUNC) return 'i';            /* an indirect function: local, global or weak */
     if(s->bind == STB_WEAK) return s->type == STT_OBJECT ? 'V' : 'W';
     if(s->shndx == SHN_ABS) c = 'A';
     else {
-        /* in GNU nm's order (measured on sections of every right): code first, then zeroes whatever their
-           rights (read-only zeroes are "b", not "r"), then what a program does not load */
+        /* in GNU nm's order (measured on sections of every right and name): code first, loaded or not, then
+           zeroes whatever their rights (read-only zeroes are "b", not "r"); of what a program does not load,
+           debug information is "N" for a local symbol too, anything that may be written is "?", the rest "n" */
         elf_sec(v, s->shndx, &sec);
-        if((sec.flags & SHF_ALLOC) && (sec.flags & SHF_EXECINSTR)) c = 'T';
+        if(sec.flags & SHF_EXECINSTR) c = 'T';
         else if(sec.type == SHT_NOBITS) c = 'B';
-        else if(!(sec.flags & SHF_ALLOC)) c = 'N';
+        else if(!(sec.flags & SHF_ALLOC)) {
+            if(debug_name(sec.name)) return 'N';
+            if(sec.flags & SHF_WRITE) return '?';
+            c = 'N';
+        }
         else if(!(sec.flags & SHF_WRITE)) c = 'R';
         else c = 'D';
     }

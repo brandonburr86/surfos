@@ -9,7 +9,8 @@ digits (eight spaces for a symbol that has none), a letter, the name.
     T t  code                 D d  data                B b  zeroed data (.bss)
     R r  read-only data       A a  an absolute value   C    a common symbol
     U    undefined            W w  weak (w: and undefined)      V v  a weak object
-    N n  in a section that is not loaded
+    N n  in a section that is not loaded (N for a local symbol too when it is debug information)
+    i    an indirect function                  ?    in a section that is not loaded and may be written
 
 A capital is a symbol other files see, a small letter a local one. Symbols that only name a
 section or a source file are left out. A common symbol is listed with its size, as GNU's nm
