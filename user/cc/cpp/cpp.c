@@ -416,8 +416,12 @@ static void emit_line(struct cpp *c, struct fname *file, int line, const char *f
     c->obol = 1;
 }
 
-/* A #pragma the preprocessor does not know goes on to the compiler, on a line of its own. */
+/* A #pragma the preprocessor does not know goes on to the compiler, on a line of its own. Not in assembly:
+   the assembler has no use for the line, and one that came between the arguments of a call, or out of a
+   _Pragma, would cut a statement in two. GCC's mode drops every pragma too. (#pragma once is obeyed before
+   this is asked.) */
 void cpp_emit_pragma(struct cpp *c, struct fname *file, int line, const char *text, size_t n) {
+    if(c->o->assembler) return;
     emit_line(c, file, line, n ? "#pragma " : "#pragma", text, n);
 }
 

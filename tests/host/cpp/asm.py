@@ -12,7 +12,9 @@ none (the Mac); with neither, cpp is still run and must take every file, and the
 kept/mixed.S has the preprocessor's lines among the assembler's comments. kept/stmt_*.S (11/26/26, the third
 review) are statements written on more than one line (a backslash, a call's arguments, a comment that ends
 on the next line, data continued), which must reach the assembler as one line each, and macros with the
-assembler's own # and with ## making %eax, $1 and .L1.
+assembler's own # and with ## making %eax, $1 and .L1. kept/stmt_pragma.S (11/30/26, the fourth round) has a
+#pragma between the arguments of a call, which assembly drops; clang's own mode refuses that file, so on the
+Mac it is assembled and not compared.
 
 On a machine that has the team's guard (../06-gates/tools/capped.py) every program started here runs under
 it, 4 GB and 300 seconds.

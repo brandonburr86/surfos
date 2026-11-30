@@ -766,6 +766,27 @@ static void test_assembly(void) {
     ONLY("#define W(x) a x,x\n#define K W( ## eax\nK )\n", "a eax,eax\n", 0, "");
     /* \r, \f and \v are blanks after the # as space and tab are */
     ONLY("#\r5 \"zz.s\"\n#\f7\n#\v9\n#\r \f\vdefine X 1\nX\n#\fnote\n", "##\r5 \"zz.s\"\n##\f7\n##\v9\n1\n#\fnote\n", 0, "");
+
+    /* The fourth round. A #pragma is nothing to the assembler, and one between the arguments of a call was
+       written there and then, in the middle of the statement: in assembly every #pragma and _Pragma is
+       dropped, as GCC's mode drops them (GCC cuts the line at a _Pragma all the same; cpp keeps it whole).
+       #pragma once is still obeyed. */
+    ONLY("#define F(a,b) a+b\n\tmovl $F(1,\n#pragma weak foo\n2), %eax\n\tnop\n", "        movl $1+2, %eax\n        nop\n", 0, "");
+    ONLY("\tmovl $1, _Pragma(\"x\") %eax\n#pragma weak bar\n\tnop\n#pragma\n", "        movl $1, %eax\n        nop\n", 0, "");
+    opt_markers = 1;
+    ONLY("a\n#pragma p\nb _Pragma(\"q\") c\nd\n", "# 1 \"t.c\"\na\n\nb c\nd\n", 0, "");
+    opt_markers = 0;
+    {
+        static const struct mfile tree[] = {
+            { "po.S", "#include \"po.h\"\n#include \"po.h\"\n\tret\n", 0, 0 },
+            { "po.h", "#pragma once\n\tnop\n", 0, 0 }
+        };
+
+        files = tree;
+        nfiles = 2;
+        go("po.S");
+        RAN(0, "        nop\n        ret\n", "po.S po.h ", "");
+    }
     reset_opts();
     SAYS("#define P(a,b) a ## b\nP(%,eax)\n", "% eax\n", 1, "t.c:2: error: ## of \"%\" and \"eax\" does not make one token\n");
     SAYS("#define LOAD(x) movl x # load\n", "", 1, "t.c:1: error: # is not followed by a parameter of the macro\n");
