@@ -1,0 +1,5 @@
+#!/bin/sh
+# cc as the preprocessor, under the name and the arguments tests/cc/run.py gives SurfOS's cpp (README beside this
+# folder). TC_CC is the cc under test.
+#     cpp [-I dir]... -o out.i in.c
+exec "${TC_CC:?TC_CC names the cc under test}" -E "$@"

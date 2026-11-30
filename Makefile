@@ -192,6 +192,28 @@ $(BUILD)/user/bin/wcode: $(WCODE_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(WCODE_OBJ) $(USER_LIB)
 -include $(WCODE_OBJ:.o=.d)
 USER_PROGS  += wkit          # 11/05/26 (the desktop applications, track kit): every widget of libgui's toolkit
+USER_PROGS  += cc            # 11/22/26 (the C toolchain, track driver): the C compiler, user/cc/driver/
+# cc (11/22/26, docs/superpowers/plans/2026-11-22-c-toolchain-driver.md): the toolchain's four stages in one program.
+# driver.c is cc without a system call, host-tested by tests/host/test_driver.c; main.c is all that opens a file.
+# The stages are the libraries of user/cc/cpp, cc1, as and ld (each track's own list of them: TCCC_STAGES is those
+# lists in one place) and what they share (tcbuf.c, tcfile.c), built here into objects of cc's own under
+# $(BUILD)/user/cc/driver/, so that this block needs no other track's rule or variable. libcc.a is named by its
+# path (the rule that makes it is track rt's, further down): the compiler divides 64-bit numbers.
+TCCC_STAGES   = $(addprefix cpp/,lex.c cpp.c direct.c macro.c expr.c) \
+                $(patsubst user/cc/%,%,$(filter-out user/cc/cc1/main.c,$(wildcard user/cc/cc1/*.c))) \
+                $(patsubst user/cc/%,%,$(filter-out user/cc/as/main.c,$(wildcard user/cc/as/*.c))) \
+                $(addprefix ld/,link.c output.c elfread.c archive.c)
+TCCC_OBJ      = $(addprefix $(BUILD)/user/cc/driver/,driver/main.o driver/driver.o tcbuf.o tcfile.o $(TCCC_STAGES:.c=.o))
+$(BUILD)/user/cc/driver/%.o: user/cc/%.c
+	@mkdir -p $(dir $@)
+	@echo "UCC  $<"
+	$(Q)$(CC) $(USER_CFLAGS) -Iuser/cc -c $< -o $@
+$(BUILD)/user/bin/cc: $(TCCC_OBJ) $(USER_CRT0) $(USER_LIB) $(BUILD)/user/lib/libcc.a user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(TCCC_OBJ) $(USER_LIB) \
+	    $(BUILD)/user/lib/libcc.a
+-include $(TCCC_OBJ:.o=.d)
 # 11/22/26 (the C toolchain, track rt): libcc.a, the compiler's run-time library (user/cc/rt/): the 64-bit divisions,
 # which cc1 and GCC both call by libgcc's names. Built by GCC for now, and written in the language cc1 takes. It is
 # made beside libsurf.a and crt0.o: build/O<level>/user/lib/ holds what a program is linked against.
@@ -1910,6 +1932,57 @@ ifneq ($(HOST32),)
 	HOSTCC="$(HOSTCC)" PYTHON="$(PYTHON)" sh tests/host/cc1/oracle.sh $(BUILD)/host/tc/cc1 $(BUILD)/host/tc/cc1-oracle
 else
 	@echo "cc1: the execution oracle, the mixing test and the self-compilation are skipped: this host does not run i386 programs"
+endif
+
+# 11/22/26 (the C toolchain, track driver): cc on the host. $(BUILD)/host/tc/cc is the program from the same source and
+# the same main (TC_HOST: a file is replaced with the host's own calls, since saveutil.h reads SurfOS's struct stat),
+# with all four stages in it: a cross compiler, which the harness of tests/cc and the later tracks find there.
+# test_driver runs cc_run() from memory with the real stages against a table of files: every mode, the endings, the
+# options, the statuses, what a failed build leaves, every allocation refused in turn. tests/host/driver/tool.py runs
+# the program for what its main adds (files really replaced, SURFCC_INCLUDE and SURFCC_LIB, nothing left beside an
+# output). Both run on the Mac too. Where the host runs i386 programs (the devenv's Docker image),
+# tests/host/driver/corpus.py builds every test of tests/cc/corpus with one command each (cc file... -o program: the
+# four stages in one process, in memory), against libsurf on the Linux shim, runs it and holds its output to the
+# corpus's; known.txt beside it names the tests that fail today for a fault in a stage, each with its reason, and a
+# test named there that passes is said. make test-tc-driver-corpus puts the corpus through tests/cc/run.py itself,
+# stage by stage, twice: with the four stages as programs ($(BUILD)/host/tc), and with cc behind the four names
+# (tests/host/driver/tools); it is a report, not a part of unittest. No sanitizer build here: test_driver.c's header
+# says how to run them on the Mac.
+TCCC_HOST_FLAGS = $(HOSTFLAGS) -std=c99 -pedantic -Wextra -D_POSIX_C_SOURCE=200809L -DTC_HOST -Iuser/cc
+TCCC_HOST_LIB   = $(addprefix user/cc/,$(TCCC_STAGES)) user/cc/tcbuf.c
+TCCC_HOST_HDRS  = user/cc/tc.h user/cc/driver/cc.h $(wildcard user/cc/cpp/*.h user/cc/cc1/*.h user/cc/as/*.h user/cc/ld/*.h)
+TCCC_I386      := $(if $(HOST32),$(shell uname -sm | grep -Eq '^Linux (x86_64|i[3-6]86)$$' && echo yes))
+TCCC_SHIM       = $(addprefix $(BUILD)/host/tc/linuxrt/,crt0.o libsurf.a libcc.a)
+$(BUILD)/host/tc/cc: user/cc/driver/main.c user/cc/driver/driver.c user/cc/tcfile.c $(TCCC_HOST_LIB) $(TCCC_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCCC_HOST_FLAGS) $(filter %.c,$^) -o $@
+$(BUILD)/host/test_driver: tests/host/test_driver.c user/cc/driver/driver.c $(TCCC_HOST_LIB) $(TCCC_HOST_HDRS)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(TCCC_HOST_FLAGS) -Iuser/cc/driver $(filter %.c,$^) -o $@
+unittest: unittest-tc-driver
+.PHONY: unittest-tc-driver test-tc-driver-corpus
+unittest-tc-driver: $(BUILD)/host/test_driver $(BUILD)/host/tc/cc
+	$(BUILD)/host/test_driver
+	$(PYTHON) tests/host/driver/tool.py $(BUILD)/host/tc/cc
+ifeq ($(TCCC_I386),yes)
+unittest-tc-driver: unittest-tc-driver-corpus
+.PHONY: unittest-tc-driver-corpus
+unittest-tc-driver-corpus: $(BUILD)/host/tc/cc $(TCCC_SHIM)
+	$(PYTHON) tests/host/driver/corpus.py --cc $(BUILD)/host/tc/cc --build $(BUILD) --known tests/host/driver/known.txt
+test-tc-driver-corpus: $(addprefix $(BUILD)/host/tc/,cc cpp cc1 as ld) $(TCCC_SHIM)
+	-$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD) --work $(BUILD)/host/tc/corpus-stages -v
+	-TC_CC=$(abspath $(BUILD)/host/tc/cc) $(PYTHON) tests/cc/run.py --tools tests/host/driver/tools --mode linux \
+	    --build $(BUILD) --work $(BUILD)/host/tc/corpus-cc -v
+	-$(PYTHON) tests/host/driver/corpus.py --cc $(BUILD)/host/tc/cc --build $(BUILD) -v
+else
+unittest-tc-driver: unittest-tc-driver-corpus-skipped
+.PHONY: unittest-tc-driver-corpus-skipped
+unittest-tc-driver-corpus-skipped:
+	@echo "unittest-tc-driver: the corpus through cc is skipped: this host cannot build and run i386 Linux programs (in Docker: devenv/build.sh unittest)"
+test-tc-driver-corpus:
+	@echo "test-tc-driver-corpus: skipped: this host cannot build and run i386 Linux programs (in Docker: devenv/build.sh test-tc-driver-corpus)"
 endif
 
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \

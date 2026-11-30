@@ -1,0 +1,5 @@
+#!/bin/sh
+# cc as the assembler, under the name and the arguments tests/cc/run.py gives SurfOS's as. TC_CC is the cc under
+# test.
+#     as -o out.o in.s
+exec "${TC_CC:?TC_CC names the cc under test}" -c "$@"
