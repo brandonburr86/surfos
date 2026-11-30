@@ -387,6 +387,14 @@ def tcld_switch(tmp):
                 os.utime(path, (when, when))
         return run(['make', '-f', toy] + list(more), cwd=d)
 
+    def make_at_once(*more):
+        """make, with every file's time the same whole second: what a file system or a make that keeps whole
+        seconds sees when one build follows another at once. Nothing may rest on which file is newer."""
+        for folder, _, names in os.walk(d):
+            for name in names:
+                os.utime(os.path.join(folder, name), (1700000000, 1700000000))
+        return run(['make', '-f', toy] + list(more), cwd=d)
+
     def linked():
         return os.stat(p1).st_mtime
 
@@ -426,6 +434,22 @@ def tcld_switch(tmp):
         was = linked()
         r, _, err = make('TC_LD=' + value)
         check(r == 0 and linked() == was - 100, f'TC_LD={value} links again every time: {r} {err}')
+    # the same changes of way with every file's time the same second: no clock decides who is linked again
+    for more, mark in ((('TC_LD=1',), 'tc-ld'), (('TC_LD=check',), 'tc-ld-check'), ((), 'gnu-ld'), (('TC_LD=check',), 'tc-ld-check'),
+                       (('TC_LD=1',), 'tc-ld')):
+        r, _, err = make_at_once(*more)
+        p2 = os.path.join(b, 'user/bin/p2')
+        ways = [('tcld.py' in open(p).read(), '--check' in open(p).read()) for p in (p1, p2)]
+        check(r == 0 and word() == mark + '\n' and ways == [(mark != 'gnu-ld', mark == 'tc-ld-check')] * 2,
+              f'{more} in the same second as the build before: {r} {err} {word()!r} {ways}')
+    # a build stopped after the word was written finds the programs it had not reached gone, and links them
+    make_at_once('TC_LD=check')
+    r, _, err = make_at_once(stamp)                     # (only the file: as if make had been stopped there)
+    check(r == 0 and word() == 'gnu-ld\n' and not os.path.exists(p1), f'the word without the programs: {r} {err}')
+    r, _, err = make_at_once()
+    check(r == 0 and said() == f'gnu-ld {d}/src.o\n', f'the build after one that was stopped: {r} {err}')
+    r, _, err = make('TC_LD=1')
+    check(r == 0 and 'tcld.py' in said(), f'TC_LD=1 again: {r} {err}')
     # the default build takes the programs back, once; make -n before it says so, and after it says nothing
     before = state()
     r, out, err = make('-n')
@@ -442,6 +466,14 @@ def tcld_switch(tmp):
         was = said()
         r, _, err = make('TC_LD=' + value)
         check(r != 0 and 'TC_LD=' + value in err and said() == was, f'TC_LD={value} was taken: {r} {err}')
+    # a program that joins USER_PROGS below these lines is not linked without its dependencies: the build stops
+    late = os.path.join(d, 'late.mk')
+    with open(late, 'w') as f:
+        f.write(TOY.format(b=os.path.join(d, 'b2'), d=d) + block + 'USER_PROGS += p3\nall: $(BUILD)/user/bin/p3\n')
+    r, _, err = run(['make', '-f', late, 'TC_LD=1'], cwd=d)
+    check(r != 0 and 'p3' in err and 'TC_LD' in err, f'a program added below the TC_LD lines: {r} {err}')
+    r, _, err = run(['make', '-f', late], cwd=d)
+    check(r == 0 and open(os.path.join(d, 'b2', 'user/bin/p3')).read() == f'gnu-ld {d}/src.o\n', f'the same without TC_LD: {r} {err}')
 
 
 def have_gnu():

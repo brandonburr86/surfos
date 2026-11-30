@@ -1598,32 +1598,42 @@ unittest-tc-ld: $(BUILD)/host/test_ld $(BUILD)/host/tc/ld $(BUILD)/host/tc/ar $(
 # an initrd SurfOS's own linker made. TC_LD=check: and each program is held against GNU's link of the same objects,
 # byte for byte (tcld.py --check). Any other value is refused, 0 too. Without TC_LD nothing here changes the build.
 # With it the programs depend on the linker and on tcld.py as on their objects, so a changed linker links them again.
-# How they were linked last is written in a file beside them (tc-ld, tc-ld-check or gnu-ld), and the programs depend
-# on that file too. When this build links them another way, in any direction (GNU's to SurfOS's, back, and from 1 to
-# check, which must run the comparison and not find the programs done), the file has a rule that writes the new
-# word, so they are all linked again; when it is the same way, the file has no rule and is only a file that is
-# older than they are. So make -n says what make would do. The file is read while make reads this (cat), and
-# written only by its rule: make -n deletes and writes nothing. A tree in which TC_LD was never used has no such
-# file, and its default build has no rule for one.
+# How they were linked last is written in a file beside them (tc-ld, tc-ld-check or gnu-ld). When this build links
+# them another way, in any direction (GNU's to SurfOS's, back, and from 1 to check, which must run the comparison
+# and not find the programs done), every program is linked again, and no file's time decides that: the programs
+# then depend on FORCE, and the file's rule removes them before it writes the new word, so that a build stopped
+# half-way finds the ones it had not reached missing. (Had the programs only depended on the file, a file system
+# or a make that keeps whole seconds would have found a program linked in the second the word was written up to
+# date, and for good.) When it is the same way nothing here has a rule, so make -n says what make would do. The
+# file is read while make reads this (cat) and written, like the programs removed, only by its rule: make -n
+# deletes and writes nothing. A tree in which TC_LD was never used has no such file, and its default build has no
+# rule for one.
+# These lines must stand below the last "USER_PROGS +=": $(USER_BINS) is read here, as it is so far. The linker is
+# set for every file of $(BUILD)/user/bin whatever comes later, and a program this block had not seen stops the
+# build with its name instead of being linked without its dependencies here (or, as it was, by GNU's ld silently).
 TCLD_STAMP = $(BUILD)/user/bin/.linked-by-tc-ld
+TCLD_BINS := $(USER_BINS)
 ifneq ($(filter-out 1 check,$(TC_LD)),)
 $(error TC_LD=$(TC_LD): only TC_LD=1 (the user programs linked by SurfOS's own ld) and TC_LD=check (and each held against GNU's link))
 endif
 ifneq ($(TC_LD),)
 TCLD_BY = tc-ld$(if $(filter check,$(TC_LD)),-check)
-$(USER_BINS): LD = $(PYTHON) tests/host/ld/tcld.py $(if $(filter check,$(TC_LD)),--check) $(BUILD)/host/tc/ld --
-$(USER_BINS): $(BUILD)/host/tc/ld tests/host/ld/tcld.py tests/host/ld/elfcmp.py $(TCLD_STAMP)
+TCLD_LATE = $(error $@ joined USER_PROGS below the TC_LD lines of the Makefile: move the lines below it, so that it depends on the linker too)
+$(BUILD)/user/bin/%: LD = $(if $(filter $@,$(TCLD_BINS)),,$(TCLD_LATE))$(PYTHON) tests/host/ld/tcld.py $(if $(filter check,$(TC_LD)),--check) $(BUILD)/host/tc/ld --
+$(TCLD_BINS): $(BUILD)/host/tc/ld tests/host/ld/tcld.py tests/host/ld/elfcmp.py $(TCLD_STAMP)
 else
 TCLD_BY = gnu-ld
 ifneq ($(wildcard $(TCLD_STAMP)),)
-$(USER_BINS): $(TCLD_STAMP)
+$(TCLD_BINS): $(TCLD_STAMP)
 endif
 endif
 TCLD_WAS := $(shell cat $(TCLD_STAMP) 2>/dev/null)
 ifneq ($(TC_LD)$(wildcard $(TCLD_STAMP)),)
 ifneq ($(TCLD_WAS),$(TCLD_BY))
+$(TCLD_BINS): FORCE
 $(TCLD_STAMP): FORCE
 	@mkdir -p $(dir $@)
+	@rm -f $(TCLD_BINS)
 	@echo "$(TCLD_BY)" > $@
 endif
 endif
