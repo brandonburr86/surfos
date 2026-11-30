@@ -129,4 +129,4 @@ EXAMPLES
     folder to a disk and run make there.
 
 SEE ALSO
-    cpp, as, ld, ar, nm
+    cpp, as, ld, ar, nm, make

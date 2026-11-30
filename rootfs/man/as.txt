@@ -101,4 +101,4 @@ EXAMPLES
     printf 'f:\tmovl $1, %%eax\n\tret\n' | as -o /hda1/F.O
 
 SEE ALSO
-    file, od
+    cc, cpp, ld, nm, file, od
