@@ -28,6 +28,15 @@ INITRD     = $(IMAGES)/initrd.tar
 FOREIGNIMG = $(IMAGES)/foreign-fat32.img
 DISK_FILES = README rootfs/motd docs/README.md $(BUILD)/user/bin/hello
 ROOTFS_FILES = $(shell find rootfs -type f 2>/dev/null)
+# 11/30/26 (the C toolchain, track rt, stage 2): make TC=surf builds into folders of its own, so that a tree whose
+# programs SurfOS's own toolchain made and a normal one never share an object or an image. The switch itself is the
+# block marked "TC=surf" below the last "USER_PROGS +="; this has to stand here, before the first rule names $(BUILD).
+ifeq ($(TC),surf)
+ifeq ($(origin BUILD),file)
+BUILD      = build/surf/O$(O)
+endif
+IMAGES     = build/surf/images
+endif
 # user programs (roadmap P2): static ELF at 0x40000000 linked with libsurf.a, the user C library
 # (10/5/26). Programs see only user/include, never the kernel's headers; the library also finds
 # the system call numbers in include/surfos/syscall.h (-idirafter). Sections per function and
@@ -350,6 +359,68 @@ $(BUILD)/user/bin/make: $(MK_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	@echo "ULD  $@"
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(MK_OBJ) $(USER_LIB)
 -include $(MK_OBJ:.o=.d)
+# ---- TC=surf (11/30/26, the C toolchain, track rt, stage 2; work in progress: the survey) ----------------------
+# make TC=surf: the user programs, libsurf.a, crt0.o and libcc.a are built by SurfOS's own toolchain as host tools
+# ($(BUILD)/host/tc/cc, ld and ar) instead of GCC, GNU ld and GNU ar, into build/surf/ (the lines at the top of this
+# file), and the initrd of that tree is build/surf/images/initrd.tar: make TC=surf test runs the smoke test against
+# it. The kernel is not part of it: it is GCC's in either tree. Any other value of TC is refused, and without TC
+# nothing here changes the build. It does not go together with TC_LD, which is the same switch for the linker alone.
+#
+# How: every rule for a file under $(BUILD)/user/ says $(CC), $(LD) and $(AR). For those files the three are
+# tests/cc/surfcc.py in front of the toolchain's cc and ld (it turns a command line written for GCC into one for
+# cc, drops by name the options that say what cc always does, and refuses any it does not know) and the
+# toolchain's ar. cc writes no dependency files, so every object there depends on every header, and on the tools.
+# The tools are made before anything else is looked at (the included file below is their stamp).
+#
+# What GCC still builds in that tree, each out by decision (the brief): TC_SURF_GCC_PROGS are whole programs, GCC's
+# and GNU ld's (Mbed TLS's, which are its library's code, and the Spreadsheet, built for SSE2), there so that the
+# initrd's own rule and the smoke test find them; TC_SURF_GCC_ASM are the seven files with GCC's inline assembly
+# in them (three of libsurf's: the system call gate, printf's and math64.h's divl; and one file each of crash,
+# ptytest, fputest and wsettings), whose programs are linked by SurfOS's ld like the rest. Both are objects of
+# GCC's linked against cc's libsurf, which the ABI allows and the corpus's mixing test holds to.
+# TC_SURF_ONLY="names" builds just those programs into the initrd.
+# These lines must stand below the last "USER_PROGS +=", as TC_LD's.
+ifneq ($(TC),)
+ifneq ($(TC),surf)
+$(error TC=$(TC): only TC=surf (the user programs built by SurfOS's own toolchain, into build/surf/))
+endif
+endif
+ifeq ($(TC),surf)
+ifneq ($(TC_LD),)
+$(error TC=surf and TC_LD=$(TC_LD) together: TC=surf links with SurfOS's ld already)
+endif
+ifneq ($(TC_SURF_ONLY),)
+USER_PROGS    := $(TC_SURF_ONLY)
+endif
+TC_SURF_TOOLS  = $(addprefix $(BUILD)/host/tc/,cc ld ar)
+TC_SURF_LOG    = $(BUILD)/surf-log.jsonl
+TC_SURF_GCC_PROGS   = undertow fetch wundertow wchat sha256sum wsheet
+TC_SURF_GCC_LIBSURF = fbcore.o printf.o syscalls.o
+TC_SURF_GCC_ASM     = $(addprefix $(BUILD)/user/lib/user/libsurf/,$(TC_SURF_GCC_LIBSURF)) \
+                      $(addprefix $(BUILD)/user/obj/,crash.o ptytest.o fputest.o) $(BUILD)/user/wsettings/sys.o
+TC_SURF_GCC_DIRS    = $(addprefix $(BUILD)/user/,undertow/% fetch/% wundertow/% wchat/% wsheet/% mbedtls/%)
+TC_SURF_GCC_FILES   = $(BUILD)/user/obj/sha256sum.o $(addprefix $(BUILD)/user/bin/,$(TC_SURF_GCC_PROGS))
+TC_SURF_HDRS  := $(shell find user include -name '*.h' 2>/dev/null)
+$(BUILD)/user/%: CC = $(PYTHON) tests/cc/surfcc.py cc $(BUILD)/host/tc/cc --log $(TC_SURF_LOG) --
+$(BUILD)/user/%: LD = $(PYTHON) tests/cc/surfcc.py ld $(BUILD)/host/tc/ld $(BUILD)/user/lib/libcc.a --log $(TC_SURF_LOG) --
+$(BUILD)/user/%: AR = $(BUILD)/host/tc/ar
+$(BUILD)/user/%: .EXTRA_PREREQS = $(TC_SURF_TOOLS) tests/cc/surfcc.py $(TC_SURF_HDRS)
+$(TC_SURF_GCC_DIRS): CC = gcc
+$(TC_SURF_GCC_DIRS): LD = ld
+$(TC_SURF_GCC_DIRS): AR = ar
+$(TC_SURF_GCC_DIRS): .EXTRA_PREREQS =
+$(TC_SURF_GCC_FILES): CC = gcc
+$(TC_SURF_GCC_FILES): LD = ld
+$(TC_SURF_GCC_FILES): .EXTRA_PREREQS =
+$(TC_SURF_GCC_ASM): CC = gcc
+$(TC_SURF_GCC_ASM): .EXTRA_PREREQS =
+TC_SURF_STAMP  = $(BUILD)/host/tc/surf-tools.mk
+$(TC_SURF_STAMP): $(TC_SURF_TOOLS)
+	@mkdir -p $(dir $@)
+	@echo "# TC=surf: the toolchain's host tools were built (make reads this file to build them first)" > $@
+-include $(TC_SURF_STAMP)
+endif
+# ---- (the end of TC=surf's block) ------------------------------------------------------------------------------
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
