@@ -33,14 +33,15 @@ DESCRIPTION
     apart as they are written. A file of any other ending is
     refused.
 
-    A .S file is read by the C preprocessor first, which knows
-    nothing of assembly: a line that starts with # is a directive
-    to it (# a comment is an error there), and so is an apostrophe
-    that is not closed on its line (# don't). Write the comments of
-    a .S file as /* ... */. On FAT, x.s and x.S are one file: make's
-    built-in rules take it for x.s and give it to as, without the
-    preprocessor; a makefile with .S files there says how they are
-    built (cc -c x.S).
+    A .S file is read by the preprocessor as assembly: #include,
+    #define and #if work there and macros are replaced, a line
+    whose # begins no directive is the assembler's comment and goes
+    through as it is (# like this), and an apostrophe need not be
+    closed on its line (# don't). On FAT, x.s and x.S are one file,
+    and cc takes it by the ending the command line gives it: cc -c
+    x.S preprocesses it, cc -c x.s does not. cc -S x.S is refused,
+    since the x.s it would write is x.S itself there: name another
+    file with -o.
 
     Without -c, -S or -E the objects are linked into one program,
     a.out when -o names no other: /initrd/lib/crt0.o first (it calls
@@ -96,9 +97,10 @@ OPTIONS
     -U name     Undefine name. Every -U comes after every -D.
     -L dir      Look for -l libraries in dir, before /initrd/lib.
     -l name     Link the library libname.a. Where it stands among
-                the files does not matter. There is no libm.a and no
-                libc.a: math.h's functions and the C library are in
-                libsurf.a, which is always linked.
+                the files does not matter. -lm is taken and adds
+                nothing: /initrd/lib/libm.a is empty, since math.h's
+                functions and the C library are in libsurf.a, which
+                is always linked. There is no libc.a.
     -s          No symbol table in the program.
     -w          No warnings.
     -Wall       More warnings: a function that returns a value and
@@ -127,4 +129,4 @@ EXAMPLES
     folder to a disk and run make there.
 
 SEE ALSO
-    cpp, as, ld, ar, nm, make
+    cpp, as, ld, ar, nm
