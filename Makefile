@@ -1821,6 +1821,36 @@ unittest-tc-as: $(BUILD)/host/test_as $(BUILD)/host/tc/as
 tc-as-fixtures: $(BUILD)/host/test_as $(BUILD)/host/tc/as
 	$(PYTHON) tests/host/as/oracle.py --as $(BUILD)/host/tc/as --test $(BUILD)/host/test_as --update $(BUILD)/tc-as-fixtures
 
+# 11/22/26 (the C toolchain, track cc1): the compiler proper, user/cc/cc1/, a library with cc1_run() (user/cc/tc.h) and a
+# small main for the host tool $(BUILD)/host/tc/cc1 [-o out.s] in.i; on SurfOS the stage is inside cc. tests/host/test_cc1.c
+# drives the library from memory everywhere: floating constants, the parser and type checker, kept assembly
+# (tests/host/cc1/expect, digests.txt), refused allocations, limits, damaged input. Where the host runs i386 programs (the
+# devenv's Docker image; not the Mac) tests/host/cc1/oracle.sh runs the corpus tests/host/cc1/run against GCC's output, the
+# mixing test of the two compilers' objects in all four pairings, libsurf's, bc's and awk's own host tests on objects cc1
+# made, cc1 compiled by itself, and programs tests/host/cc1/gen.py writes by seed (initialisers, bit-field layouts,
+# integers compared with floating values, prototypes with old-style definitions, declarations inside blocks, a very
+# large function). GCC is the reference as -std=c99: floating evaluation is FLT_EVAL_METHOD 2 on both sides.
+# No sanitizer build here: test_cc1.c's header says how to run them on the Mac.
+TC_CC1_LIB  = $(filter-out user/cc/cc1/main.c,$(wildcard user/cc/cc1/*.c)) user/cc/tcbuf.c user/cc/tcfile.c
+TC_CC1_HDR  = user/cc/tc.h user/cc/cc1/cc1.h
+$(BUILD)/host/tc/cc1: user/cc/cc1/main.c $(TC_CC1_LIB) $(TC_CC1_HDR)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -Wextra -Iuser/cc user/cc/cc1/main.c $(TC_CC1_LIB) -o $@
+$(BUILD)/host/test_cc1: tests/host/test_cc1.c $(TC_CC1_LIB) $(TC_CC1_HDR)
+	@mkdir -p $(dir $@)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(HOSTFLAGS) -std=c99 -Wextra -Iuser/cc tests/host/test_cc1.c $(TC_CC1_LIB) -o $@
+unittest: unittest-tc-cc1
+.PHONY: unittest-tc-cc1
+unittest-tc-cc1: $(BUILD)/host/test_cc1 $(BUILD)/host/tc/cc1
+	$(BUILD)/host/test_cc1 tests/host/cc1
+ifneq ($(HOST32),)
+	HOSTCC="$(HOSTCC)" PYTHON="$(PYTHON)" sh tests/host/cc1/oracle.sh $(BUILD)/host/tc/cc1 $(BUILD)/host/tc/cc1-oracle
+else
+	@echo "cc1: the execution oracle, the mixing test and the self-compilation are skipped: this host does not run i386 programs"
+endif
+
 unittest: $(BUILD)/host/test_blibc $(BUILD)/host/test_bootinfo $(BUILD)/host/test_framebuffer $(BUILD)/host/test_usb \
           $(BUILD)/host/test_part $(BUILD)/host/test_libc $(BUILD)/host/test_mkfs $(BUILD)/host/test_prompt $(BUILD)/host/test_cp \
           $(BUILD)/host/test_cp437 $(BUILD)/host/test_pager $(BUILD)/host/test_telnet $(BUILD)/host/test_telnetd \
