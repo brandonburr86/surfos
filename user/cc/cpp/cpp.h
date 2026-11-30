@@ -21,8 +21,10 @@ the algorithm Dave Prosser wrote for the committee that drafted C89, in which ev
 the set of macros it must not be replaced by (its hide set). The sets are kept as the trees of
 Okasaki and Gill's "Fast Mergeable Integer Maps" (1998).
 
-No work here grows faster than what CPP_BUDGET counts: looking a name or a file up is one step
-whatever the number of them, and the steps of the hide sets are charged to the budget.
+No work here grows faster than what the budgets count. CPP_BUDGET is a line's: a token, its spelling, the
+nodes and the steps of the hide sets. CPP_RUN_BUDGET is the whole run's: all that its lines spent, and
+the steps along a chain of names past the first few, since names can be chosen to fall on one chain. The
+files a run opens are counted too (CPP_FILES_MAX).
 */
 
 #ifndef _CPP_H
@@ -41,6 +43,10 @@ whatever the number of them, and the steps of the hide sets are charged to the b
                                            through hide sets count 1 */
 #define CPP_WALK        16
 #define CPP_WALK_NODE   8               /* what a new node costs, in steps */
+#define CPP_RUN_BUDGET  100000000ul     /* what a whole run may cost, counted as CPP_BUDGET is and never given
+                                           back; and a file opened counts 1 for every 32 bytes of it */
+#define CPP_CHAIN_FREE  8               /* steps along a chain of names that cost nothing: each one more counts 1 */
+#define CPP_FILES_MAX   100000l         /* files a run opens, counting each time one is opened */
 #define CPP_HASH        4096            /* chains of names to begin with; a power of 2. It doubles as they fill */
 #define CPP_HS_HASH     4096            /* chains of hide sets' nodes to begin with, likewise */
 #define CPP_LINE_MAX    2147483647l     /* #line's largest */
@@ -239,6 +245,8 @@ struct cpp {
 
     struct chunk *chunks;               /* the arena, newest first */
     long spent;                         /* of CPP_BUDGET */
+    unsigned long total;                /* of CPP_RUN_BUDGET */
+    long files;                         /* opened, of CPP_FILES_MAX */
     int walk;                           /* steps through hide sets not yet charged: CPP_WALK make 1 */
     struct hs_chain *hs_table;          /* hs_size chains */
     size_t hs_size, hs_count;           /* hs_count: the nodes in it at its age */
@@ -274,8 +282,9 @@ struct cpp {
 };
 
 /* For tests, as tc_alloc_live is: the steps taken through hide sets and along the chains of names, by every
-   run since it was last set to 0. A run never reads it. */
-extern unsigned long cpp_steps;
+   run since it was last set to 0, and what the last run that ended had spent of CPP_RUN_BUDGET. A run never
+   reads them. */
+extern unsigned long cpp_steps, cpp_total;
 
 /* lex.c */
 int cpp_clean(struct cpp *c, struct tc_buf *text, unsigned long **splice, size_t *nsplice);
@@ -288,6 +297,7 @@ int cpp_setup(struct cpp *c);
 void cpp_teardown(struct cpp *c);
 void *cpp_alloc(struct cpp *c, size_t n);
 int cpp_spend(struct cpp *c, size_t units);
+int cpp_spend_run(struct cpp *c, unsigned long units);
 void cpp_mark(struct cpp *c, struct cpp_mark *m);
 void cpp_release(struct cpp *c, const struct cpp_mark *m);
 void cpp_reset(struct cpp *c);

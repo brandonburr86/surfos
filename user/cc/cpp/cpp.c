@@ -71,7 +71,24 @@ int cpp_spend(struct cpp *c, size_t units) {
         c->stop = 1;
         return -1;
     }
+    if(cpp_spend_run(c, (unsigned long)units)) return -1;
     c->spent += (long)units;
+    return 0;
+}
+
+/* Counts against the whole run, which no line gives back: what every line spent, the bytes of every file
+   opened, the steps along a long chain of names. A text of many lines that each stay inside a line's
+   budget, or of names made to fall on one chain, ends here with a message. 0, or -1 when that was too much. */
+int cpp_spend_run(struct cpp *c, unsigned long units) {
+    if(c->nomem || c->stop) return -1;
+    if(units > CPP_RUN_BUDGET - c->total) {
+        c->total = CPP_RUN_BUDGET;
+        cpp_say(c, TC_ERROR, c->src ? c->src->lx.line : 0,
+                "this run is too large (all its lines together may cost what %lu tokens do)", CPP_RUN_BUDGET);
+        c->stop = 1;
+        return -1;
+    }
+    c->total += units;
     return 0;
 }
 
@@ -127,10 +144,11 @@ void cpp_reset(struct cpp *c) {
 
 /* --- names -------------------------------------------------------------------------------- */
 
-unsigned long cpp_steps;
+unsigned long cpp_steps, cpp_total;
 
-/* Twice the chains, when the names have come to two a chain: looking one up stays a step or two however
-   many there are. Without the memory for it the table stays as it is, which is only slower. */
+/* Twice the chains, when the names have come to two a chain: looking one up is a step or two however
+   many there are, unless they were chosen to fall on one chain (cpp_lookup() counts that). Without the
+   memory for it the table stays as it is, which is only slower. */
 static void more_chains(struct cpp *c) {
     struct sym **grown, *y, *next;
     size_t i, n = c->nbuckets * 2;
@@ -153,15 +171,18 @@ static void more_chains(struct cpp *c) {
 /* The name spelled s[0..n), or NULL when there is none; make: it is made when it is new, and NULL then
    means that memory ran out. */
 struct sym *cpp_lookup(struct cpp *c, const char *s, size_t n, int make) {
-    unsigned long h = 2166136261ul;
+    unsigned long h = 2166136261ul, steps = 0;
     struct sym *y;
     size_t i;
 
     for(i = 0; i < n; i++) h = ((h ^ (unsigned char)s[i]) * 16777619ul) & 0xfffffffful;
     for(y = c->syms[h & (c->nbuckets - 1)]; y; y = y->next) {
         cpp_steps++;
-        if(y->len == n && !memcmp(y->name, s, n)) return y;
+        steps++;
+        if(y->len == n && !memcmp(y->name, s, n)) break;
     }
+    if(steps > CPP_CHAIN_FREE) cpp_spend_run(c, steps - CPP_CHAIN_FREE);       /* a chain that long is no accident: */
+    if(y) return y;                                                             /* its steps are the run's to pay */
     if(!make) return NULL;
     y = tc_malloc(sizeof(*y) + n + 1);
     if(!y) {
@@ -641,6 +662,8 @@ int cpp_run(const struct cpp_opts *o, const char *path, struct tc_buf *out, stru
             tc_buf_free(&text);
             tc_say(d, TC_FATAL, NULL, 0, "cannot read %s: %s", path, strerror(-r));
         } else if(cpp_push_text(&c, path, path, &text, NULL) == 0) {
+            c.files = 1;
+            cpp_spend_run(&c, (unsigned long)(c.src->text.len / 32) + 1);
             c.oline = 1;
             c.ofile = c.src->name;
             if(!o->no_markers) {
@@ -656,6 +679,7 @@ int cpp_run(const struct cpp_opts *o, const char *path, struct tc_buf *out, stru
         }
     }
     cpp_teardown(&c);
+    cpp_total = c.total;
     if(c.nomem || out->failed) tc_say(d, TC_FATAL, NULL, 0, "out of memory");
     return tc_status(d, out);
 }

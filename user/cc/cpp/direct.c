@@ -183,12 +183,24 @@ static int try_path(struct cpp *c, const char *dir, size_t dn, const char *name,
         tc_free(path);
         return 1;
     }
+    if(c->files >= CPP_FILES_MAX) {                     /* a few files that each include the next a few times are */
+        if(going(c))                                    /* soon more openings than anyone can wait for */
+            cpp_say(c, TC_ERROR, line, "too many files (a run opens %ld at most)", CPP_FILES_MAX);
+        c->stop = 1;
+        tc_free(path);
+        return -1;
+    }
     tc_buf_init(&text);
     r = c->o->files->load(c->o->files->ctx, path, &text);
+    if(r >= 0 && !text.failed) {
+        c->files++;
+        cpp_spend_run(c, (unsigned long)(text.len / 32) + 1);       /* too much: said, and the run is ending */
+    }
     if(text.failed) {
         c->nomem = 1;
         r = -1;
     } else if(r == -ENOENT || r == -ENOTDIR) r = 0;
+    else if(!going(c)) r = -1;
     else if(r < 0) {
         cpp_say(c, TC_ERROR, line, "cannot read %s: %s", path, strerror(-r));
         r = -1;

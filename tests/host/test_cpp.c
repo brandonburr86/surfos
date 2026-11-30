@@ -19,6 +19,8 @@ the files are an array of strings, the messages are kept, and the memory is coun
     statement on several lines written as one, # and ## as assembly's macros use them;
   - work that is counted (cpp_steps) stays far under what lists and searches cost: chains of macros,
     arguments handed down, many names, many #line names, many headers;
+  - a whole run is bounded (cpp_total): lines that each stay inside a line's budget, files that
+    include one another, names made to fall on one chain of the table;
   - every allocation of a run refused in turn: status 2, a message, nothing left allocated;
   - text damaged at random, and text made of the preprocessor's own pieces in no order: no crash,
     status 0 or 1, nothing left allocated, the same again on a second run.
@@ -1088,6 +1090,81 @@ static void test_limits(void) {
     big_add("D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(D(a))))))))))))))))))))))))))))))\n", 1);
     pp(big);
     CHECK(status == 1 && strstr(said, "macro expansion too large"));
+
+    /* The whole run has a budget too (the third review). Lines that each stay inside a line's: 18 macros that
+       double one another and come to nothing make a line cost 850,000, and the 118th such line is one too many. */
+    big_reset();
+    big_add("#define A0\n", 1);
+    for(i = 1; i <= 18; i++) snprintf(big + strlen(big), 64, "#define A%d A%d A%d\n", i, i - 1, i - 1);
+    big_add("A18\n", 10);
+    big_add("after\n", 1);
+    pp(big);
+    CHECK(status == 0 && said[0] == 0 && !strcmp(text_out(), "after\n") && cpp_total > 8000000ul && cpp_total < 9000000ul);
+    big_reset();
+    big_add("#define A0\n", 1);
+    for(i = 1; i <= 18; i++) snprintf(big + strlen(big), 64, "#define A%d A%d A%d\n", i, i - 1, i - 1);
+    big_add("A18\n", 300);
+    big_add("after\n", 1);
+    pp(big);
+    CHECK(status == 1 && !strcmp(said, "t.c:137: error: this run is too large (all its lines together may cost what 100000000 tokens do)\n"));
+    CHECK(out.len == 0 && cpp_total == CPP_RUN_BUDGET);
+
+    /* files that each include the next thirty times: 30 to the 7th openings, and the run ends at its 100000th */
+    {
+        static struct mfile many[8];
+        static char names[8][12], texts[8][30 * 24 + 1];
+        int k;
+
+        for(i = 0; i < 8; i++) {
+            snprintf(names[i], sizeof(names[i]), "b13_%d.h", i);
+            texts[i][0] = 0;
+            for(k = 0; k < 30 && i < 7; k++) snprintf(texts[i] + strlen(texts[i]), 24, "#include \"b13_%d.h\"\n", i + 1);
+            many[i].path = names[i];
+            many[i].text = i < 7 ? texts[i] : "\n";
+        }
+        files = many;
+        nfiles = 8;
+        go("b13_0.h");
+        CHECK(status == 1 && !strcmp(said, "b13_6.h:2: error: too many files (a run opens 100000 at most)\n") && loads == CPP_FILES_MAX);
+    }
+
+    /* Names chosen to fall on one chain of the table (FNV-1a's low 15 bits all zero): each is looked for among
+       all those before it. A couple of thousand are a program still; 20000 are the run's budget, at the
+       14151st, and never the 200 million steps they would take. */
+    {
+        char *names = malloc(20000 * 8 + 1), *p = names;
+        unsigned long h, v, count;
+        int made = 0, k;
+
+        CHECK(names != NULL);
+        for(count = 0; names && made < 20000 && count < 400000000ul; count++) {
+            h = 2166136261ul;
+            for(v = count, k = 0; k < 6; k++, v /= 26) {
+                p[k] = (char)('a' + v % 26);
+                h = ((h ^ (unsigned char)p[k]) * 16777619ul) & 0xfffffffful;
+            }
+            if((h & 0x7fff) < 'a' || (h & 0x7fff) > 'z') continue;        /* the seventh letter makes them 0 */
+            p[6] = (char)(h & 0x7fff);
+            p[7] = '\n';
+            p += 8;
+            made++;
+        }
+        CHECK(made == 20000);
+        if(names && made == 20000) {
+            *p = 0;
+            names[2000 * 8] = 0;
+            cpp_steps = 0;
+            pp(names);
+            CHECK(status == 0 && said[0] == 0 && out.len == 2000 * 8 && cpp_steps > 1900000ul && cpp_total > 1900000ul);
+            names[2000 * 8] = 'a' + 2000 % 26;
+            cpp_steps = 0;
+            pp(names);
+            CHECK(status == 1 && !strcmp(said, "t.c:14151: error: this run is too large (all its lines together may cost what 100000000 tokens do)\n"));
+            CHECK(cpp_steps < CPP_RUN_BUDGET + 20000ul * CPP_CHAIN_FREE + 100000ul);
+            printf("test_cpp: 20000 names on one chain stop at the run's budget after %lu steps\n", cpp_steps);
+        }
+        free(names);
+    }
 
     /* a call inside an argument inside an argument */
     big_reset();
