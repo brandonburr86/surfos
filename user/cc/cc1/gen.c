@@ -1603,7 +1603,7 @@ static void gen_stmt(struct cc *c, struct stmt *s) {
 
 void c1_gen_function(struct cc *c, struct sym *fn, struct stmt *body) {
     struct type *ft = fn->ty;
-    int frame = ((c->frame_max + 15) & ~15) + 8, i, off, end = c1_new_label(c);
+    int frame = ((c->frame_max + 15) & ~15) + 8, i, end = c1_new_label(c);
     /* %esp is 8 past a multiple of 16 once %ebp is saved: this many more make it one again */
 
     tc_buf_puts(c->out, "\t.text\n");
@@ -1613,18 +1613,12 @@ void c1_gen_function(struct cc *c, struct sym *fn, struct stmt *body) {
     o(c, "pushl\t%%ebp");
     o(c, "movl\t%%esp,%%ebp");
     o(c, "subl\t$%d,%%esp", frame);
-    off = c1_is_agg(ft->base) ? 12 : 8;
-    for(i = 0; i < ft->nparams; i++) {
-        struct type *pt = ft->params[i].ty;
-        int size = c1_size(pt);
-
-        if(ft->oldstyle && pt->kind == TY_FLOAT) {
+    for(i = 0; i < c->nparams; i++) {
+        if(c->params[i]->kr_float) {
             /* an old-style definition's float came as a double: make it the float the body reads */
-            o(c, "fldl\t%d(%%ebp)", off);
-            o(c, "fstps\t%d(%%ebp)", off);
-            size = 8;
+            o(c, "fldl\t%d(%%ebp)", c->params[i]->offset);
+            o(c, "fstps\t%d(%%ebp)", c->params[i]->offset);
         }
-        off += (size + 3) & ~3;
     }
     c->depth = 0;
     c->ret_label = c1_new_label(c);

@@ -183,6 +183,23 @@ static int enum_kind(struct type *t) {
     return t->tag->is_unsigned ? TY_UINT : TY_INT;
 }
 
+static int compat(struct type *a, struct type *b, int quals, int depth);
+
+/* A prototype's parameter p against the parameter o of an old-style definition, which arrives as the default
+   promotions leave it: p must be compatible with what they make of o (C99 6.7.5.3p15). */
+static int promoted_compat(struct type *p, struct type *o, int depth) {
+    int k = o ? o->kind : TY_INT;
+
+    if(k == TY_FLOAT) return p->kind == TY_DOUBLE;
+    if(k >= TY_BOOL && k <= TY_USHORT)
+        return p->kind == TY_INT || (p->kind == TY_ENUM && p->tag->complete && enum_kind(p) == TY_INT);
+    return o ? compat(p, o, 0, depth + 1) : p->kind == TY_INT;
+}
+
+int c1_promoted_compat(struct type *p, struct type *o) {
+    return promoted_compat(p, o, 0);
+}
+
 static int compat(struct type *a, struct type *b, int quals, int depth) {
     int i;
 
@@ -206,8 +223,14 @@ static int compat(struct type *a, struct type *b, int quals, int depth) {
         if(a->oldstyle || b->oldstyle) {
             struct type *proto = a->oldstyle ? b : a, *old = a->oldstyle ? a : b;
 
-            /* two lists without types, or an old-style definition's: nothing to hold the other to */
-            if(proto->oldstyle || old->nparams) return 1;
+            if(proto->oldstyle) return 1;       /* two lists without types: nothing to hold either to */
+            if(old->nparams) {
+                /* an old-style definition's list against a prototype: as many, and each as the promotions make it */
+                if(proto->variadic || proto->nparams != old->nparams) return 0;
+                for(i = 0; i < old->nparams; i++)
+                    if(!promoted_compat(proto->params[i].ty, old->params[i].ty, depth)) return 0;
+                return 1;
+            }
             /* f() against a prototype: every argument arrives promoted, so each parameter must be a type the
                default promotions leave alone, and there can be no "..." (C99 6.7.5.3p15) */
             if(proto->variadic) return 0;

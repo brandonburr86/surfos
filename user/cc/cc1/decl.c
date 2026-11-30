@@ -61,7 +61,10 @@ static void attributes(struct cc *c, struct declspec *ds) {
                 break;
             }
             c1_next(c);
-            if(attr_is(id, "packed")) ds->packed = 1;
+            if(attr_is(id, "packed")) {
+                if(c->tok.kind == '(' && c1_peek(c)->kind != ')') c1_error(c, "the attribute 'packed' takes no argument");
+                ds->packed = 1;
+            }
             else if(attr_is(id, "aligned")) {
                 if(c1_accept(c, '(')) {
                     c1_const_int(c, &v);
@@ -208,6 +211,11 @@ static void struct_members(struct cc *c, struct tag *tag) {
                 if(width == 0 && name) {
                     c1_error(c, "a bit-field of width 0 must have no name");
                     width = 1;
+                }
+                if(ty->align) {
+                    /* GCC lays such a field out by rules of its own, which nothing here follows: refused */
+                    c1_error(c, "a bit-field of a type with the attribute 'aligned' is not supported");
+                    ty = c->basic[TY_INT];
                 }
             }
             else if(!name) c1_error(c, "a member needs a name");
@@ -512,7 +520,10 @@ static struct type *params(struct cc *c, struct type *ret) {
             if(ds.sc && ds.sc != K_REGISTER) c1_error(c, "a parameter has no storage class but register");
             ty = check_type(c, declarator(c, ds.ty, &name, &ds));
             no_layout(c, &ds, "a parameter");
-            if(ty->kind == TY_VOID && !ty->qual && !name && !n && c->tok.kind == ')') break;   /* (void), by a typedef's name */
+            if(ty->kind == TY_VOID && !ty->qual && !name && !n && c->tok.kind == ')') {         /* (void), by a typedef's name */
+                if(ds.sc) c1_error(c, "'void' alone in a parameter list takes no storage class");
+                break;
+            }
             over_aligned(c, ty, "a parameter");
             if(ty->kind == TY_ARRAY) ty = c1_ptr(c, ty->base);
             else if(ty->kind == TY_FUNC) ty = c1_ptr(c, ty);
@@ -580,47 +591,79 @@ static struct type *suffixes(struct cc *c, struct type *base) {
     return c1_array(c, t, (int)n);
 }
 
-static struct type *declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds) {
-    struct type *t, *hole, *outer, *p;
+/* A declarator around base; inner, in one that is itself inside a declarator's parentheses.
+
+   A declarator in parentheses is read before the type it is derived from is known: (*p)[3] is a pointer to
+   what the [3] after it says. So it is read around a hole, a type that says nothing yet, and when what follows
+   the parentheses has been read the hole is filled with it, by value, so that everything built on the hole is
+   built on the type. When nothing at all follows, and the parentheses are themselves directly inside another
+   pair, as in ((x)), the hole waits for the very type the outer pair's hole waits for: it is then chained to
+   that one (through base, which a hole does not use) and filled when it is. */
+static struct type *declarator_in(struct cc *c, struct type *base, struct ident **name, struct declspec *ds, int inner) {
+    struct type *t, *hole, *outer, *p, *next;
     struct tok *ahead;
-    int quals, n;
+    int quals, n, star_align;
 
     attributes(c, ds);
     while(c->tok.kind == '*') {
         c1_next(c);
-        quals = 0;
+        quals = star_align = 0;
         for(;;) {
             if(c->tok.kind == K_CONST) quals |= Q_CONST;
             else if(c->tok.kind == K_VOLATILE) quals |= Q_VOLATILE;
             else if(c->tok.kind == K_RESTRICT) quals |= Q_RESTRICT;
             else if(c->tok.kind == K_ATTRIBUTE) {
-                attributes(c, ds);
+                /* Among a pointer's qualifiers: packed is nobody's (GCC ignores it there), and aligned makes that
+                   pointer type one with the alignment, as a typedef with the attribute would: a member of it
+                   moves, unless it is packed, and an array of it is refused. Lowering it is not followed. */
+                struct declspec pa;
+
+                pa.packed = pa.aligned = 0;
+                attributes(c, &pa);
+                if(pa.packed) c1_warn(c, "the attribute 'packed' on a pointer is ignored");
+                if(pa.aligned && pa.aligned < 4)
+                    c1_error(c, "the attribute 'aligned' on a pointer with less than a pointer's own 4 is not supported");
+                else if(pa.aligned > star_align) star_align = pa.aligned;
                 continue;
             }
             else break;
             c1_next(c);
         }
         base = c1_qual(c, c1_ptr(c, base), quals);
+        if(star_align > 4) base = c1_aligned(c, base, star_align);
     }
     if(c->tok.kind == '(') {
         ahead = c1_peek(c);
         if(ahead->kind != ')' && !c1_starts_type(c, ahead)) {
-            /* a declarator in parentheses: read it around a type not known yet, then fill that in */
             c1_next(c);
             if(!c1_deeper(c)) return base;
             hole = c1_alloc(c, sizeof(*hole));
             hole->kind = TY_INT;
             hole->len = -1;
-            t = declarator(c, hole, name, ds);
+            hole->hole = 1;
+            t = declarator_in(c, hole, name, ds, 1);
             c->nest--;
             c1_expect(c, ')');
             outer = suffixes(c, base);
-            *hole = *outer;
+            if(!inner) attributes(c, ds);
+            /* how many types were built around the hole, or around one that is chained to it */
+            for(n = 0, p = t; p && !p->hole && n <= 2 * MAX_NEST; p = p->base) n++;
+            if(!p || !p->hole) t->depth = MAX_NEST + 1;         /* more than any type may have: refused where it is checked */
+            if(outer->hole) {
+                for(p = hole; p->base; p = p->base) continue;   /* this hole and those chained to it join the outer one's */
+                p->base = outer->base;
+                outer->base = hole;
+                return t;
+            }
+            for(p = hole; p; p = next) {
+                next = p->base;
+                *p = *outer;
+            }
+            if(n == 0) return outer;            /* nothing was built: the type itself, not the hole's copy of it */
             /* what was built around the hole reckoned its depth from nothing: now it is known */
-            for(n = 0, p = t; p && p != hole && n <= 2 * MAX_NEST; p = p->base) n++;
-            if(p != hole) t->depth = MAX_NEST + 1;      /* more stars than any type may have: refused where it is checked */
-            else for(p = t; p != hole; p = p->base, n--)
-                if(p->depth < hole->depth + n) p->depth = hole->depth + n;
+            if(t->depth <= MAX_NEST)
+                for(p = t; n > 0; p = p->base, n--)
+                    if(p->depth < outer->depth + n) p->depth = outer->depth + n;
             return t;
         }
     }
@@ -629,8 +672,12 @@ static struct type *declarator(struct cc *c, struct type *base, struct ident **n
         c1_next(c);
     }
     t = suffixes(c, base);
-    attributes(c, ds);
+    if(!inner) attributes(c, ds);
     return t;
+}
+
+static struct type *declarator(struct cc *c, struct type *base, struct ident **name, struct declspec *ds) {
+    return declarator_in(c, base, name, ds, 0);
 }
 
 /* What no type may be, looked for once the whole of it is known. Returns int when it was refused. The chain of
@@ -764,7 +811,9 @@ struct given {
 struct ilist {
     struct init *first, **tail;
     i64 high;                   /* no piece so far reaches this offset or beyond */
-    struct given *unions;       /* the newest first */
+    struct given **unions;      /* one record a union met so far, in chains by its offset */
+    unsigned nunions, slots;    /* slots: the chains, a power of two; 0 before the first record */
+    int shift;                  /* 32 less the bits of slots */
 };
 
 static void add_piece(struct cc *c, struct ilist *out, int off, struct type *ty, struct member *bf, struct node *e) {
@@ -837,22 +886,59 @@ static void cursor_elem(struct cursor *cu, struct type **ty, int *off, struct me
 
 /* A member of the union the cursor is in is about to be given. If another member of that union was given
    before, it goes: the union is zeroes again first. */
+static unsigned union_slot(const struct ilist *out, int off) {
+    return ((unsigned)off * 2654435761u) >> out->shift;        /* the product's top bits: offsets come in steps */
+}
+
+/* Room for one more record: the chains are doubled when there is a record a chain, so that finding a union's
+   record does not grow with their number (an initialiser may name tens of thousands). 0 when memory ran out. */
+static int union_room(struct cc *c, struct ilist *out) {
+    struct given **table, *g, *next;
+    unsigned slots = out->slots ? out->slots * 2 : 16, i, at;
+
+    if(out->nunions < out->slots) return 1;
+    table = c1_big(c, slots * sizeof(*table));
+    if(!table) return out->slots != 0;
+    for(i = 0; i < out->slots; i++) {
+        for(g = out->unions[i]; g; g = next) {
+            next = g->next;
+            at = ((unsigned)g->off * 2654435761u) >> (out->shift - 1);
+            g->next = table[at];
+            table[at] = g;
+        }
+    }
+    out->shift = out->slots ? out->shift - 1 : 28;
+    out->unions = table;
+    out->slots = slots;
+    return 1;
+}
+
 static void union_member(struct cc *c, struct ilist *out, struct cursor *cu) {
-    struct given *g;
+    struct given *g = NULL;
+    unsigned at;
 
     if(cu->ty->kind != TY_UNION || !cu->m) return;
-    if(cu->off < out->high) {
-        for(g = out->unions; g; g = g->next)
+    if(out->slots) {
+        for(g = out->unions[union_slot(out, cu->off)]; g; g = g->next) {
+            c1_steps++;
             if(g->off == cu->off && g->tag == cu->ty->tag) break;
-        if(g && g->m == cu->m) return;          /* more of the same member */
-        add_piece(c, out, cu->off, cu->ty, NULL, NULL);
+        }
     }
+    if(g && g->m == cu->m) return;              /* more of the same member */
+    if(cu->off < out->high) add_piece(c, out, cu->off, cu->ty, NULL, NULL);
+    if(g) {
+        g->m = cu->m;
+        return;
+    }
+    if(!union_room(c, out)) return;
     g = c1_talloc(c, sizeof(*g));
     g->off = cu->off;
     g->tag = cu->ty->tag;
     g->m = cu->m;
-    g->next = out->unions;
-    out->unions = g;
+    at = union_slot(out, cu->off);
+    g->next = out->unions[at];
+    out->unions[at] = g;
+    out->nunions++;
 }
 
 static void string_init(struct cc *c, struct ilist *out, struct type **ty, int off, struct node *e) {
@@ -1071,6 +1157,8 @@ struct init *c1_initializer(struct cc *c, struct type **ty) {
     out.tail = &out.first;
     out.high = 0;
     out.unions = NULL;
+    out.nunions = out.slots = 0;
+    out.shift = 0;
     if(c->tok.kind == '{') {
         if(c1_is_agg(t) || t->kind == TY_ARRAY) {
             c1_next(c);
@@ -1114,6 +1202,39 @@ static void add_global(struct cc *c, struct sym *s) {
     c->globals_tail = s;
 }
 
+/* A function or an extern object declared inside a function is the file's, which may not be in sight there
+   and may not have been declared at all yet. What the block said of it is kept by its name when the block
+   ends, and every later declaration of that name with linkage, in a block or outside, is held to it. */
+static void block_extern(struct cc *c, struct ident *name, int kind, struct type *ty) {
+    struct sym *h = name->hidden;
+
+    if(h) {
+        if(h->kind != kind || !c1_compat(h->ty, ty))
+            c1_error(c, "'%s' is declared again with another type (first on line %d)", name->name, h->line);
+        return;
+    }
+    h = c1_alloc(c, sizeof(*h));
+    h->id = name;
+    h->kind = (unsigned char)kind;
+    h->ty = ty;
+    h->line = c->tok.line;
+    name->hidden = h;
+}
+
+/* The first declaration of a name at file scope, against what a block said of it before: 0 and said when they
+   do not go together. */
+static int fits_block_extern(struct cc *c, struct declspec *ds, struct ident *name, int kind, struct type *ty) {
+    struct sym *h = name->hidden;
+
+    if(!h) return 1;
+    if(h->kind != kind || !c1_compat(h->ty, ty)) {
+        c1_error(c, "'%s' is declared again as something else (first on line %d)", name->name, h->line);
+        return 0;
+    }
+    if(ds->sc == K_STATIC) c1_error(c, "'%s' is static here and was not on line %d", name->name, h->line);
+    return 1;
+}
+
 /* A function declared (not defined) or about to be defined: the symbol all its declarations share. */
 static struct sym *declare_function(struct cc *c, struct declspec *ds, struct ident *name, struct type *ty) {
     struct sym *prev = same_scope(c, name), *s;
@@ -1122,19 +1243,25 @@ static struct sym *declare_function(struct cc *c, struct declspec *ds, struct id
     if(ds->sc == K_TYPEDEF || ds->sc == K_AUTO || ds->sc == K_REGISTER) c1_error(c, "a function cannot have that storage class");
     if(c->level && ds->sc == K_STATIC) c1_error(c, "a function declared inside a function cannot be static");
     if(prev) {
-        if(prev->kind != SK_FUNC || !c1_compat(prev->ty, ty)) {
+        /* an old-style definition with no parameters, then a prototype: it must have none either */
+        int none = prev->kind == SK_FUNC && prev->defined == DEF_YES && prev->ty->oldstyle && !prev->ty->nparams
+                   && !ty->oldstyle && (ty->nparams || ty->variadic);
+
+        if(prev->kind != SK_FUNC || none || !c1_compat(prev->ty, ty)) {
             c1_error(c, "'%s' is declared again as something else (first on line %d)", name->name, prev->line);
             return prev->kind == SK_FUNC ? prev : NULL;
         }
-        if(ds->sc == K_STATIC && prev->linkage == LINK_EXTERNAL && !prev->implicit)
+        if(ds->sc == K_STATIC && prev->linkage == LINK_EXTERNAL)
             c1_error(c, "'%s' is static here and was not on line %d", name->name, prev->line);
-        if(!ty->oldstyle || prev->ty->oldstyle) prev->ty = ty;         /* the one that says more */
+        /* the one that says more; an old-style definition's list is not given up for an empty one */
+        if(!ty->oldstyle || (prev->ty->oldstyle && prev->defined != DEF_YES)) prev->ty = ty;
         if(prev->inline_only && !inline_only) {
             prev->inline_only = 0;
             if(prev->local_def) tc_buf_printf(c->out, "\t.globl\t%s\n", prev->label);   /* it is external after all */
         }
         return prev;
     }
+    if(!c->level && !fits_block_extern(c, ds, name, SK_FUNC, ty)) return NULL;
     s = c1_declare(c, name, SK_FUNC, ty);
     s->label = name->name;
     s->linkage = ds->sc == K_STATIC ? LINK_INTERNAL : LINK_EXTERNAL;
@@ -1148,6 +1275,7 @@ static struct sym *declare_function(struct cc *c, struct declspec *ds, struct id
             if(!c1_compat(file->ty, ty)) c1_error(c, "'%s' is declared again with another type", name->name);
             s->linkage = file->linkage;
         }
+        else if(!file) block_extern(c, name, SK_FUNC, ty);
     }
     return s;
 }
@@ -1175,6 +1303,7 @@ static void declare_global(struct cc *c, struct declspec *ds, struct ident *name
         ty = s->ty;
     }
     else {
+        fits_block_extern(c, ds, name, SK_VAR, ty);
         s = c1_declare(c, name, SK_VAR, ty);
         s->label = name->name;
         s->linkage = ds->sc == K_STATIC ? LINK_INTERNAL : LINK_EXTERNAL;
@@ -1217,6 +1346,7 @@ static struct stmt *declare_local(struct cc *c, struct declspec *ds, struct iden
             else s->ty = c1_composite(c, ty, file->ty);
             s->linkage = file->linkage;
         }
+        else if(!file) block_extern(c, name, SK_VAR, ty);
         return NULL;
     }
     s = c1_declare(c, name, SK_VAR, ty);
@@ -1426,15 +1556,39 @@ static void old_style_types(struct cc *c, struct type *ft) {
         if(!ft->params[i].ty) ft->params[i].ty = c->basic[TY_INT];
 }
 
+/* An old-style definition after a prototype of its function. GCC takes it, and has the parameters arrive as
+   the prototype says, when there are as many and each has the prototype's type or the type the default
+   promotions make of its own (the second is all the standard allows: C99 6.7.5.3p15). Says what does not fit. */
+static void fits_prototype(struct cc *c, struct ident *name, struct sym *prev, struct type *def) {
+    struct type *proto = prev->ty;
+    int i;
+
+    if(proto->nparams != def->nparams) {
+        c1_error(c, "the definition of '%s' has %d parameters and its prototype on line %d has %d", name->name,
+                 def->nparams, prev->line, proto->nparams);
+        return;
+    }
+    for(i = 0; i < def->nparams; i++)
+        if(!c1_compat(proto->params[i].ty, def->params[i].ty) && !c1_promoted_compat(proto->params[i].ty, def->params[i].ty))
+            c1_error(c, "the parameter '%s' does not match the prototype of '%s' on line %d", def->params[i].id->name,
+                     name->name, prev->line);
+}
+
 static void function_definition(struct cc *c, struct declspec *ds, struct ident *name, struct type *ty) {
-    struct sym *fn, *s;
+    struct sym *fn, *s, *prev, *psyms[MAX_PARAMS];
+    struct type *proto = NULL;
     struct stmt *body;
     struct label *l;
-    int i, errors = c->diag->errors;
+    int i, np = 0, errors = c->diag->errors;
     i64 off;
 
     if(ty->oldstyle && ty->nparams) old_style_types(c, ty);
-    fn = declare_function(c, ds, name, ty);
+    prev = same_scope(c, name);
+    if(ty->oldstyle && prev && prev->kind == SK_FUNC && !prev->ty->oldstyle && c1_compat(prev->ty->base, ty->base)) {
+        fits_prototype(c, name, prev, ty);
+        proto = prev->ty;                       /* which stays the function's type: calls go by it */
+    }
+    fn = declare_function(c, ds, name, proto ? proto : ty);
     if(c->tok.kind != '{') {
         c1_expect(c, '{');
         skip_declaration(c);
@@ -1446,7 +1600,7 @@ static void function_definition(struct cc *c, struct declspec *ds, struct ident 
     }
     if(fn->defined == DEF_YES) c1_error(c, "the function '%s' is defined twice (first on line %d)", name->name, fn->line);
     fn->defined = DEF_YES;
-    fn->ty = ty;                                /* the definition's own, for its parameters' names */
+    if(!proto) fn->ty = ty;                     /* the definition's own */
     fn->line = c->tok.line;
     if(ty->base->kind != TY_VOID && c1_size(ty->base) < 0) c1_error(c, "'%s' returns a type whose size is not known", name->name);
 
@@ -1462,6 +1616,9 @@ static void function_definition(struct cc *c, struct declspec *ds, struct ident 
     for(i = 0; i < ty->nparams; i++) {
         struct type *pt = ty->params[i].ty;
         int size = c1_size(pt);
+        /* an old-style definition's float arrives as a double, unless a prototype in sight says float */
+        int widened = ty->oldstyle && pt->kind == TY_FLOAT
+                      && !(proto && i < proto->nparams && proto->params[i].ty->kind == TY_FLOAT);
 
         if(size < 0) {
             c1_error(c, "a parameter of a type whose size is not known");
@@ -1473,9 +1630,10 @@ static void function_definition(struct cc *c, struct declspec *ds, struct ident 
             s = c1_declare(c, ty->params[i].id, SK_VAR, pt);
             s->offset = (int)off;
             s->is_param = 1;
-            if(ty->oldstyle && pt->kind == TY_FLOAT) s->kr_float = 1;
+            s->kr_float = (unsigned char)widened;
+            psyms[np++] = s;
         }
-        if(ty->oldstyle && pt->kind == TY_FLOAT) size = 8;
+        if(widened) size = 8;
         off += ((i64)size + 3) / 4 * 4;
         if(off > MAX_OBJECT / 2) {
             c1_error(c, "the parameters of '%s' are too large together", name->name);
@@ -1492,7 +1650,11 @@ static void function_definition(struct cc *c, struct declspec *ds, struct ident 
     if(c->opts && c->opts->warn_all && !c->returns_value && ty->base->kind != TY_VOID
        && !(name->len == 4 && !memcmp(name->name, "main", 4)))
         c1_warn_at(c, fn->line, "'%s' returns a value and has no return that gives one", name->name);
+    c->params = psyms;
+    c->nparams = np;
     if(c->diag->errors == errors && !c->stop) c1_gen_function(c, fn, body);
+    c->params = NULL;
+    c->nparams = 0;
     c->fn = NULL;
     c->labels = NULL;
 }
