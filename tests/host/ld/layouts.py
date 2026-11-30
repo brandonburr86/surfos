@@ -19,6 +19,10 @@ referred to; SurfOS's ld leaves the section out and gives the symbol the same ad
 (the account says so). The fixtures pad-a and pad-b hold what GNU's ld does with such a section without
 --gc-sections.
 
+Half of the programs have one common symbol (11/30/26), which the first object refers to from the section the
+entry is in, or which nothing refers to: under --gc-sections GNU's ld gives the first its room and leaves the
+second out. One a program and no more, since two would be placed in the order of GNU's hash table.
+
 The numbers come from a generator of this file's own, so a seed is the same program under every Python.
 """
 import os
@@ -67,6 +71,9 @@ class Numbers:
 def generate(seed, folder):
     """the program of that seed as assembly files in folder; their names"""
     r = Numbers(seed)
+    c = Numbers(seed * 7919 + 13)                   # the common symbol's numbers: the programs' other parts stay
+    common = c.below(4)                             # 2: one that is referred to; 3: one that nothing refers to
+    common_size, common_align = c.pick([1, 4, 24, 4096]), c.pick([1, 4, 16, 64])
     objects, symbols = [], []
     for o in range(1 + r.below(3)):
         sections = []
@@ -91,6 +98,10 @@ def generate(seed, folder):
             for symbol in symbols:
                 if r.chance(50):
                     out.append(f'    .long {symbol}\n')
+            if common == 2:
+                out.append('    .long cm\n')
+            if common >= 2:
+                out.append(f'    .comm cm,{common_size},{common_align}\n')
         for name, flags, kind, size, align, symbol, end in sections:
             out.append(f'    .section {name},"{flags}",@{kind}\n    .balign {align}\n    .globl {symbol}\n{symbol}:\n')
             if kind == 'nobits':

@@ -46,6 +46,13 @@ static int advance(struct ld *l, u32 *cur, u32 size, int trial) {
     return 0;
 }
 
+/* A common symbol has room in the program: always, but under --gc-sections only when something that is kept
+   refers to it (or it is the entry), as GNU's ld leaves out the common symbols nothing reaches (measured: an
+   unused ".comm unused,4096,4096" is gone from .bss, and so is one only dropped code refers to). */
+static int common_kept(const struct ld *l, const struct ld_sym *g) {
+    return g->state == SY_COMMON && (g->used || !l->o->gc_sections);
+}
+
 /* where an output section of a name of its own first has something kept: the object's place in the order the
    objects were loaded, and the section's in the object. One with nothing kept comes after all the others. */
 static void first_kept(const struct ld_osec *o, u32 *obj, u32 *sec) {
@@ -169,7 +176,7 @@ int ld_layout(struct ld *l) {
         look_at_list(o, o->head2);
         if(k != OS_BSS) continue;
         for(g = l->first_sym; g; g = g->later) {
-            if(g->state != SY_COMMON) continue;
+            if(!common_kept(l, g)) continue;
             if(g->align > o->align) o->align = g->align;
             o->flags |= SHF_WRITE | SHF_ALLOC;
         }
@@ -191,7 +198,7 @@ int ld_layout(struct ld *l) {
             over = 0;
             if(idx == OS_BSS) {
                 for(g = l->first_sym; g && !over; g = g->later) {
-                    if(g->state != SY_COMMON) continue;
+                    if(!common_kept(l, g)) continue;
                     cur = align_up(cur, g->align);
                     if(!trial) g->addr = cur;
                     over = advance(l, &cur, g->size, trial);
@@ -396,6 +403,7 @@ static u32 make_symtab(struct ld *l, struct tc_buf *syms, struct tc_buf *strs) {
             shndx = out_shndx(l, &g->obj->sec[g->sec]);
             break;
         case SY_COMMON:
+            if(!common_kept(l, g)) continue;
             if(l->osec[OS_BSS].shndx) shndx = l->osec[OS_BSS].shndx;
             break;
         case SY_SCRIPT:                                 /* in the part it is an end of, as a script's symbol is */
@@ -508,7 +516,7 @@ static void write_map(struct ld *l, struct tc_buf *m) {
         tc_buf_printf(m, " 0x%08lx 0x%lx\n", o->addr, o->size);
         if(l->order[k] == OS_BSS) {
             for(g = l->first_sym; g; g = g->later) {
-                if(g->state != SY_COMMON) continue;
+                if(!common_kept(l, g)) continue;
                 tc_buf_printf(m, " %-24s 0x%08lx 0x%-8lx ", "(common)", g->addr, g->size);
                 map_name(m, g->name, 0);
                 tc_buf_putc(m, '\n');
@@ -530,8 +538,15 @@ static void write_map(struct ld *l, struct tc_buf *m) {
         for(is = o->head; is && !dropped; is = is->next) dropped = !is->keep;
         for(is = o->head2; is && !dropped; is = is->next) dropped = !is->keep;
     }
+    for(g = l->first_sym; g && !dropped; g = g->later) dropped = g->state == SY_COMMON && !common_kept(l, g);
     if(!dropped) return;
     tc_buf_puts(m, "\nsections nothing reaches, left out (--gc-sections)\n");
+    for(g = l->first_sym; g; g = g->later) {
+        if(g->state != SY_COMMON || common_kept(l, g)) continue;
+        tc_buf_printf(m, " %-24s %10s 0x%-8lx ", "(common)", "", g->size);
+        map_name(m, g->name, 0);
+        tc_buf_putc(m, '\n');
+    }
     for(k = 0; k < l->nosec; k++) {
         const struct ld_osec *o = &l->osec[l->order[k]];
 

@@ -1761,6 +1761,51 @@ static void test_weak_then_common(void) {
     CLEAN();
 }
 
+/* Under --gc-sections a common symbol has room only when something that is kept refers to it: GNU's ld leaves
+   out the ones nothing reaches (measured: ".comm unused,4096,4096" beside a 4-byte .bss gives a .bss of 4 bytes),
+   and one that only dropped code refers to. Without --gc-sections every common symbol is kept. */
+static void test_unused_commons(void) {
+    static const unsigned char code[16] = { 0xb8, 0, 0, 0, 0, 0xb8, 0, 0, 0, 0, 0xc3, 0x90, 0x90, 0x90, 0x90, 0x90 };
+    static const struct bsec secs[] = {
+        { ".text.startup", SHT_PROGBITS, AX, 1, code, 16 }, { ".text.dead", SHT_PROGBITS, AX, 1, code, 16 },
+        { ".bss", SHT_NOBITS, AW, 4, NULL, 4 },
+    };
+    static const struct bsym syms[] = {
+        { "_start", 0, 0, STB_GLOBAL, STT_FUNC, 1 }, { "dead", 0, 0, STB_GLOBAL, STT_FUNC, 2 }, { "v", 0, 4, STB_GLOBAL, STT_OBJECT, 3 },
+        { "unused", 4096, 4096, STB_GLOBAL, STT_OBJECT, SHN_COMMON }, { "deadc", 64, 64, STB_GLOBAL, STT_OBJECT, SHN_COMMON },
+        { "livec", 8, 8, STB_GLOBAL, STT_OBJECT, SHN_COMMON },
+    };
+    static const struct brel rels[] = { { 1, 1, 3, R_386_32 }, { 1, 6, 6, R_386_32 }, { 2, 1, 5, R_386_32 } };
+    struct tc_buf o, out, map, *list[1];
+    struct ld_opts opts;
+    struct said s;
+    u32 v = 0, livec = 0, size = 0, addr = 0;
+
+    tc_buf_init(&o);
+    tc_buf_init(&out);
+    tc_buf_init(&map);
+    build(&o, secs, 3, syms, 6, rels, 3, NULL);
+    list[0] = &o;
+    memset(&opts, 0, sizeof(opts));
+    opts.gc_sections = 1;
+    opts.map = &map;
+    CHECK(link_bufs(&opts, list, 1, &out, &s) == 0 && s.n == 0 && tc_buf_terminate(&map) == 0);
+    CHECK(section_bytes(&out, ".bss", &addr, &size) && addr == TC_LD_BASE + 0x1000 && size == 12);
+    CHECK(find_symbol(&out, "livec", &livec, NULL, NULL) && livec == addr && find_symbol(&out, "v", &v, NULL, NULL) && v == addr + 8);
+    CHECK(!find_symbol(&out, "unused", NULL, NULL, NULL) && !find_symbol(&out, "deadc", NULL, NULL, NULL));
+    CHECK(has(&map, "left out") && has(&map, "0x1000     unused\n") && has(&map, "0x40       deadc\n"));
+    out.len = 0;
+    opts.gc_sections = 0;
+    opts.map = NULL;
+    CHECK(link_bufs(&opts, list, 1, &out, &s) == 0 && s.n == 0);
+    CHECK(section_bytes(&out, ".bss", &addr, &size) && size > 0x1000 && find_symbol(&out, "unused", NULL, NULL, NULL) &&
+          find_symbol(&out, "deadc", NULL, NULL, NULL));
+    tc_buf_free(&o);
+    tc_buf_free(&out);
+    tc_buf_free(&map);
+    CLEAN();
+}
+
 /* A library's member that is an ELF file of another kind (an object for another machine, a program) is passed
    over with a warning that names it, and the link goes on. One whose header says it is an i386 object and that
    cannot be read as one is damaged: that is an error with the member's name, whether anything needs it or not,
@@ -3040,6 +3085,7 @@ int main(int argc, char **argv) {
     test_long_library();
     test_common_library();
     test_weak_then_common();
+    test_unused_commons();
     test_foreign_member();
     test_symbols_outside();
     test_colliding_names();
