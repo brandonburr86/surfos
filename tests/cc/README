@@ -15,7 +15,9 @@ each). Every program runs with one variable in its environment, CCTEST=corpus, a
 
 In a folder, a file named x.gcc.c is always compiled by GCC (gnu/'s cpp, cc1 and as), whatever tools are under
 test: that is how the toolchain's code meets GCC's across a call (corpus/mixed/). Such a test is skipped, and
-said to be, where there is no GCC for the i386.
+said to be, where there is no GCC for the i386. --pairing says otherwise for one run: swapped (GCC compiles the
+other files and the tools the marked one), none (the tools compile both sides) and all (GCC compiles both); with
+the default, marked, those are the mixing test's four pairings, and its expected output is the same in all four.
 
 How the expected output is made
 

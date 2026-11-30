@@ -145,6 +145,18 @@ def have_gcc():
     return _gcc
 
 
+PAIRING = 'marked'      # --pairing: which files of a test with a file for GCC go to GCC (the mixing test's four pairings)
+
+
+def by_gcc(test, src):
+    """is this source GCC's in this run? marked: the .gcc.c files (the corpus as it is meant); swapped: the others
+    instead; none: no file (the tools under test compile both sides); all: every file. A test without a file for
+    GCC is the tools' own in every pairing."""
+    if not test.for_gcc:
+        return False
+    return {'marked': src in test.for_gcc, 'swapped': src not in test.for_gcc, 'none': False, 'all': True}[PAIRING]
+
+
 def build(test, tools, lib, include, work):
     """the four stages, each source by itself and then the link; the program's path. A file for GCC goes through
     tests/cc/gnu's first three stages whatever tools is; the link is always tools' own."""
@@ -155,7 +167,7 @@ def build(test, tools, lib, include, work):
     out.mkdir(parents=True)
     objects = []
     for src in test.sources:
-        stages = GNU if src in test.for_gcc else tools
+        stages = GNU if by_gcc(test, src) else tools
         base = out / src.name[:-2]
         dirs = ['-I', include] + (['-I', test.folder] if test.folder else [])
         tool('cpp', [stages / 'cpp'] + dirs + ['-o', str(base) + '.i', src])
@@ -285,7 +297,7 @@ def linux(tests, tools, lib, include, work, verbose):
                 print(f'PASS {t.name}')
         except (Failure, Skip) as e:
             results.append((t.name, e))
-    return report(results, f'linux, tools {tools}')
+    return report(results, f'linux, tools {tools}' + (f', pairing {PAIRING}' if PAIRING != 'marked' else ''))
 
 
 # ---- surfos mode ---------------------------------------------------------------------------------------------
@@ -367,12 +379,16 @@ def main():
     ap.add_argument('--initrd', default='build/images/initrd.tar', help='surfos mode: the initrd to add the programs to')
     ap.add_argument('--disk', default='build/images/test.img', help='surfos mode: the disk the programs write to')
     ap.add_argument('--qemu', default='qemu-system-i386')
+    ap.add_argument('--pairing', choices=('marked', 'swapped', 'none', 'all'), default='marked',
+                    help='a test with a file for GCC (x.gcc.c): which of its files GCC compiles (default: the marked)')
     ap.add_argument('-v', '--verbose', action='store_true', help='say every test that passes')
     ap.add_argument('names', nargs='*', metavar='NAME')
     a = ap.parse_args()
     if bool(a.oracle) == bool(a.mode) or (a.mode and not a.tools):
         ap.error('give --tools DIR --mode linux|surfos, or --oracle check|write')
 
+    global PAIRING
+    PAIRING = a.pairing
     names = a.names or all_tests()
     for n in names:
         if not NAME.match(n) or not Test(n).sources:
