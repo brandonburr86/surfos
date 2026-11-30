@@ -364,7 +364,31 @@ static void test_written(void) {
         { "int", "0.1f + 0.2f == 0.1 + 0.2", "00000001" }, { "int", "0x1.0000000000000002p0 == 1.0", "00000000" },
         { "int", "(double)0x1.0000000000000002p0 == 1.0", "00000001" }, { "int", "0x1.0000000000000002p0f == 1.0f", "00000000" },
         { "int", "0x1.fffffep127F * 2 > 0x1.fffffep127F", "00000001" }, { "int", "(int)(4.35f * 100)", "000001b3" },
-        { "int", "(int)((float)4.35f * 100)", "000001b2" }
+        { "int", "(int)((float)4.35f * 100)", "000001b2" },
+        /* the second review. N1: a NaN made in static storage has the sign GCC's own arithmetic gives it (the
+           machine's, where the program makes it, is in expect/second.s). M1: an integer against a constant */
+        { "double", "0.0 / 0.0", "7ff8000000000000" },
+        { "double", "0.0 / -0.0", "fff8000000000000" },
+        { "double", "-(0.0 / 0.0)", "fff8000000000000" },
+        { "double", "-0.0 / 0.0", "fff8000000000000" },
+        { "double", "0.0 / 0.0 + 1", "7ff8000000000000" },
+        { "double", "1.0 - 0.0 / 0.0", "7ff8000000000000" },
+        { "double", "(0.0 / -0.0) / 2.0", "fff8000000000000" },
+        { "double", "(0.0 / -0.0) + (0.0 / 0.0)", "fff8000000000000" },
+        { "float", "0.0f / 0.0f", "7fc00000" },
+        { "float", "-(0.0f / 0.0f)", "ffc00000" },
+        { "long double", "0.0L / 0.0L", "7fffc000000000000000" },
+        { "long double", "(1e4932L * 10) - (1e4932L * 10)", "7fffc000000000000000" },
+        { "long double", "-(1e4932L * 10) + (1e4932L * 10)", "7fffc000000000000000" },
+        { "long double", "0.0L * (1e4932L * 10)", "7fffc000000000000000" },
+        { "long double", "-0.0L * (1e4932L * 10)", "ffffc000000000000000" },
+        { "long double", "-(1e4932L * 10) / (1e4932L * 10)", "ffffc000000000000000" },
+        { "int", "16777217.0f == 16777217", "00000001" },
+        { "int", "4294967295u == 4294967296.0f", "00000000" },
+        { "int", "(float)16777217.0f == 16777217", "00000001" },
+        { "int", "16777217 < (1 ? 16777218.0f : (float)0)", "00000001" },
+        { "int", "9007199254740993ULL > 9007199254740992.0", "00000001" },
+        { "int", "9007199254740993ULL > (double)9007199254740992.0", "00000000" }
     };
     unsigned i;
 
@@ -524,6 +548,46 @@ static const struct bad bad[] = {
     { "struct s { int f(void); };", 1, "cannot be a function" },
     { "struct s { void a[3]; };", 1, "size is not known" },
     { "char a[0x7fffffff]; char b[0x7fffffff]; int f(void) { char c[0x7fffffff]; return 0; }", 1, "too large" },
+    /* the second review: a prototype against an old-style definition (M2), a bit-field of an aligned typedef (M3),
+       attributes where GCC does not obey them (S2), what a block said of the file's names and the rest of N2,
+       an integer compared with a floating constant (M1) */
+    { "float f(x) float x; { return x; }\nfloat f(float);", 2, "declared again as something else" },
+    { "int f(int, int); int f(a) int a; { return a; }", 1, "has 1 parameters and its prototype on line 1 has 2" },
+    { "int f(a) int a; { return a; }\nint f(int, int);", 2, "declared again as something else" },
+    { "int f(c) char c; { return c; }\nint f(char);", 2, "declared again as something else" },
+    { "int f(p) char *p; { return 0; }\nint f(int *);", 2, "declared again as something else" },
+    { "int f(a) int a; { return a; }\nint f(int a, ...);", 2, "declared again as something else" },
+    { "int f(short); int f(s) int s; { return s; }", 1, "'s' does not match the prototype" },
+    { "int f(unsigned char); int f(c) char c; { return c; }", 1, "'c' does not match the prototype" },
+    { "int f(int *); int f(p) const int *p; { return 0; }", 1, "'p' does not match the prototype" },
+    { "int f(long); int f(a) int a; { return a; }", 1, "'a' does not match the prototype" },
+    { "int f(float);\nint f(x) double x; { return 0; }", 2, "'x' does not match the prototype of 'f' on line 1" },
+    { "int f(int, float); int f(a, b) int a; { return a; }", 1, "'b' does not match the prototype" },
+    { "enum e { A }; int f(enum e); int f(x) int x; { return 0; }", 1, "'x' does not match the prototype" },
+    { "double g(int, float); double g(a, b) int a; float b; { return a + b; }\ndouble g(int, double);", 2, "declared again as something else" },
+    { "int f(void); int f(a) int a; { return 0; }", 1, "has 1 parameters and its prototype on line 1 has 0" },
+    { "int f(int); int f() { return 0; }", 1, "has 0 parameters and its prototype on line 1 has 1" },
+    { "int f() { return 0; }\nint f(int);", 2, "declared again as something else" },
+    { "void u(void) { int f(float); }\nint f(x) float x; { return 0; }", 2, "declared again as something else (first on line 1)" },
+    { "typedef int T8 __attribute__((aligned(8)));\nstruct b { char c; T8 x:3; char d; };", 2, "a bit-field of a type with the attribute 'aligned'" },
+    { "typedef short S4 __attribute__((aligned(4)));\nstruct b { char c; const S4 x:3, y:3; };", 2, "a bit-field of a type with the attribute 'aligned'" },
+    { "struct s { int x; } __attribute__((packed(2)));", 1, "'packed' takes no argument" },
+    { "struct m { char c; int (*fp __attribute__((packed)))(void); };", 1, "expected ')' before '__attribute__'" },
+    { "int (x __attribute__((aligned(8))));", 1, "expected ')' before '__attribute__'" },
+    { "struct x { char c; int * __attribute__((aligned(8))) a[2]; };", 1, "elements aligned more strictly than their size" },
+    { "struct x { char c; int * __attribute__((aligned(2))) p; };", 1, "less than a pointer's own 4" },
+    { "void g(void) { int f(); }\nint f(float x) { return 0; }", 2, "declared again as something else (first on line 1)" },
+    { "void g(void) { extern int f(int); }\ndouble f(int x) { return 0; }", 2, "declared again as something else (first on line 1)" },
+    { "void f(void) { extern int v; }\nfloat v;", 2, "declared again as something else (first on line 1)" },
+    { "void g(void) { extern int v; }\nstatic int v;", 2, "'v' is static here and was not on line 1" },
+    { "void g(void) { int f(int); }\nstatic int f(int x) { return x; }", 2, "'f' is static here and was not on line 1" },
+    { "void g(void) { extern int v; }\nvoid h(void) { extern float v; }", 2, "declared again with another type (first on line 1)" },
+    { "void g(void) { int f(int); }\nvoid h(void) { int f(float); }", 2, "declared again with another type (first on line 1)" },
+    { "void h(void) { double g(int); }\nint main(void) { return g(1); }", 2, "was declared with another type on line 1" },
+    { "typedef void VOID; int f(register VOID);", 1, "takes no storage class" },
+    { "int f(register void);", 1, "takes no storage class" },
+    { "_Static_assert(16777217.0f != 16777217, \"an integer against a constant is compared exactly\");", 1, "a static assertion failed" },
+    { "_Static_assert((float)16777216.0f != 16777217, \"against a cast it is rounded first\");", 1, "a static assertion failed" },
 };
 
 struct warned {
@@ -546,10 +610,16 @@ static const struct warned warned[] = {
     { "void g(char *); void f(int *p) { g(p); }", "incompatible pointer type" },
     { "long long x = 18446744073709551615;", "so large that it is unsigned" },
     { "extern int x = 1;", "extern and initialised" },
+    { "struct n2 { char c; int * __attribute__((packed)) p; }; struct n4 { char c; char * const __attribute__((packed)) a[2]; }; struct n5 { char c; int * __attribute__((packed)) * __attribute__((packed)) pp; }; _Static_assert(sizeof(struct n2) == 8 && __builtin_offsetof(struct n2, p) == 4 && sizeof(struct n4) == 12 && sizeof(struct n5) == 8, \"packed among a pointer's qualifiers packs nothing\");", "'packed' on a pointer is ignored" },
 };
 
 /* What must be taken without a word: corners of the grammar and the type rules. */
 static const char *const good[] = {
+    "/* the second review, M1 */ _Static_assert(16777217.0f == 16777217 && (4294967295u == 4294967296.0f) == 0 && 9007199254740993LL != 9007199254740992.0, \"exactly, against a constant\"); _Static_assert((float)16777217.0f == 16777217 && -(float)(-16777216.0f) == 16777217 && (float)16777217 == 16777217 && 9007199254740993LL == (double)9007199254740992.0, \"rounded first, against a cast\"); _Static_assert(((0 ? -16777216.0f : (float)16777216.0f) == 16777217) == 0 && ((float)16777217 + 0 == 16777217) == 0 && (1 ? 16777216.0f : (float)1.0f) != 16777217, \"a ?: either of whose results is a constant, a sum\");",
+    "/* M2 */ int f(int); int f(c) char c; { return c; } double g(double); double g(x) float x; { return x; } int h(char); int h(c) char c; { return c; } int k(c) char c; { return c; } int k(int); double m(x) float x; { return x; } double m(double); int v(int a, ...); int v(a) int a; { return a; } void q(const int); void q(a) int a; { } int r(int *); int r(a) int a[]; { return a[0]; } int s(void); int s() { return 0; } enum e { A }; int t(enum e); int t(x) unsigned x; { return 0; } double w(int, float); double w(a, b) int a; float b; { return a + b; } double w(int, float); double (*wp)(int, float) = w; int z() { return 0; } int z(void);",
+    "/* S1 */ int ((x)); char ((c)); double ((d)) = 1.5; int ((f))(void) { return 0; } int (*((p)))(void); int g(int ((a))) { return a; } char (((c3))); double ((*dp)); char ((ca))[3]; char (((cb))[5]); char ((*(pa))[7]); short (((*(fp2))))(int); char (*((*pp))); double (((da)[2]))[3]; struct s { char ((m)); double ((n))[2]; char ((*(q))); int (((b))) : 3; }; _Static_assert(sizeof(x) == 4 && sizeof(c) == 1 && sizeof(d) == 8 && sizeof(c3) == 1 && sizeof(*dp) == 8 && sizeof(ca) == 3 && sizeof(cb) == 5 && sizeof(*pa) == 7 && sizeof(p) == 4 && sizeof(fp2(0)) == 2 && sizeof(**pp) == 1 && sizeof(da) == 48, \"each has the type after its parentheses\"); _Static_assert(sizeof(char ((*))[6]) == 4 && sizeof(double (((*)))) == 4 && sizeof(struct s) == 28, \"abstract ones and members too\"); int h(void) { char ((lc)) = 1; double (((ld))) = 2; return sizeof(lc) + sizeof(ld) + f(); }",
+    "/* S2, M3 */ struct n6 { char c; int * __attribute__((aligned(8))) p; }; struct me { char c; int (* __attribute__((aligned(8))) p)(void); }; struct nb { char c; int * __attribute__((aligned(8))) ((p)); }; struct nc { char c; int * __attribute__((aligned(8))) * p; int * __attribute__((aligned(8))) (*f)(void); }; struct nd { char c; int * __attribute__((aligned(8))) p; } __attribute__((packed)); int * __attribute__((aligned(8))) fa(void); _Static_assert(sizeof(struct n6) == 16 && __builtin_offsetof(struct n6, p) == 8 && sizeof(struct me) == 16 && sizeof(struct nb) == 16 && sizeof(struct nc) == 12 && sizeof(struct nd) == 5, \"aligned among a pointer's qualifiers is that pointer type's\"); typedef int T4 __attribute__((aligned(4))); struct t1 { char c; T4 x:3; char p; }; _Static_assert(sizeof(struct t1) == 4 && __builtin_offsetof(struct t1, p) == 2, \"a typedef with the type's own alignment\"); struct pe { char c; int x; } __attribute__((packed())); _Static_assert(sizeof(struct pe) == 5, \"packed()\");",
+    "/* N2 */ void g(void) { int f(); extern int v; } int f(int x) { return x; } int v = 3; void h(void) { int f(int); extern int v; } void k(void) { extern int w[]; } int w[3]; void l(void) { double u(int); } void n(void) { double u(int); }",
     "typedef int T; T f(T T) { return T; }",
     "struct s { int a; }; typedef struct s s; s v; struct s w; int f(void) { s s; s.a = 1; return s.a; }",
     "int (*f(int a))(int) { return 0; }  int (*(*g)(void))[3];  int *(*h[3])(int (*)(void), ...);",
@@ -616,6 +686,12 @@ static void test_parser(void) {
     struct said said;
     unsigned i;
     int st;
+
+    /* a function called without a declaration is the file's, with external linkage: it cannot be static later
+       (the warning comes first, so this one is not in the table below) */
+    st = compile("int main(void) { return g(1); }\nstatic int g(int c) { return c; }", &out, &said);
+    CHECK(st == 1 && said.errors == 1 && strstr(said.all, "t.c:2: 'g' is static here and was not on line 1"));
+    tc_buf_free(&out);
 
     for(i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         st = compile(bad[i].src, &out, &said);
@@ -757,10 +833,12 @@ static void check_listed(const char *name, const char *p, size_t n) {
 }
 
 static const char *const expect_names[] = {
-    "arith", "call", "control", "data", "float", "longlong", "struct", "bitfield", "switch", "strings", "init", "packed"
+    "arith", "call", "control", "data", "float", "longlong", "struct", "bitfield", "switch", "strings", "init", "packed",
+    "second"
 };
 static const char *const digest_names[] = {
-    "basic", "ints", "control", "pointers", "init", "ll", "fp", "misc", "algos", "more", "review", "fpwide", "fpconst"
+    "basic", "ints", "control", "pointers", "init", "ll", "fp", "misc", "algos", "more", "review", "fpwide", "fpconst",
+    "oldstyle", "declarator", "nan"
 };
 
 static void test_expect(void) {
@@ -968,6 +1046,53 @@ static long steps_for(const char *step, int depth, int uses, int *status) {
     tc_buf_free(&out);
     tc_buf_free(&src);
     return c1_steps;
+}
+
+/* An initialiser that gives a union's members again and again, and one with a union for every element: the
+   work on each is the same however many came before (the second review's M4; a list searched for the union's
+   record made it grow with their number). Counted in c1_steps, which the search adds to. */
+static long union_steps(int shape, int n, int *status) {
+    struct tc_buf src, out;
+    struct said said;
+    int k;
+
+    tc_buf_init(&src);
+    if(shape == 0) {
+        tc_buf_puts(&src, "union u { int a; char c[4]; }; struct t { union u x, y; } v = { ");
+        for(k = 0; k < n; k++) tc_buf_puts(&src, ".x.a = 1, .x.c[0] = 2, .y.a = 1, ");
+    }
+    else {
+        tc_buf_printf(&src, "union u { int a; char c[4]; }; union u a[%d] = { [%d] = { 1 }, ", n, n - 1);
+        for(k = 0; k < n - 1; k++) tc_buf_printf(&src, "[%d] = { .c = \"x\" }, ", k);
+    }
+    tc_buf_puts(&src, "};\n");
+    c1_steps = 0;
+    *status = compile_n(src.p, src.len, &out, &said);
+    if(said.n) *status = 1;
+    tc_buf_free(&out);
+    tc_buf_free(&src);
+    return c1_steps;
+}
+
+static void test_union_steps(void) {
+    long a, b, c;
+    int shape, st;
+
+    for(shape = 0; shape < 2; shape++) {
+        a = union_steps(shape, 3000, &st);
+        CHECK(st == 0);
+        b = union_steps(shape, 6000, &st);
+        CHECK(st == 0);
+        c = union_steps(shape, 12000, &st);
+        CHECK(st == 0);
+        checks++;
+        /* twice as many, about twice the work; the list that was searched made it four times */
+        if(!(b < 3 * a && c < 3 * b && c < 12000L * 100)) {
+            failures++;
+            printf("FAIL steps: union initialisers of shape %d with 3000, 6000, 12000 members take %ld, %ld, %ld steps\n", shape, a, b, c);
+        }
+    }
+    CHECK(tc_alloc_live == 0);
 }
 
 static void test_steps(void) {
@@ -1221,6 +1346,7 @@ int main(int argc, char **argv) {
     test_memory();
     test_reserve();
     test_steps();
+    test_union_steps();
     printf("test_cc1: floating constants, the parser, kept expectations: see above; memory and steps %d", checks - n);
     n = checks;
     test_limits();
