@@ -408,7 +408,11 @@ What the reviews and the first runs of the stages together settled. Where a line
   with a warning; and where the standard leaves a nested replacement's recursion open (6.10.3.4's deferred case) paints
   a name when it is met, as GCC and clang do, not by a token's whole hide set. `cpp_opts.assembler` (`cc`'s `.S` files,
   `-x assembler-with-cpp`): a `#` line that is no directive goes through, a quote need not close on its line,
-  `__ASSEMBLER__` is 1.
+  `__ASSEMBLER__` is 1; a statement is written on one line however many lines its macro calls took; `#pragma` and
+  `_Pragma` are dropped there, as GCC drops them. A run is bounded: a line may cost 1,000,000 tokens' worth and a whole
+  run 100,000,000 (what it reads, writes and keeps all count), 100,000 files opened. Macro libraries that count by
+  repetition (Boost.Preprocessor's loops) can pass those limits where GCC and clang go on; that is accepted, and the
+  page says so. SurfOS's largest source costs under 1% of a run.
 - **Floating point is C99's FLT_EVAL_METHOD 2, done properly:** operations and spills in 80 bits (`fstpt`, `fldt`), a
   value rounded to its type exactly at an assignment, a cast, an argument and a return; constants are evaluated in 80
   bits too (`0.1f == 0.1` is true). The oracle is `gcc -m32 -std=c99 -fexcess-precision=standard`, not `gnu99`.
@@ -425,7 +429,9 @@ What the reviews and the first runs of the stages together settled. Where a line
   symbol table, and what used it before keeps the value it had, as in GNU's.
 - **ld** searches earlier libraries again only for undefined symbols. A common symbol takes a library's member only from
   a library read after it, and only when the member defines the name as data, never as a function. A damaged i386
-  member of an archive is an error; a member that is not ELF, or is another machine's, is passed over.
+  member of an archive is an error; a member that is not ELF, or is another machine's, is passed over. A library is
+  walked again as GNU's ld was measured to walk it (a weak name that turns common included); `--start-group` does
+  nothing; under `--gc-sections` a common symbol nothing kept refers to is left out.
 - **make** waits for the clock to pass a target's time (3 s at most; `--no-wait`) rather than build inside FAT's two
   seconds, and ends with status 2 when a build fails. The implicit-rule search is the GNU manual's algorithm (no rule
   twice in a chain, no fixed depth). On FAT `.S` and `.s` are told apart by the name the folder itself holds.
