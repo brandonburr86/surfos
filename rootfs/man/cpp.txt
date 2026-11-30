@@ -35,7 +35,8 @@ DESCRIPTION
     says that what follows is line 12 of file.c, wherever the next
     text is from another file or more than a few lines on. A macro's
     replacement stands on the line of its name. #pragma lines go
-    through as they are, but #pragma once, which is obeyed.
+    through, written again from their tokens with one space where
+    the source had white space; but #pragma once, which is obeyed.
 
     #include "x" looks beside the file that asks, then in the -I
     folders in their order, then in /initrd/include (or the folder
@@ -92,16 +93,25 @@ DESCRIPTION
     statement written on several lines comes out on one: lines joined
     by \, a macro call whose arguments go on over lines, a /* */
     comment that ends on a later line. It stands at the line it began
-    on, and the lines after it keep their numbers (empty lines or a
-    # 12 "file.S" line follow it). A # comment line between the
-    arguments of a call can go nowhere: it is an error, and left out.
+    on (also when what began it was a macro that came to nothing, as
+    in GCC; clang writes it where its first token stood), and the
+    lines after it keep their numbers (empty lines or a # 12 "file.S"
+    line follow it). A # comment line between the arguments of a call
+    can go nowhere: it is an error, and left out. Every #pragma and
+    _Pragma is dropped in assembly, as GCC drops them, so none cuts a
+    statement; #pragma once is still obeyed.
 
     Two things macros may do in assembly only. In a macro with
     parameters a # that no parameter follows is the assembler's own
     (a comment to the line's end) and stays as it is; before a
     parameter it makes a string, as in C. And a ## whose two sides
     make no token of C's writes them side by side with no error: so
-    % ## eax is %eax, $ ## 1 is $1, and . ## L1 is .L1.
+    % ## eax is %eax, $ ## 1 is $1, and . ## L1 is .L1. But never so
+    that the two open a comment: / ## * is written / *.
+
+    Known, and left so: a line of # alone goes through in assembly;
+    %: at a line's start is a directive there too, never a comment;
+    and in C the lines after line 2147483647 are written as one.
 
     The limits: a file of 16 MB, 64 files open inside one another,
     256 #if inside one another, 200 macro calls inside one another's
@@ -109,10 +119,20 @@ DESCRIPTION
     cost as much: some 100000 macros that each stand for the next
     is about the end). A whole run has two more: it opens 100000
     files at most, counting a file each time it is opened, and all
-    its lines together may cost what 100 million tokens do (every 32
-    bytes of a file opened count as one). The largest source of
-    SurfOS itself opens 109 files and costs 127 thousand. Past a
-    limit the run ends with an error that names it.
+    its lines together may cost what 100 million tokens do. What
+    costs 1: a token, a line's end and a directive read, also in a
+    group that #if leaves out; every 2 bytes written; every 32 bytes
+    of a file opened, times the files it is opened inside of. A new
+    name costs 32. The largest source of SurfOS itself opens 109
+    files and costs 674 thousand. Past a limit the run ends with an
+    error that names it.
+
+    Macro libraries that count by repeating themselves can pass
+    these limits where GCC and clang take the text in two seconds.
+    Measured with Boost.Preprocessor: one line BOOST_PP_REPEAT(92,
+    DECL, x), with BOOST_PP_ADD in DECL, is past the line's limit,
+    and 185 lines of BOOST_PP_REPEAT(50, ...) are past the run's.
+    That is so by decision: the limits stay.
 
 OPTIONS
     -I dir      Look for #include files in dir too. Several add up.
