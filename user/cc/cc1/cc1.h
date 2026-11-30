@@ -52,7 +52,8 @@ typedef unsigned long long u64;
 
 enum { FP_ZERO, FP_NUM, FP_INF, FP_NAN };
 
-/* man * 2^(exp - 63), man's top bit set: the x87's own format, which holds a float and a double too */
+/* man * 2^(exp - 63), man's top bit set: the x87's own format, which holds a float and a double too.
+   A NaN's exp is its sign where the machine works it out (1: negative), neg its sign in static storage. */
 struct fpv {
     int kind, neg, exp;
     u64 man;
@@ -103,6 +104,8 @@ struct ident {
     struct sym *sym;            /* what the name means here: its innermost declaration */
     struct tag *tag;            /* the innermost struct, union or enum of the name */
     struct label *label;        /* in the function being read */
+    struct sym *hidden;         /* what a declaration inside a function said of the file's function or object of
+                                   this name: kept after its block ends, for the later ones to be held to */
     int mark;                   /* the struct being defined that has a member of this name */
 };
 
@@ -142,6 +145,7 @@ struct type {
     struct param *params;       /* a function's */
     int nparams;
     int variadic, oldstyle;     /* oldstyle: f(), nothing known about its arguments */
+    int hole;                   /* while a declarator is read: the type its parentheses wait for, not known yet */
     struct tag *tag;            /* struct, union, enum */
     int align;                  /* from a typedef with __attribute__((aligned)): 0 for the type's own */
     int depth;                  /* how many types deep it is derived: bounded, since sizes and checks recurse */
@@ -194,7 +198,7 @@ struct sym {
     unsigned char local_def;    /* such a function's body was written as a local symbol */
     unsigned char implicit;     /* declared by a call */
     unsigned char is_param;
-    unsigned char kr_float;     /* an old-style definition's float: it arrives as a double */
+    unsigned char kr_float;     /* an old-style definition's float that arrives as a double */
 };
 
 struct label {
@@ -235,8 +239,9 @@ struct node {
     unsigned char op;
     unsigned char sub;          /* N_ASSIGNOP, N_POSTINC: the operation; N_FPCLASS: which */
     unsigned char fpneed;       /* x87 registers its evaluation takes at most; 8 with a call inside */
-    unsigned char explicit_cast;
+    unsigned char explicit_cast; /* N_CAST: it was written. N_FCON: a conversion gave it its type's precision */
     unsigned short height;
+    unsigned char excess;       /* N_CAST: stands for a ?: one of whose results carried more than its type's precision */
     int line;
     struct type *ty;
     struct type *ty2;           /* N_ASSIGNOP: the type the operation is done in */
@@ -332,6 +337,8 @@ struct cc {
 
     /* the function being read */
     struct sym *fn;
+    struct sym **params;        /* its parameters, while its code is written */
+    int nparams;
     struct label *labels;
     int frame, frame_max;       /* bytes below %ebp in use, and the most there were */
     int va_offset;              /* where the unnamed arguments start, from %ebp */
@@ -396,6 +403,7 @@ int c1_is_64(struct type *t);
 int c1_is_complete(struct type *t);
 int c1_prec(struct type *t);                    /* a floating type's bits of mantissa */
 int c1_compat(struct type *a, struct type *b);  /* compatible, qualifiers at the top ignored */
+int c1_promoted_compat(struct type *p, struct type *o);     /* a prototype's parameter, an old-style definition's */
 struct type *c1_composite(struct cc *c, struct type *a, struct type *b);
 struct type *c1_promote(struct cc *c, struct type *t);
 struct type *c1_usual(struct cc *c, struct type *a, struct type *b);

@@ -142,9 +142,15 @@ static int fp_fits(const struct fpv *v, struct type *t) {
 static int fp_const(struct cc *c, const struct fpv *v, struct type **as) {
     struct type *t = c->basic[fp_fits(v, c->basic[TY_FLOAT]) ? TY_FLOAT : fp_fits(v, c->basic[TY_DOUBLE]) ? TY_DOUBLE : TY_LDOUBLE];
     int lab = c1_new_label(c);
+    struct fpv machine;
     unsigned se;
     u64 bits;
 
+    if(v->kind == FP_NAN) {                     /* here it is the NaN the x87 would have made: see set_nan() in fp.c */
+        machine = *v;
+        machine.neg = machine.exp;
+        v = &machine;
+    }
     *as = t;
     tc_buf_printf(&c->ro, "\t.section\t.rodata\n\t.balign\t4\n.LC%d:\n", lab);
     if(t->kind == TY_FLOAT) ro_long(c, c1_fp_float_bits(v));

@@ -175,7 +175,9 @@ struct node *c1_cast(struct cc *c, struct type *ty, struct node *n, int explicit
         if(c1_is_int(ty) || ty->kind == TY_PTR) return c1_icon(c, ty, c1_int_to_int(from, ty, n->i));
         if(c1_is_fp(ty)) {
             c1_fp_from_int(&v, n->i, c1_is_unsigned(from), c1_prec(ty));        /* an integer becomes its new type exactly */
-            return fcon(c, ty, &v);
+            r = fcon(c, ty, &v);
+            r->explicit_cast = 1;               /* and has that type's precision: see has_excess() */
+            return r;
         }
     }
     if(n->op == N_FCON) {
@@ -184,7 +186,9 @@ struct node *c1_cast(struct cc *c, struct type *ty, struct node *n, int explicit
         if(c1_is_fp(ty)) {
             if(explicit_cast) c1_fp_round(&v, n->f, c1_prec(ty));
             else v = *n->f;
-            return fcon(c, ty, &v);
+            r = fcon(c, ty, &v);
+            r->explicit_cast = (unsigned char)(explicit_cast || n->explicit_cast);
+            return r;
         }
     }
     r = c1_node(c, N_CAST, ty, n, NULL);
@@ -341,6 +345,40 @@ static const char *op_name(int op) {
 
 /* --- building ----------------------------------------------------------------------------- */
 
+/* 1 when the floating value n carries more precision than its type holds, in the sense that decides how an
+   integer is compared with it. This is GCC's rule as measured (tests/host/cc1/run/fpcmp.c is the table): the
+   result of arithmetic does, and a floating constant, and a sign, a ?: or a comma over one of those, a ?: when
+   either of its results does, whichever is chosen; an object, a call, an assignment and a written cast do
+   not, nor does an integer that was converted. */
+static int has_excess(struct node *n) {
+    for(;;) {
+        if(!c1_is_fp(n->ty) || n->ty->kind == TY_LDOUBLE) return 0;
+        switch(n->op) {
+        case N_FCON:
+            return !n->explicit_cast;
+        case N_ADD: case N_SUB: case N_MUL: case N_DIV:
+            return 1;
+        case N_CAST:
+            if(n->explicit_cast) return 0;
+            if(n->excess) return 1;
+            n = n->a;                           /* widened without being asked, or under a unary + */
+            break;
+        case N_NEG:
+            n = n->a;
+            break;
+        case N_COMMA:
+            n = n->b;
+            break;
+        case N_COND:
+            if(has_excess(n->a)) return 1;      /* as deep as the tree is high */
+            n = n->b;
+            break;
+        default:
+            return 0;
+        }
+    }
+}
+
 static struct node *arith_op(struct cc *c, int op, struct node *l, struct node *r) {
     struct type *t;
     struct node *n;
@@ -349,6 +387,13 @@ static struct node *arith_op(struct cc *c, int op, struct node *l, struct node *
     l = int_promote(c, l);
     r = int_promote(c, r);
     if(l->op == N_ERR || r->op == N_ERR) return c->err;
+    if(is_compare(op)) {
+        /* An integer compared with a floating value that carries more than its type's precision is compared
+           exactly, in the x87's 80 bits (which hold every 64-bit integer); with any other floating value it is
+           rounded to that value's type first, as the usual conversions below do it. Arithmetic always rounds. */
+        if(c1_is_int(l->ty) && has_excess(r)) l = c1_cast(c, c->basic[TY_LDOUBLE], l, 0);
+        else if(c1_is_int(r->ty) && has_excess(l)) r = c1_cast(c, c->basic[TY_LDOUBLE], r, 0);
+    }
     t = c1_usual(c, l->ty, r->ty);
     l = c1_cast(c, t, l, 0);
     r = c1_cast(c, t, r, 0);
@@ -539,7 +584,16 @@ static struct node *conditional(struct cc *c, struct node *cond, struct node *a,
     }
     if(const_truth(cond, &truth)) {
         n = truth ? a : b;
-        if(c1_is_lvalue(n)) n = c1_cast(c, t, n, 1);    /* a chosen side is still no lvalue */
+        if(c1_is_fp(t) && !has_excess(n) && has_excess(truth ? b : a)) {
+            /* the side not chosen carried more than its type's precision: the whole still counts as doing so
+               when an integer is compared with it (has_excess() says whose rule that is) */
+            if(n->op == N_FCON) n = fcon(c, n->ty, n->f);
+            else {
+                n = c1_node(c, N_CAST, n->ty, n, NULL);
+                if(n->op != N_ERR) n->excess = 1;
+            }
+        }
+        else if(c1_is_lvalue(n)) n = c1_cast(c, t, n, 1);       /* a chosen side is still no lvalue */
         return n;
     }
     n = c1_node(c, N_COND, t, a, b);
@@ -959,15 +1013,20 @@ static struct node *primary(struct cc *c) {
 
             c1_next(c);
             if(c->tok.kind == '(') {
+                struct type *ft = c1_func(c, c->basic[TY_INT]);
                 int level = c->level;
 
+                ft->oldstyle = 1;
+                /* a block that has ended declared it otherwise: the file's function cannot be both */
+                if(id->hidden && (id->hidden->kind != SK_FUNC || !c1_compat(id->hidden->ty, ft)))
+                    c1_error(c, "'%s' is called without being declared here, and was declared with another type on line %d",
+                             id->name, id->hidden->line);
                 c1_warn(c, "'%s' is called without being declared: taken as a function that returns int", id->name);
                 /* declared for the rest of the file, as int f(): a definition that comes later and does not go with
                    that (a float or a char parameter, which these calls pass promoted) is then refused */
                 c->level = 0;
-                s = c1_declare(c, id, SK_FUNC, c1_func(c, c->basic[TY_INT]));
+                s = c1_declare(c, id, SK_FUNC, ft);
                 c->level = level;
-                s->ty->oldstyle = 1;
                 s->label = id->name;
                 s->linkage = LINK_EXTERNAL;
                 s->implicit = 1;
@@ -1175,9 +1234,13 @@ static struct node *unary(struct cc *c) {
         if(n->op == N_ICON) return c1_icon(c, n->ty, kind == '-' ? (i64)((u64)0 - (u64)n->i) : ~n->i);
         if(n->op == N_FCON) {
             struct fpv v = *n->f;
+            int rounded = n->explicit_cast;
 
             v.neg = !v.neg;
-            return fcon(c, n->ty, &v);
+            if(v.kind == FP_NAN) v.exp = !v.exp;        /* its sign at run time: see set_nan() in fp.c */
+            n = fcon(c, n->ty, &v);
+            n->explicit_cast = (unsigned char)rounded;  /* a sign changes nothing about its precision */
+            return n;
         }
         return c1_node(c, kind == '-' ? N_NEG : N_COM, n->ty, n, NULL);
     case K_SIZEOF:

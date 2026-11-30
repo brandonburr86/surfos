@@ -67,11 +67,24 @@ static void set_inf(struct fpv *r, int neg) {
     r->man = 0;
 }
 
-static void set_nan(struct fpv *r) {
+/* The NaN an operation without a result makes. It has two signs, because GCC has two: where GCC works the
+   operation out itself, for an object of static storage, the sign is neg (the two operands' signs together
+   for 0/0, inf/inf and 0*inf, none for inf - inf); where the x87 does it when the program runs, the NaN is the
+   machine's default one, which is negative: exp says that (1: negative). cc1 folds in both places, so a NaN
+   constant carries both, and c1_gen's constants use the second. */
+static void set_nan(struct fpv *r, int neg) {
     r->kind = FP_NAN;
-    r->neg = 0;
-    r->exp = 0;
+    r->neg = neg;
+    r->exp = 1;
     r->man = 0;
+}
+
+/* An operand that is a NaN is the result, signs and all. */
+static int nan_operand(struct fpv *r, const struct fpv *a, const struct fpv *b) {
+    if(a->kind == FP_NAN) *r = *a;
+    else if(b->kind == FP_NAN) *r = *b;
+    else return 0;
+    return 1;
 }
 
 /* hi:lo * 2^(exp - 127), rounded once to prec bits and to the format's range */
@@ -161,9 +174,9 @@ static void add_mag(struct fpv *r, const struct fpv *a, const struct fpv *b, int
 }
 
 static void add_signed(struct fpv *r, const struct fpv *a, const struct fpv *b, int bneg, int prec) {
-    if(a->kind == FP_NAN || b->kind == FP_NAN) { set_nan(r); return; }
+    if(nan_operand(r, a, b)) return;
     if(a->kind == FP_INF) {
-        if(b->kind == FP_INF && a->neg != bneg) set_nan(r);
+        if(b->kind == FP_INF && a->neg != bneg) set_nan(r, 0);
         else set_inf(r, a->neg);
         return;
     }
@@ -195,9 +208,9 @@ void c1_fp_mul(struct fpv *r, const struct fpv *a, const struct fpv *b, int prec
     int neg = a->neg != b->neg;
     u64 al, ah, bl, bh, ll, lh, hl, hh, mid, hi, lo;
 
-    if(a->kind == FP_NAN || b->kind == FP_NAN) { set_nan(r); return; }
+    if(nan_operand(r, a, b)) return;
     if(a->kind == FP_INF || b->kind == FP_INF) {
-        if(a->kind == FP_ZERO || b->kind == FP_ZERO) set_nan(r);
+        if(a->kind == FP_ZERO || b->kind == FP_ZERO) set_nan(r, neg);
         else set_inf(r, neg);
         return;
     }
@@ -215,15 +228,15 @@ void c1_fp_div(struct fpv *r, const struct fpv *a, const struct fpv *b, int prec
     int neg = a->neg != b->neg, i, carry, bit;
     u64 rem, hi, lo;
 
-    if(a->kind == FP_NAN || b->kind == FP_NAN) { set_nan(r); return; }
+    if(nan_operand(r, a, b)) return;
     if(a->kind == FP_INF) {
-        if(b->kind == FP_INF) set_nan(r);
+        if(b->kind == FP_INF) set_nan(r, neg);
         else set_inf(r, neg);
         return;
     }
     if(b->kind == FP_INF) { set_zero(r, neg); return; }
     if(b->kind == FP_ZERO) {
-        if(a->kind == FP_ZERO) set_nan(r);
+        if(a->kind == FP_ZERO) set_nan(r, neg);
         else set_inf(r, neg);
         return;
     }
