@@ -259,7 +259,34 @@ static int index_order(u32 h, const char *name, const struct ld_index *e) {
    libraries searched again at the end are searched for undefined symbols only. */
 static int entry_wanted(const struct ld *l, const struct ld_sym *g, const struct ld_index *e) {
     if(g->state == SY_UNDEF) return !g->weak;
-    return g->state == SY_COMMON && e->defines && !l->again;
+    return g->state == SY_COMMON && e->defines && !e->dead && !l->again;
+}
+
+/* The library that is being read has a reason to be walked again, as GNU's ld walks it again (ldint.h) */
+static void walk_again(struct ld *l) {
+    if(l->reading) l->reading->more = 1;
+}
+
+/* g had a weak definition and has just become a common symbol, while library a is read. Every entry of g's
+   name that a walk of a passed while the weak definition stood is dead for it: GNU's ld was measured never to
+   look at such an entry again, so the member is not taken for the common symbol however the library is walked
+   afterwards ("wd.o [def.o, xc.o + a new undefined symbol, udef.o]" leaves c common, where the same with a weak
+   reference in place of the weak definition takes def.o). A walk passes every entry in order, whether this
+   linker visits it or not, so "passed" is reckoned from the walks' numbers and places: the weak definition came
+   at (weak_walk, weak_pos), or before a was read at all, and now is (a->walk, a->pos). */
+static void passed_weak(struct ld_arch *a, const struct ld_sym *g) {
+    u32 w0 = g->weak_in == a ? g->weak_walk : 1, p0 = g->weak_in == a ? g->weak_pos : 0, w1 = a->walk, p1 = a->pos;
+    u32 lo = 0, hi = a->nidx, mid, k;
+
+    while(lo < hi) {
+        mid = lo + (hi - lo) / 2;
+        if(index_order(g->hash, g->name, &a->idx[a->by_name[mid]]) > 0) lo = mid + 1;
+        else hi = mid;
+    }
+    for(; lo < a->nidx && !index_order(g->hash, g->name, &a->idx[a->by_name[lo]]); lo++) {
+        k = a->by_name[lo];
+        if(w1 - w0 >= 2 || (k >= p0 && (w0 < w1 || k < p1)) || (k < p1 && w0 < w1)) a->idx[k].dead = 1;
+    }
 }
 
 /* g has just become something a library may have to answer (entry_wanted()): the entries of its name that
@@ -480,12 +507,16 @@ static int meet_symbol(struct ld *l, struct ld_obj *o, u32 i) {
         if(fresh) {
             g->weak = (unsigned char)weak;
             g->obj = o;
-            if(!weak) wanted(l, g);
+            if(!weak) {
+                wanted(l, g);
+                walk_again(l);                          /* a new undefined symbol */
+            }
         }
         else if(g->state == SY_UNDEF && g->weak && !weak) {
             g->weak = 0;                                /* asked for in earnest now: this object is who asks */
             g->obj = o;
             wanted(l, g);
+            walk_again(l);
         }
         return 0;
     }
@@ -497,6 +528,8 @@ static int meet_symbol(struct ld *l, struct ld_obj *o, u32 i) {
             return 1;
         }
         if(g->state == SY_UNDEF || ((g->state == SY_DEF || g->state == SY_ABS) && g->weak)) {
+            if(fresh) walk_again(l);                    /* a new common symbol; one whose name was known is none */
+            else if(g->state != SY_UNDEF && l->reading) passed_weak(l->reading, g);
             g->state = SY_COMMON;
             g->weak = 0;
             g->type = STT_OBJECT;
@@ -536,6 +569,11 @@ static int meet_symbol(struct ld *l, struct ld_obj *o, u32 i) {
 
         g->state = s.shndx == SHN_ABS ? SY_ABS : SY_DEF;
         g->weak = (unsigned char)weak;
+        if(weak) {                                      /* when, by the walk of the library being read (passed_weak()) */
+            g->weak_in = l->reading;
+            g->weak_walk = l->reading ? l->reading->walk : 0;
+            g->weak_pos = l->reading ? l->reading->pos : 0;
+        }
         if(!common || s.type != STT_NOTYPE) g->type = (unsigned char)s.type;
         g->obj = o;
         g->sec = s.shndx == SHN_ABS ? 0 : s.shndx;
@@ -616,6 +654,7 @@ static int add_archive(struct ld *l, const char *name, const unsigned char *data
     a = ld_alloc(l, sizeof(*a));
     if(!a) return 2;
     a->name = name;
+    a->walk = 1;
     for(pass = 0; pass < 2; pass++) {
         if(ar_open(&r, name, data, len, pass ? NULL : l->d)) return 1;
         while((got = ar_next(&r, &m, pass ? NULL : l->d)) > 0) {
@@ -654,7 +693,7 @@ static int add_archive(struct ld *l, const char *name, const unsigned char *data
                     a->idx[x].hash = hash_name(s.name);
                     a->idx[x].member = k;
                     a->idx[x].defines = (unsigned char)(s.bind == STB_GLOBAL && s.shndx != SHN_COMMON &&
-                                                        s.type != STT_FUNC);
+                                                        s.type != STT_FUNC && s.type != STT_GNU_IFUNC);
                     x++;
                 }
                 else nidx++;
@@ -700,6 +739,9 @@ static int search_archive(struct ld *l, struct ld_arch *a, u32 *took) {
 
         if(!a->nnow) {                                  /* this walk is at its end: the next one, if it has any */
             if(!a->nlater) break;
+            if(l->reading == a && !a->more) break;      /* GNU's ld would not walk again (ldint.h) */
+            a->more = 0;
+            a->walk++;
             h = a->now;
             a->now = a->later;
             a->later = h;

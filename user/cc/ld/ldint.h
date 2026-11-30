@@ -74,6 +74,9 @@ struct ld_sym {                                 /* a symbol the objects share */
     unsigned char listed;                       /* an input has named it: it is in the order below */
     struct ld_obj *obj;                         /* who defines it, or who asked first; NULL for a script symbol */
     struct ld_obj *said;                        /* the object whose missing reference was said last */
+    struct ld_arch *weak_in;                    /* a weak definition: the library that was being read when it came
+                                                   (NULL: none), and where that library's walk was (link.c) */
+    u32 weak_walk, weak_pos;
     unsigned sec;                               /* SY_DEF: its section in obj */
     u32 value, size, align;                     /* value in its section, or absolute; a common symbol's alignment */
     u32 addr;                                   /* where it is in the program */
@@ -104,8 +107,11 @@ struct ld_index {                               /* one symbol an archive's membe
     unsigned char defines;                      /* as data: globally, not as a common symbol and not as a
                                                    function. Measured with GNU's ld, which takes a member for a
                                                    common symbol on just these: of any section, absolute too,
-                                                   with or without a type, but never STT_FUNC and never weak */
+                                                   with or without a type, but never STT_FUNC, never an indirect
+                                                   function and never weak */
     unsigned char queued;                       /* it has been put on the archive's list of entries to visit */
+    unsigned char dead;                         /* a walk passed it while its name had a weak definition: it gives
+                                                   nothing for a common symbol any more (link.c, passed_weak()) */
 };
 
 /* An archive's members are taken as GNU's ld takes them: its symbols are walked in the archive's order, the
@@ -115,7 +121,13 @@ struct ld_index {                               /* one symbol an archive's membe
    entries of that name go onto a heap by their place (wanted(), link.c), and the walk visits only those, in
    order: the ones at or after the place it has come to in this walk (now), the others in the next (later). An
    entry is queued once: after its visit its symbol is defined, or its member was loaded for another symbol.
-   The entries of a name are found in by_name, the entries' numbers sorted by hash, name and place. */
+   The entries of a name are found in by_name, the entries' numbers sorted by hash, name and place.
+
+   While a library is read at its place on the command line, a walk is followed by another only when GNU's ld
+   would walk again, which it was measured to do when a member loaded in the walk brought a name that is new to
+   the link and undefined or common, or asked in earnest for a name that was only weakly referred to (more).
+   What waits on the later list when a walk ends without that stays there for the search for undefined symbols
+   after the last input: it is then taken only if it is still undefined, never for a common symbol. */
 struct ld_arch {
     const char *name;
     struct ld_member *mem;
@@ -126,6 +138,8 @@ struct ld_arch {
     u32 *now, *later;                           /* two heaps of entries' numbers, each with room for nidx */
     u32 nnow, nlater;
     u32 pos;                                    /* where this walk has come to; 0 between searches */
+    u32 walk;                                   /* the number of this walk: 1 is the first */
+    int more;                                   /* this walk gave GNU's ld a reason to walk again */
     struct ld_arch *next;
 };
 

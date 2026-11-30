@@ -1556,6 +1556,211 @@ static void test_common_library(void) {
     CLEAN();
 }
 
+/* --- a name that is weak, or new, when a library's member makes it a common symbol ------------- */
+
+enum { C_NONE, C_COMMON, C_WEAKREF, C_WEAKDEF, C_DATA, C_IFUNC };
+enum { E_NONE, E_WEAKREF, E_GLOBAL, E_COMMON, E_WEAKDEF, E_ABS };
+
+struct piece {                                  /* an object of the cases below */
+    const char *name;                           /* how the tables name it */
+    const char *defines;                        /* a function it defines, or NULL */
+    const char *calls[2];                       /* what it refers to in earnest */
+    int c;                                      /* what "c" is in it */
+    int extra;                                  /* another name, new to the link: what kind */
+};
+
+static const struct piece pieces[] = {
+    /* the programs' first objects */
+    { "N", "_start", { "x", NULL }, C_NONE, E_NONE },           /* c is never named before the library */
+    { "U", "_start", { "x", NULL }, C_WEAKREF, E_NONE },        /* a weak reference to c */
+    { "D", "_start", { "x", NULL }, C_WEAKDEF, E_NONE },        /* a weak definition of c */
+    { "R", "_start", { "r", "x" }, C_NONE, E_NONE },            /* asks for r and x */
+    { "r", "_start", { "r", NULL }, C_NONE, E_NONE },           /* asks for r only */
+    { "C", "_start", { NULL, NULL }, C_COMMON, E_NONE },        /* a common symbol of its own */
+    /* the libraries' members */
+    { "def", NULL, { NULL, NULL }, C_DATA, E_NONE },            /* "int c = 5;" */
+    { "xc", "x", { NULL, NULL }, C_COMMON, E_NONE },            /* x, and "int c;" */
+    { "xcu", "x", { "u", NULL }, C_COMMON, E_NONE },            /* the same, asking for u, which is new */
+    { "udef", "u", { NULL, NULL }, C_NONE, E_NONE },
+    { "wref", "r", { NULL, NULL }, C_WEAKREF, E_NONE },         /* r, with a weak reference to c */
+    { "wdef", "r", { NULL, NULL }, C_WEAKDEF, E_NONE },         /* r, with a weak definition of c */
+    { "wrefy", "r", { "x", NULL }, C_WEAKREF, E_NONE },         /* the same two, asking for x */
+    { "wdefy", "r", { "x", NULL }, C_WEAKDEF, E_NONE },
+    { "xc+weakref", "x", { NULL, NULL }, C_COMMON, E_WEAKREF }, /* xc with another new name, of each kind */
+    { "xc+global", "x", { NULL, NULL }, C_COMMON, E_GLOBAL },
+    { "xc+common", "x", { NULL, NULL }, C_COMMON, E_COMMON },
+    { "xc+weakdef", "x", { NULL, NULL }, C_COMMON, E_WEAKDEF },
+    { "xc+abs", "x", { NULL, NULL }, C_COMMON, E_ABS },
+    { "ifn", NULL, { NULL, NULL }, C_IFUNC, E_NONE },           /* c, an indirect function */
+};
+
+static void build_piece(struct tc_buf *o, const struct piece *p) {
+    static const unsigned char code[16] = { 0xb8, 0, 0, 0, 0, 0xb8, 0, 0, 0, 0, 0xb8, 0, 0, 0, 0, 0xc3 };
+    static const unsigned char five[8] = { 5, 0, 0, 0, 9, 0, 0, 0 };
+    struct bsec secs[2];
+    struct bsym syms[6];
+    struct brel rels[3];
+    unsigned nsyms = 0, nrels = 0, i;
+
+    memset(secs, 0, sizeof(secs));
+    memset(syms, 0, sizeof(syms));
+    memset(rels, 0, sizeof(rels));
+    secs[0].name = ".text";
+    secs[0].type = SHT_PROGBITS;
+    secs[0].flags = AX;
+    secs[0].align = 1;
+    secs[0].data = code;
+    secs[0].size = 16;
+    secs[1].name = ".data";
+    secs[1].type = SHT_PROGBITS;
+    secs[1].flags = AW;
+    secs[1].align = 4;
+    secs[1].data = five;
+    secs[1].size = 8;
+    if(p->defines) {
+        syms[nsyms].name = p->defines;
+        syms[nsyms].bind = STB_GLOBAL;
+        syms[nsyms].type = STT_FUNC;
+        syms[nsyms++].shndx = 1;
+    }
+    for(i = 0; i < 2 && p->calls[i]; i++) {
+        syms[nsyms].name = p->calls[i];
+        syms[nsyms++].bind = STB_GLOBAL;
+        rels[nrels].sec = 1;
+        rels[nrels].off = 1 + 5 * nrels;
+        rels[nrels].sym = nsyms;
+        rels[nrels++].type = R_386_32;
+    }
+    if(p->c != C_NONE) {
+        syms[nsyms].name = "c";
+        syms[nsyms].bind = p->c == C_WEAKREF || p->c == C_WEAKDEF ? STB_WEAK : STB_GLOBAL;
+        syms[nsyms].type = p->c == C_WEAKREF ? STT_NOTYPE : p->c == C_IFUNC ? STT_GNU_IFUNC : STT_OBJECT;
+        syms[nsyms].size = p->c == C_WEAKREF || p->c == C_IFUNC ? 0 : 4;
+        syms[nsyms].value = p->c == C_COMMON ? 4 : p->c == C_WEAKDEF ? 4 : 0;
+        syms[nsyms].shndx = p->c == C_COMMON ? SHN_COMMON : p->c == C_WEAKREF ? SHN_UNDEF : p->c == C_IFUNC ? 1 : 2;
+        nsyms++;
+        if(p->c == C_WEAKREF || p->c == C_COMMON) {     /* and it refers to c */
+            rels[nrels].sec = 1;
+            rels[nrels].off = 1 + 5 * nrels;
+            rels[nrels].sym = nsyms;
+            rels[nrels++].type = R_386_32;
+        }
+    }
+    if(p->extra != E_NONE) {
+        syms[nsyms].name = "another";
+        syms[nsyms].bind = p->extra == E_WEAKREF || p->extra == E_WEAKDEF ? STB_WEAK : STB_GLOBAL;
+        syms[nsyms].shndx = p->extra == E_WEAKREF ? SHN_UNDEF : p->extra == E_COMMON ? SHN_COMMON :
+                            p->extra == E_ABS ? SHN_ABS : 1;
+        syms[nsyms].value = p->extra == E_COMMON ? 4 : p->extra == E_ABS ? 5 : 0;
+        syms[nsyms].size = p->extra == E_COMMON ? 4 : 0;
+        nsyms++;
+    }
+    build(o, secs, 2, syms, nsyms, rels, nrels, NULL);
+}
+
+/* The program's first object and a library of the members named (in that order), linked: 'D' when the library's
+   def was taken for c (c is in .data with def's value), 'B' when c stayed a common symbol, '?' otherwise */
+static char cell(const char *first, const char *members, int *status) {
+    struct tc_buf objs[8], lib, out;
+    struct ar_file f[8];
+    struct ld_input in[2];
+    struct ld_opts o;
+    struct tc_diag d;
+    struct said s;
+    static char names[8][16];
+    const char *section = "";
+    const unsigned char *data;
+    u32 value = 0, addr = 0;
+    unsigned n = 0, i, k;
+    char got = '?';
+
+    tc_buf_init(&lib);
+    tc_buf_init(&out);
+    for(k = 0; k < sizeof(pieces) / sizeof(pieces[0]); k++) if(!strcmp(pieces[k].name, first)) break;
+    tc_buf_init(&objs[0]);
+    build_piece(&objs[0], &pieces[k]);
+    while(*members) {
+        size_t len = strcspn(members, " ");
+
+        for(k = 0; k < sizeof(pieces) / sizeof(pieces[0]); k++)
+            if(strlen(pieces[k].name) == len && !memcmp(pieces[k].name, members, len)) break;
+        n++;
+        tc_buf_init(&objs[n]);
+        build_piece(&objs[n], &pieces[k]);
+        snprintf(names[n], sizeof(names[n]), "%s.o", pieces[k].name);
+        f[n - 1].name = names[n];
+        f[n - 1].data = objs[n].p;
+        f[n - 1].len = objs[n].len;
+        members += len;
+        while(*members == ' ') members++;
+    }
+    diag_init(&d, &s);
+    CHECK(ar_update(AR_OP_REPLACE, "lib.a", NULL, 0, f, (int)n, 0, &lib, NULL, &d) == 0 && s.n == 0);
+    in[0].name = "first.o";
+    in[0].data = exact_copy(objs[0].p, objs[0].len);
+    in[0].len = objs[0].len;
+    in[1].name = "lib.a";
+    in[1].data = exact_copy(lib.p, lib.len);
+    in[1].len = lib.len;
+    memset(&o, 0, sizeof(o));
+    diag_init(&d, &s);
+    *status = ld_run(&o, in, 2, &out, &d);
+    if(!*status && find_symbol(&out, "c", &value, NULL, &section)) {
+        data = section_bytes(&out, ".data", &addr, NULL);
+        if(!strcmp(section, ".bss")) got = 'B';
+        else if(!strcmp(section, ".data") && data && tc_get32(data + (value - addr)) == 5) got = 'D';
+        else if(!strcmp(section, ".data")) got = 'W';   /* the weak definition's value: nothing replaced it */
+    }
+    free((void *)in[0].data);
+    free((void *)in[1].data);
+    for(i = 0; i <= n; i++) tc_buf_free(&objs[i]);
+    tc_buf_free(&lib);
+    tc_buf_free(&out);
+    return got;
+}
+
+/* What GNU's ld does when a member of a library makes c a common symbol and a member of the same library defines
+   c as data, by what c was before and where the members stand: measured in the build's image (11/30/26), every
+   line below; the kept programs weak-* and same-* are GNU's own links of the first thirteen. GNU's ld walks a
+   library's index, takes what is asked for, and walks again only when a member it took brought a name new to
+   the link that is undefined or common, or asked in earnest for a name so far only weakly referred to. A member
+   that makes a known weak name common is no reason to walk again, so the defining member that stands before it
+   is not taken; and an entry a walk passed while its name had a weak definition is never looked at again. */
+static void test_weak_then_common(void) {
+    static const struct { const char *first, *members; char want; } cases[] = {
+        /* the nine cells: c never named, weakly referred to, weakly defined, against three libraries */
+        { "N", "def xc", 'D' }, { "N", "def xcu udef", 'D' }, { "N", "xc def", 'D' },
+        { "U", "def xc", 'B' }, { "U", "def xcu udef", 'D' }, { "U", "xc def", 'D' },
+        { "D", "def xc", 'B' }, { "D", "def xcu udef", 'B' }, { "D", "xc def", 'D' },
+        /* the weak name comes from an earlier member of the same library: the four orders, and three more */
+        { "R", "def wref xc", 'B' }, { "R", "wref def xc", 'B' }, { "R", "def wdef xc", 'B' }, { "R", "wdef def xc", 'B' },
+        { "R", "xc def wref", 'D' }, { "R", "wref xc def", 'D' }, { "R", "wdef xc def", 'D' },
+        /* with a walk again (xcu asks for u): the entry passed while c was weakly defined is dead, the one passed
+           before the weak definition came is not, and a weak reference kills nothing */
+        { "R", "def wdef xcu udef", 'D' }, { "R", "wdef def xcu udef", 'B' },
+        { "R", "def wref xcu udef", 'D' }, { "R", "wref def xcu udef", 'D' },
+        /* the weak name comes in the first walk and the common symbol in the second */
+        { "r", "xc def wdefy", 'D' }, { "r", "xc wdefy def", 'B' }, { "r", "def xc wdefy", 'B' },
+        { "r", "xc def wrefy", 'D' }, { "r", "xc wrefy def", 'D' }, { "r", "def xc wrefy", 'B' },
+        /* what makes GNU's ld walk again: of a new name, only a common symbol (and an undefined one, above) */
+        { "U", "def xc+weakref", 'B' }, { "U", "def xc+global", 'B' }, { "U", "def xc+common", 'D' },
+        { "U", "def xc+weakdef", 'B' }, { "U", "def xc+abs", 'B' },
+        /* a member that defines c as an indirect function is not data: not taken, and the link does not fail */
+        { "C", "ifn", 'B' },
+    };
+    unsigned i;
+    int status;
+    char got;
+
+    for(i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        got = cell(cases[i].first, cases[i].members, &status);
+        CHECK(status == 0 && got == cases[i].want);
+        if(status || got != cases[i].want)
+            printf("  %s [%s]: %c (status %d), GNU's ld %c\n", cases[i].first, cases[i].members, got, status, cases[i].want);
+    }
+    CLEAN();
+}
+
 /* A library's member that is an ELF file of another kind (an object for another machine, a program) is passed
    over with a warning that names it, and the link goes on. One whose header says it is an i386 object and that
    cannot be read as one is damaged: that is an error with the member's name, whether anything needs it or not,
@@ -2834,6 +3039,7 @@ int main(int argc, char **argv) {
     test_libraries();
     test_long_library();
     test_common_library();
+    test_weak_then_common();
     test_foreign_member();
     test_symbols_outside();
     test_colliding_names();
