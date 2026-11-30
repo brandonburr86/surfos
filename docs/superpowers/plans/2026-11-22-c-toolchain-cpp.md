@@ -5,7 +5,9 @@ foundation (9f54d1b9). The first round ended at c19d1639; an independent review 
 review's round" below says what became of each (84ba854d). A second review of that round found four more and judged
 the change the first had been told of and not made; the integrator added a mode for assembly. "The second round"
 says what became of each. A third review (of 84ba854d..5ed0b810) found one fault in the assembler's mode that had to
-go and five things besides: "The third round" at the end. The rest of the account is as the code is now.
+go and five things besides: "The third round". A fourth, narrow review (of 5ed0b810..fdf7bf13) found no wrong output
+in C, no crash, leak or hang, and four things to mend, two in assembly and two in what the run's budget counts: "The
+fourth round" at the end. The rest of the account is as the code is now.
 
 ## What was built
 
@@ -87,14 +89,20 @@ call's whole replacement stands on the line of the macro's name, with the argume
 (measured, not read). Each file that is opened gets a name record of its own, so a header read twice is two texts whose
 line 1 is not the same line. Near lines are reached with newlines (up to 8), others with a marker; `-P` writes neither
 markers nor empty lines. The markers are `# 12 "file.c"` without GCC's flags, as the brief gives them; reading, `# 12
-"file.c" 1 3` is taken too, so the output goes through `cpp` again unchanged (but for the first marker). A `#line`
+"file.c" 1 3` is taken too, so the output goes through `cpp` again with every token on the same line of the same file. The bytes
+are the same but for the first marker and for empty lines straight after a marker, which the second pass writes as
+the marker's number (`# 1 "f.c"`, an empty line and `x` come out as `# 2 "f.c"` and `x`; a third pass changes
+nothing more). A `#line`
 always writes a marker, also when it names the line the text stands at; a `_Pragma` in the middle of a line cuts the
 line in two, each half under a marker that says it is that line (both as GCC writes them; the third round).
 
 That is C. **In assembly a line is a statement**, and the assembler ends it at the newline, so there the lines written
 are the lines the preprocessor reads: a line with its splices, its comments of several lines and the arguments of its
 calls is written as one, at the line it began on, and the count is put right before the next (empty lines, or a
-marker), as GCC and clang do for every language. `cpp_read_token()` notes each line's end that it reads on a plain read
+marker), as GCC and clang do for every language. (When what began the line came to nothing and the first token
+written stood lines below, `#define E(a,b)` and `E(1,` / `2) movl $1, %eax`, it is still the line it began on, which
+is GCC's line; clang writes that statement at its first token's line. Since the fourth round; before, cpp did as
+clang.) `cpp_read_token()` notes each line's end that it reads on a plain read
 (not those inside a call's arguments, nor those looked past for a `(` that is not there: that look puts the text back
 as it found it), and `emit()` starts a line of assembly only after one. Whether the same split of lines could change
 what a C program means was asked: it cannot. After the preprocessor a newline is white space to C (5.1.1.2, phase 7);
@@ -178,17 +186,64 @@ either): `%eax`, `$1`, `.L1`, `-1`, `foo:`. A comment's line between the argumen
 out: it can be neither an argument nor a line in the middle of a statement. (GCC takes its words for arguments, "macro
 F passed 3 arguments, but takes just 2"; clang says the call does not end. Both measured.) After the `#`, `\r`, `\f`
 and `\v` are blanks as space and tab are, for the directive's name and for the number that gets a second `#`.
+Since the fourth round: every `#pragma` and `_Pragma` is dropped in assembly, as GCC's mode drops them (`#pragma once`
+is obeyed first). One written between the arguments of a call was put out there and then and cut the statement. GCC
+itself still ends the line at a `_Pragma` (`movl $1, _Pragma("x") %eax` is two lines there); cpp keeps the statement
+whole. clang keeps pragmas in this mode and refuses one between arguments. And the flag that lets the right side of a
+failed `##` stand close to its left side goes when the left side comes to nothing in the next scan (`P(E,%)eax` with
+`E` empty was `movl%eax`: the `%` was glued to whatever stood before), and never applies where the two would open a
+comment: `/ ## *` is written `/ *` and `/ ## /` `/ /`, as GCC and clang write them.
 
 **The whole run is bounded, not only a line** (the third round). A line's budget (a million) is given back when the
 line is done, so a text of many lines, each inside it, could run as long as it liked, and so could files that include
 one another: three texts in the review ran for minutes or without end. Now there are two limits more, each with its
 message and status 1. `CPP_FILES_MAX`, 100,000: the files a run opens, counting each opening (`__has_include`'s too).
 `CPP_RUN_BUDGET`, 100 million: everything the lines spent, never given back, and one for every 32 bytes of a file
-opened. Measured over the 435 sources the oracle reads (430 under `user/` and the 5 kept ones): the most a run costs is
-127,208 (`user/undertow/transport.c`, which also opens the most files, 109) and all of them together 3,215,691; so the
-budget is 786 times the largest and the files' limit 917 times. What they cost in time, on the Mac at -O2: the
-doubling macros end at their 118th line after 2.7 s (before: 19.5 ms a line, for as many lines as there are), the
-files that include one another thirty times each at the 100,000th opening after 1.1 s (before: 30 to the 7th).
+opened. Measured in the third round over the 435 sources the oracle reads (430 under `user/` and the 5 kept ones):
+the most a run cost was 127,208 (`user/undertow/transport.c`, which also opens the most files, 109), so the files'
+limit is 917 times the largest. What the texts cost in time, on the Mac at -O2: the doubling macros end at their
+118th line after 2.7 s (before: 19.5 ms a line, for as many lines as there are), the files that include one another
+thirty times each at the 100,000th opening after 1.1 s (before: 30 to the 7th).
+
+**What the run's budget counts** (the fourth round: the review showed text that cost little and took a minute, and
+text that cost little and took a GB). The budget is to mean two things: a run that ends at it took seconds, and it
+held some hundreds of MB at most. So everything read costs what a token costs, and everything kept costs by its
+size:
+
+| What | Costs the run |
+|---|---|
+| a token made (as before); a token passed over in a group `#if` leaves out; a line's end; a directive | 1 |
+| a lookup's steps along its chain past the first 8 (the third round) | 1 each |
+| a new name, kept to the run's end; a new record of a file's name (`#line "x"`, a file opened) | 32, and 1 for every 2 bytes of it |
+| the text written | 1 for every 2 bytes |
+| a file opened | 1 for every 32 bytes, times the files open when it is opened (its text is held under all of them) |
+| a place where `\` joined two lines, kept while the file is open | 4 |
+
+An unknown character (`@`, `$`, a byte over 127) no longer asks every punctuator whether it begins there. The limits
+themselves are as they were, by the integrator's decision. What SurfOS's own sources cost now: the largest is
+`user/undertow/transport.c` at 674,480 (it was 127,208: names 32 each, 106,000 for the 212 KB it writes, its headers'
+bytes counted by their depth, its lines), so the budget is 148 times the largest; the 435 together cost 17,361,257.
+
+What a run takes at most, measured on texts made to be the worst of each kind, all ending at the budget with its
+message and status 1 (the Mac, -O2; the time is the guard's, which looks twice a second; the memory is the most
+bytes allocated at once, counted in `tc_malloc`'s callers by a build made for it):
+
+| Text | Before (fdf7bf13) | Now |
+|---|---|---|
+| 16 MB of `@` in a skipped group, included 400 times (the review's, and its time) | 60.7 s | 1.1 s, 16 MB |
+| names made by `##`, 4680 a line (the review's) | 4.8 s, 796 MB resident | 1.1 s, 180 MB |
+| `#line` with two names in turn (the review's) | 6.4 s, 443 MB resident | 0.6 s, 44 MB |
+| a string of 1 MB written 1200 times (the review's) | status 2 at the buffer's 1 GB | 0.6 s, 259 MB (200 MB written) |
+| 16 MB files inside one another | 1.6 s, 1138 MB resident, ended by the 64 | 1.1 s, 320 MB |
+| 16 MB of empty lines; of `#` lines; of `\` and newline; of `f` lines, `f` a macro with arguments | 19.5 s; 52 s; 8.5 s; 3.7 s | 1.1 s; 3.7 s; 0.6 s; 1.1 s (16 to 80 MB) |
+| 16 MB of `/**/` | 4.8 s | 4.8 s, 16 MB |
+| the third round's three: doubling macros, files thirty times each, names on one chain | 2.7 s, 1.1 s, 0.6 s | the same; 48, 4 and 9 MB |
+
+So: seconds, and 320 MB at most, of which the largest are the text of files open inside one another, the text
+written and its buffer, and names. Resident memory on the Mac runs higher than what is allocated at once (381 MB for
+the doubling macros, whose allocations never pass 48 MB): the system's allocator keeps what was freed. Not counted,
+because it only grows with the text given and not from a few lines: a macro's replacement list (40 bytes a token) and
+the names a text itself writes beyond their 32.
 
 Looking a name up was called "a step or two" in this account; it is, unless the names are chosen. FNV-1a is public
 and has no key, and 20,000 seven-letter names whose low 15 bits are zero fall on one chain however the table grows:
@@ -196,8 +251,8 @@ and has no key, and 20,000 seven-letter names whose low 15 bits are zero fall on
 chain past the first eight (`CPP_CHAIN_FREE`) are charged to the run's budget, one each. Why: a tree in every chain is
 some eighty lines on the path every identifier takes, to make fast an input that no honest text is; the charge is six
 lines, costs an honest run nothing (at two names a chain, a chain of nine is one in thousands, and such a lookup costs
-one), and ends the hostile text with a message after 0.6 s. The 20,000 names now stop at the 14,151st line of a file
-that writes each once, after 100 million steps (in test_cpp, with the names made there; 2000 such names are a program
+one), and ends the hostile text with a message after 0.6 s. The 20,000 names now stop at the 14,111th line of a file
+that writes each once (the 14,151st before a new name cost 32), after 100 million steps (in test_cpp, with the names made there; 2000 such names are a program
 still). What the charge does not give is speed for such a text short of the limit: at most 100 million steps, under a
 second.
 
@@ -282,6 +337,14 @@ to an earlier name with no token written in between is now followed by a marker 
 - **Universal character names** in identifiers, and bytes over 127 as letters: such a byte is a token of its own and goes
   through unchanged (strings and comments hold any bytes).
 - **A comment after a `#` further along a line of assembly** is not known as one: see "Assembly" above.
+- **Macro libraries that count by repeating themselves can pass the limits**, which stay as they are by the
+  integrator's decision in the fourth round (a line a million, a run 100 million). The review measured it with
+  Boost.Preprocessor on fdf7bf13: one line `BOOST_PP_REPEAT(92, DECL, x)` with `BOOST_PP_ADD` in `DECL` is refused
+  by the line's limit, and 185 lines of `BOOST_PP_REPEAT(50, ...)` by the run's, where clang and GCC take both in 2 s.
+  (Boost is not on this machine: the two measures are the review's. With a new name at 32 the second comes
+  sooner now, if those lines make names.) The page says so.
+- **Known in assembly and left**, as decided: a line of `#` alone goes through; `%:` at a line's start is always a
+  directive, never a comment. And in C the lines after line 2147483647 are written as one line.
 - **A call that both compilers call unterminated** and cpp replaces: the third review saw such programs and asked for
   no change, and none was made. None of the 1900 programs puzzles.py makes is one (clang takes every program cpp
   takes).
@@ -303,20 +366,21 @@ to an earlier name with no token written in between is now followed by a marker 
 
 | What | Where | Count |
 |---|---|---|
-| `test_cpp`: tables of sources against the bytes written, the standard's examples 3 to 7, `#if`'s arithmetic, every message and limit, include search, guards, markers, assembly, each finding of the three reviews | `make unittest`, and on the Mac under ASan and UBSan | 15,083 checks |
+| `test_cpp`: tables of sources against the bytes written, the standard's examples 3 to 7, `#if`'s arithmetic, every message and limit, include search, guards, markers, assembly, each finding of the three reviews | `make unittest`, and on the Mac under ASan and UBSan | 15,114 checks |
 | in it, as one check each: every pair of tokens side by side read back with the preprocessor's own lexer (4356 pairs); the hide sets' four operations against a model (200 runs of 300, and that equal sets are one pointer) | | |
 | in it: steps through hide sets are charged (walks that make nothing lower the budget by the steps, and end at it) | | fails with the charge taken out (tried) |
 | in it: bounds on counted steps for chains of macros, arguments handed down, 300,000 names, 200,000 `#line` names, 3000 headers | | 284,219; 484,720; 5,345,653; 1,166,891; 138,744 steps, under bounds of 1, 2, 10, 2.5 and 0.5 million. The first round took 94,864,861 for a tenth of the first and 1,111,980,500 for the second (measured), and by its lists' lengths 5 thousand million, 11 million and 135 million for the others |
 | in it: every allocation of a run refused in turn, on four sources (145, 145, 99 and 104 allocations) | | status 2, the message, nothing left, each time |
-| in it: text damaged at random, and text made of the preprocessor's pieces in no order, a quarter of the runs as assembly since the third round | | 4000 + 4000 runs, each a check; `test_cpp long` 40000 + 40000 (89,333 checks), on the Mac under the sanitizers |
-| in it: the run's limits, each on the third review's text: 300 lines of macros that double, eight files that include the next thirty times, 20,000 names on one chain | | ends at line 137, at the 100,000th opening, at line 14,151 after 100,104,176 steps; the same on every host |
+| in it: text damaged at random, and text made of the preprocessor's pieces in no order, a quarter of the runs as assembly since the third round | | 4000 + 4000 runs, each a check; `test_cpp long` 40000 + 40000 (89,364 checks), on the Mac under the sanitizers |
+| in it: the run's limits, each on the third review's text: 300 lines of macros that double, eight files that include the next thirty times, 20,000 names on one chain | | ends at line 137, at the 100,000th opening, at line 14,111 after 99,538,996 steps; the same on every host |
+| in it, the fourth round: what the run is charged for text passed over, empty lines, `#` lines, splices, a name made by `##`, a `#line` name, a long string written, files inside one another | | each a bound on `cpp_total` from both sides; names made by `##` end the run at line 506 |
 | `tool.py`: the program's options, `-x`, standard input, `-o`, a write that fails and one that writes nothing, the statuses | `make unittest` | 28 checks |
 | `puzzles.py`: 1582 generated programs against clang's text kept in `kept/puzzles.clang`; with a clang, the kept text against it too. 772 of macros that name themselves and each other (the second round's, their kept text byte for byte as it was); 530 whose replacement lists have parentheses that do not match, so that calls begin in a replacement and end after it; 280 that make strings of calls with empty arguments (the third round's two kinds) | `make unittest`, with or without clang | 46,638 tokens, none differ. The second round's cpp (5ed0b810) differs on 374 (227 of the first new kind, 147 of the second) of them. On the Mac every run of cpp and of clang in it goes through the team's guard (`06-gates/tools/capped.py`: fifty programs to a run of it, 4 GB and 300 s, 20 s a program), and no program reaches clang before cpp, which has a budget, has made a short text of it; the guard ended none |
-| `asm.py`: libsurf's `.S` files and `kept/*.S` through `-x assembler-with-cpp`, assembled (GNU `as --32`, or clang's for the i386), with markers and with `-P`; the object against the one through the host's own preprocessor. `kept/stmt_*.S` are the third round's: a statement over a splice, over a call's arguments, over a comment, data continued, and macros with the assembler's `#` and with `##` making `%eax`, `$7`, `.L1` | `make unittest` | 7 files, 35 checks, 7 objects the same: with GNU `as --32` and GCC's preprocessor in Docker, with clang's on the Mac (rt's `setjmp.S`, taken from `tc/rt` by hand in the second round: assembles) |
-| `oracle.py`: every `.c` and `.h` under `user/` against `gcc -E -P` (GCC 12.2), token for token | `make unittest` in Docker | 430 files, 2,076,547 tokens, 0 refused, 0 differ, with the third round's changes in; against clang on the Mac the same 430 files and tokens, none differ |
+| `asm.py`: libsurf's `.S` files and `kept/*.S` through `-x assembler-with-cpp`, assembled (GNU `as --32`, or clang's for the i386), with markers and with `-P`; the object against the one through the host's own preprocessor. `kept/stmt_*.S` are the third round's: a statement over a splice, over a call's arguments, over a comment, data continued, and macros with the assembler's `#` and with `##` making `%eax`, `$7`, `.L1` | `make unittest` | 8 files with the fourth round's `kept/stmt_pragma.S` (a `#pragma` between a call's arguments): with GNU `as --32` and GCC's preprocessor in Docker 40 checks, 8 objects the same; on the Mac 39 checks and 7 objects, since clang's own mode refuses that file (rt's `setjmp.S`, taken from `tc/rt` by hand in the second round: assembles) |
+| `oracle.py`: every `.c` and `.h` under `user/` against `gcc -E -P` (GCC 12.2), token for token | `make unittest` in Docker | 430 files, 2,076,921 tokens, 0 refused, 0 differ, with the fourth round's changes in; against clang on the Mac the same 430 files and tokens, none differ |
 | `oracle.py`: `tests/host/cpp/kept/`, five sources made to be hard, against GCC's text kept beside them; with a GCC, the kept text against it too | `make unittest`, with or without GCC | 665 tokens, none differ |
 | the same over `kernel fs mm net driver shell lib boot arch include tests/host` and Mbed TLS, by hand, in the first round | Docker, once | 765 files: 642 the same (5,186,788 tokens), 100 refused by both (they need other folders), 23 differ, all through `__has_attribute` or `__has_builtin`, which GCC answers and SurfOS's cpp does not have |
-| every file of the tree, whatever it is, through the sanitized cpp as C and as assembly, by hand | the Mac, once a round | no crash, status 0 or 1 (the third round: 4544 runs) |
+| every file of the tree, whatever it is, through the sanitized cpp as C and as assembly, by hand | the Mac, once a round | no crash, status 0 or 1 (the fourth round: 4546 runs) |
 | the smoke block `echo tc-cpp`: a macro and `#ifdef` from standard input, `-D`, `-I`, a guarded header on FAT under its markers, errors with file and line, `-o` kept on error with no `.tmp` left, `-U`, a wrong option, `__DATE__` | `make test`, SurfOS in QEMU | 9 commands, 17 things expected |
 
 The first round's account gave 27,123 checks for `test_cpp`. That number counted the 4356 pairs as 4356 checks behind one
@@ -424,6 +488,29 @@ were, as decided.
 Left: nothing of the round. Not asked and not done: the calls that cpp replaces and both compilers call unterminated
 (under "What is not there"). One thing is now refused that was taken: a text whose lines cost 100 million in all, or
 that opens 100,000 files; nothing real comes near (above).
+
+## The fourth round
+
+A narrow review of 5ed0b810..fdf7bf13 found no wrong output in C, no crash, no leak and no hang, and what follows.
+Each fix is a commit with its test, and each test fails on fdf7bf13 (tried: the fourth round's test file against
+the third round's library). No further review is planned; the integrator reads the diff.
+
+| | Found | Now |
+|---|---|---|
+| S1 | Assembly: a `#pragma` between a call's arguments was written at once, in the middle of the statement, status 0 | Every `#pragma` and `_Pragma` is dropped in assembly, as GCC drops them; `#pragma once` is obeyed. `movl $F(1,` / `#pragma weak foo` / `2), %eax` is ` movl $1+2, %eax` (GCC: ` movl $1 +2, %eax`). It was the one line in `cpp_emit_pragma()`. `kept/stmt_pragma.S` is in asm.py |
+| S2 | Assembly: the right side of a `##` that made no token was glued to whatever stood before it when its left side came to nothing | The glue goes with the left side: `movl P(E,%)eax, P(E,$)1` is ` movl %eax, $1`, as in GCC and clang |
+| N1 | `P(/,*)` wrote `/*` and `P(/,/)` `//` | Never a comment's opener: `/ *` and `/ /`, as both compilers write them |
+| S3 | Text that is only passed over cost 1 for 32 bytes whatever it took to read: 60.7 s before the run's limit | A token passed over costs what a token costs, and so do a line's end, a directive and a splice; an unknown character is cheap. The review's text: 1.1 s. The table under "What the run's budget counts" |
+| S4 | Memory inside the bound: names made by `##` (815 MB), a record for every `#line` name (668 MB), a long token written (1.9 GB, status 2) | A new name and a new record cost 32 and their bytes; what is written costs by its bytes. 180, 44 and 259 MB, each ending at the budget with status 1. Found on the way and mended the same way: files of 16 MB inside one another held 1.1 GB (now 320 MB) |
+| N4 | A statement whose first tokens came to nothing over several lines was written at the line of its first written token; the page and this account said "the line it began on, as GCC and clang do" | It is written at the line it began on, GCC's line (it was a line's work); the page and the account say that clang differs there |
+| N5 | The page's "`#pragma` lines go through as they are" | "written again from their tokens" |
+| N6 | "goes through cpp again unchanged (but for the first marker)" | Said as it is, under lines: an empty line after a marker becomes the marker's number |
+| decided | The limits can refuse Boost.Preprocessor's loops | They stay; the page and "What is not there" say so with the two measures |
+| known | A lone `#` in assembly; `%:` at a line's start; C at line 2147483647 | Left, and listed in the page and under "What is not there" |
+
+What the charges changed for an honest text: nothing but its cost, which for SurfOS's largest source went from
+127,208 to 674,480 of the 100 million. One number of the third round's tests moved with it (the names on one chain
+stop at line 14,111, not 14,151).
 
 ## On the laptop
 
