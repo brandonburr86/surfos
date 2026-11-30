@@ -10,7 +10,7 @@ All of cc but its system calls (cc.h). A file is taken by its ending:
 
     .c      C: preprocessed, compiled, assembled
     .i      C that is preprocessed already: compiled, assembled
-    .S      assembly for the preprocessor (__ASSEMBLER__ is defined): preprocessed, assembled
+    .S      assembly for the preprocessor (__ASSEMBLER__ is defined, # a comment goes through): preprocessed, assembled
     .s      assembly: assembled
     .o .a   an object, a library: linked
 
@@ -54,7 +54,7 @@ struct cc {
     const struct cc_sys *sys;
     const struct cc_env *env;
     struct input *in;
-    const char **inc, **def, **def_asm, **undef, **libdirs;
+    const char **inc, **def, **undef, **libdirs;
     int n_in, n_inc, n_def, n_undef, n_libdirs;
     const char *output;
     int mode, strip, quiet, warn_all;
@@ -348,12 +348,13 @@ static int build(struct cc *c, struct input *in) {
         po.n_include_dirs = c->n_inc;
         po.sys_dirs = sys_dirs;
         po.n_sys_dirs = 1;
-        po.defines = kind == K_C ? c->def : c->def_asm;
-        po.n_defines = kind == K_C ? c->n_def : c->n_def + 1;
+        po.defines = c->def;
+        po.n_defines = c->n_def;
         po.undefs = c->undef;
         po.n_undefs = c->n_undef;
         po.date = c->env->date;
         po.time = c->env->time;
+        po.assembler = kind == K_ASMCPP;                        /* # a comment, don't: the assembler's, not cpp's */
         c->main_path = in->path;
         c->main_text = cur;
         relay_init(&d, &r, c, in->path, 0);
@@ -506,7 +507,6 @@ int cc_run(int argc, char **argv, const struct cc_sys *sys, const struct cc_env 
     c.in = tc_malloc(words * sizeof(*c.in));
     c.inc = tc_malloc(words * sizeof(*c.inc));
     c.def = tc_malloc(words * sizeof(*c.def));
-    c.def_asm = tc_malloc(words * sizeof(*c.def_asm));
     c.undef = tc_malloc(words * sizeof(*c.undef));
     c.libdirs = tc_malloc(words * sizeof(*c.libdirs));
     if(c.in)
@@ -516,7 +516,7 @@ int cc_run(int argc, char **argv, const struct cc_sys *sys, const struct cc_env 
             c.in[i].target = c.in[i].found = NULL;
             tc_buf_init(&c.in[i].obj);
         }
-    if(!c.in || !c.inc || !c.def || !c.def_asm || !c.undef || !c.libdirs) {
+    if(!c.in || !c.inc || !c.def || !c.undef || !c.libdirs) {
         status = no_memory(&c);
         goto done;
     }
@@ -524,8 +524,6 @@ int cc_run(int argc, char **argv, const struct cc_sys *sys, const struct cc_env 
     status = parse(&c, argc, argv);
     if(!status) status = plan(&c);
     if(status) goto done;
-    for(i = 0; i < c.n_def; i++) c.def_asm[i] = c.def[i];       /* a .S file's: the same, and __ASSEMBLER__ */
-    c.def_asm[c.n_def] = "__ASSEMBLER__";
 
     for(i = 0; i < c.n_in && status < 2; i++) {
         s = build(&c, &c.in[i]);
@@ -543,7 +541,6 @@ done:
     tc_free(c.in);
     tc_free(c.inc);
     tc_free(c.def);
-    tc_free(c.def_asm);
     tc_free(c.undef);
     tc_free(c.libdirs);
     return status;

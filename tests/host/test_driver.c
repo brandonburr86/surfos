@@ -293,6 +293,17 @@ static void test_files(void) {
           !strstr(f->data, "NAME"));
     text("callf.c", "int f(void);\nint main(void) { return f(); }\n");
     CHECK(cc("callf.c", "f.S", "-o", "withf", NULL) == 0 && is_elf("withf", 2));
+    /* a .S file is assembly to the preprocessor too (cpp_opts' assembler): a line whose # begins no directive is the
+       assembler's comment, an apostrophe in one opens nothing, and -D names are still replaced; an error after such lines is said at its own line; the same first line in a .c file is refused */
+    text("h.S", "# a comment of the assembler's\n#define NAME2 h\n\t.text\n\t.globl\tNAME2\nNAME2:\n"
+                "\tmovl\t$VALUE, %eax\t# don't stop here\n\tret\n");
+    CHECK(cc("-c", "-DVALUE=7", "h.S", NULL) == 0 && is_elf("h.o", 1) && !said[0]);
+    CHECK(cc("-E", "-DVALUE=7", "h.S", NULL) == 0 && strstr(std_out, "# a comment of the assembler's") &&
+          strstr(std_out, "$7, %eax") && strstr(std_out, "# don't stop here") && strstr(std_out, "h:"));
+    text("h2.S", "# one comment\n\t.text\t# don't\n#define NOTHING\n\tbogus\t%eax\n");
+    CHECK(cc("-c", "h2.S", NULL) == 1 && strstr(said, "h2.S:4: error:") && !find("h2.o"));
+    text("h.c", "# a comment of the assembler's\nint x;\n");
+    CHECK(cc("-c", "h.c", "-o", "h3.o", NULL) == 1 && strstr(said, "h.c:1: error:") && !find("h3.o"));
 
     /* FAT's names: capitals are the same endings, but for .S */
     text("BIG.C", "int main(void) { return 0; }\n");
