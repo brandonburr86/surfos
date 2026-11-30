@@ -99,6 +99,22 @@ Held by the mixing test (below), which builds callee and caller with either comp
   an `f` or an `e` is a digit. rt's `<float.h>` writes its limits so (`0x1.fffffep127F`, `0x1p-1022`,
   `0xf.fffffffffffffffp16380L`); `test_cc1` holds 69 written constants against bits worked out by hand, the subnormal
   and tie cases of each format among them, and `run/fpconst.c` the same against GCC.
+- **An integer compared with a floating value** is converted exactly, to the 80 bits the comparison is made in, when
+  the floating operand carries more than its type's precision, and is rounded to that operand's type first when it
+  does not. Which operands carry it is GCC's rule, measured form by form (the second review's M1; `run/fpcmp.c` is the
+  table, 46 forms against 15 pairs of values, each with the six comparisons both ways round): the result of `+ - * /`
+  does, and a floating constant, and a sign, a `?:` or a comma over one of those, and a `?:` when either of its
+  results does, whichever is chosen and even when the condition is a constant; an object, a member, a compound
+  literal, a call, a written cast, an assignment and an integer that was converted do not, nor a sign over one of
+  them. So `f + 1.0f == i` and `i < 16777217.0f` compare the integer as it is, and `f == i` compares it as a float.
+  Arithmetic always rounds the integer to the other operand's type, and so does a `?:` with an integer on one side.
+  What is folded follows the same rule (a constant made by a cast, or from an integer, is marked as having its type's
+  precision), so `_Static_assert(16777217.0f == 16777217, "")` holds, as it does for GCC.
+- **A NaN that a constant operation makes has two signs, as GCC's has.** For an object of static storage GCC works
+  `0.0 / 0.0` out itself, and its NaN takes the two operands' signs together (for `0/0`, `inf/inf`, `0 * inf`; `inf -
+  inf` is positive); anywhere else GCC leaves the operation to the x87, whose default NaN is negative. cc1 folds in
+  both places, so the folded NaN carries both signs, the static one for `data.c` and the machine's for constants in
+  code; a NaN operand is the result, a minus sign turns both over. `run/nan.c` prints 55 of them against GCC.
 - **No host floating point.** A Mac's `long double` is not the x87's, and `strtod` differs between libcs. `fp.c` keeps a
   value as sign, exponent and 64 bits of mantissa, works every operation out exactly in 128 bits with a sticky bit and
   rounds once; a decimal constant is read exactly through a big integer (1100 digits kept, the rest only say
@@ -165,6 +181,18 @@ initialised object whose initialiser reaches past 256 MB; an alignment above 16 
 `_Static_assert` inside a structure; a structure with no members; `int f();` followed by a prototype whose parameters
 the default promotions would change (`float`, `char`, `short`, `...`), as C99 6.7.5.3p15 and GCC have it.
 
+Since the second review, also: a bit-field whose type is a typedef that raises its alignment (GCC lays such a field
+out by rules of its own; one whose typedef names the alignment the type has anyway is taken, and laid out as GCC
+does); `packed` with an argument, which GCC refuses too; an attribute after the name inside a declarator's
+parentheses, `int (*fp __attribute__((packed)))(void)`, which is a syntax error for GCC as well; an attribute as the
+first thing inside those parentheses, `int (__attribute__((packed)) x)`, which GCC takes and cc1 reads as a parameter
+list and refuses with whatever that makes of it; `aligned` among a pointer's qualifiers with less than 4, by which
+GCC lowers the pointer type's alignment; an old-style definition that does not fit a prototype in sight, or a
+prototype that does not fit an old-style definition before it (a different number of parameters either way round, a
+`float` or `char` named after a definition whose parameter arrives promoted); a function or object declared inside a
+function and then declared otherwise, or `static`, by a later declaration in another block or at file scope; a
+function called without a declaration and defined `static` later; a storage class on the `void` of `(void)`.
+
 Taken beyond C99 because sources and headers use them: anonymous structures and unions as members; `_Static_assert` at
 file and block scope (`assert.h` has `static_assert`); `\e`; arithmetic on `void *` (in bytes, as GCC); a label at a
 block's end; `int a[0]`; an empty initialiser `{}`; `__attribute__` in the usual places; `__builtin_va_list` and its four
@@ -222,50 +250,60 @@ cc1 compiles the 23 in 0.9 s where `gcc -O0 -S` takes 4.8 s.
 
 `make unittest` runs `unittest-tc-cc1`.
 
-**Everywhere (the Mac too): `tests/host/test_cc1.c`, 348,168 checks on the Mac, 268,167 in Docker** (the difference is
+**Everywhere (the Mac too): `tests/host/test_cc1.c`, 350,793 checks on the Mac, 270,792 in Docker** (the difference is
 which host arithmetic can serve as a reference):
 
 - `fp.c`: 53 chosen constants and 20,000 random doubles read back against the host's `strtod`/`strtof`; 40,000 random
   operations in float precision against the host's (exact on every host), in double precision where the host's double
   arithmetic rounds once (the Mac), in the x87's extended precision where the host has it (Docker); integers in and out;
-  69 constants as a source writes them, compiled, against the bytes they must become (hexadecimal ones with every
-  suffix, the limits of `<float.h>`, operands kept in 80 bits).
-- The parser and type checker: 133 sources that must be refused, each with the line and the words of its first message
+  91 constants as a source writes them, compiled, against the bytes they must become (hexadecimal ones with every
+  suffix, the limits of `<float.h>`, operands kept in 80 bits, the NaNs of static storage, integers compared with
+  constants).
+- The parser and type checker: 171 sources that must be refused, each with the line and the words of its first message
   (38 of them from the first review: the flexible array member's initialiser in every form, the enumerator that does
-  not fit, `packed` and `aligned` in each place they are refused, `f()` against a prototype, sizes that overflow);
-  15 that must be warned about and taken; 57 that must be taken without a word, several of them `_Static_assert`s that
+  not fit, `packed` and `aligned` in each place they are refused, `f()` against a prototype, sizes that overflow; 37
+  from the second: a prototype against an old-style definition in every way they can disagree, the bit-field of an
+  aligned typedef, attributes where GCC does not obey them, what a block said of the file's names);
+  16 that must be warned about and taken; 62 that must be taken without a word, several of them `_Static_assert`s that
   hold a fix (sizes an initialiser gives, `long` against `unsigned int`, packed sizes, member and typedef attributes, a
-  pointer widened); file and
+  pointer widened, comparisons of integers with constants, declarators in doubled parentheses with the size each
+  must have, an old-style definition after each prototype GCC takes it with); file and
   line from the markers; the stop at 20 errors; text without a final 0; the empty file.
 - What is written: every line of every output below is a label or starts with an instruction or directive of the
   brief's "The assembly both sides agree on" (an allow-list of what cc1 uses of it).
-- Kept expectations: the assembly for the twelve sources in `tests/host/cc1/expect/` is the text kept beside each
-  (some 4,600 lines), and the assembly for twelve of the oracle's programs has the digest kept in `digests.txt`. Since the
+- Kept expectations: the assembly for the thirteen sources in `tests/host/cc1/expect/` is the text kept beside each
+  (some 5,000 lines; `second.c` is the second review's: the integer loaded as it is or rounded first, an old-style
+  definition's float after a prototype and without one, the machine's NaN in code and GCC's in data), and the assembly
+  for sixteen of the oracle's programs has the digest kept in `digests.txt`. Since the
   Docker run is a 32-bit build and the Mac's a 64-bit one, this is where "the same bytes on every host" is held.
   `test_cc1 DIR --update` writes them anew. Each source is compiled twice in one process: the same bytes.
 - Memory: every allocation of three runs refused in turn, and a large source's by steps: status 2, a message, nothing
   left allocated; nothing left after any run of any test. And the reserve: four sources nested 140 deep (parentheses,
-  blocks, structures, braces and calls) with every allocation refused in turn take at most 5,504 bytes of the
-  131,072 (3,544 on a 32-bit host); the test holds it under a quarter.
+  blocks, structures, braces and calls) with every allocation refused in turn take at most 5,976 bytes of the
+  131,072 (4,160 on a 32-bit host); the test holds it under a quarter.
 - Steps: the work on a type derived 35, 70 and 140 deep, written five ways (with and without parentheses, arrays and
   pointers), counted in types looked at: twice the depth must stay under three times the steps. Chains 400 and 6,000
-  deep are refused at once.
+  deep are refused at once. And an initialiser that gives a union's members 3,000, 6,000 and 12,000 times over, in two
+  shapes (two unions given again and again; an array with a union an element): twice as many, under three times the
+  steps (the second review's M4).
 - Limits: 27 sources nested or chained 100,000 deep, each ending with "nested too deeply" or "too complicated"; and
   what must work: 20,000 `else if`, 20,000 cases, a list of 50,000, a constant of 1150 digits, a function of 40,000
   statements over 2,000 locals.
 - Damaged input: 1,500 seeded rounds of sources cut, changed and spliced with pieces of the language; each must end
   with status 0 or 1 and nothing allocated. `test_cc1 DIR fuzz N [seed]` runs more; 630,000 rounds were run on the Mac
-  under AddressSanitizer and UndefinedBehaviorSanitizer without a finding, 100,000 of them after the fix round. (No
+  under AddressSanitizer and UndefinedBehaviorSanitizer without a finding, 100,000 of them after the fix round and
+  60,000 more after the second review's. (No
   sanitizer build is part of `make unittest`: such a 32-bit binary hangs in the Docker image, as the other tracks'
   tests note.)
 
-**Where the host runs i386 programs (Docker; skipped with a message on the Mac): `tests/host/cc1/oracle.sh`, 58
+**Where the host runs i386 programs (Docker; skipped with a message on the Mac): `tests/host/cc1/oracle.sh`, 75
 checks.** GCC is the reference as `gcc -m32 -std=c99`, whose floating evaluation is the one cc1 has. Sources are
 preprocessed by `gcc -E -P` until the toolchain's `cpp` is merged (the script says so in its last line):
 
-- 17 programs of `tests/host/cc1/run/` (integers, control flow, pointers, structures, initialisers, 64-bit integers,
+- 22 programs of `tests/host/cc1/run/` (integers, control flow, pointers, structures, initialisers, 64-bit integers,
   floating point, variable arguments, bit-fields, the rest of the language twice over, small algorithms, the corners,
-  the first review's reproductions in `review.c`, and `fpwide.c` and `fpconst.c` for `FLT_EVAL_METHOD` 2), each compiled
+  the first review's reproductions in `review.c`, `fpwide.c` and `fpconst.c` for `FLT_EVAL_METHOD` 2, and the second
+  review's five: `fpcmp.c`, `oldstyle.c`, `declarator.c`, `attrs.c`, `nan.c`), each compiled
   by cc1,
   assembled and linked by GCC, run, and compared in output and status with the same source built wholly by GCC.
 - The mixing test (`tests/host/cc1/mix/`): 39 functions of every argument and result kind (each integer size, the three
@@ -280,15 +318,21 @@ preprocessed by `gcc -E -P` until the toolchain's `cpp` is merged (the script sa
   `test_regex`, `test_strtod`, `test_libm`, `test_getopt`, `test_deflate`, `test_bc` and `test_awk` (92 programs against
   the system's awk) built by GCC and linked with cc1's objects: 809,007 checks of theirs pass. (awk's files reach
   `errno`, which libsurf declares as an `int` and glibc keeps per thread; for them the oracle spells it glibc's way.)
-- Generated programs, 25 of them (`tests/host/cc1/gen.py`, by seed, the same program on every host): 12 of 40 objects
+- Generated programs, 37 of them (`tests/host/cc1/gen.py`, by seed, the same program on every host): 12 of 40 objects
   each with random types and random initialisers (braces left out, designators nested, repeated and out of order,
   strings, sizes the initialiser gives), every object as a static one, an automatic one and an automatic one whose
   values are not constants; 12 of 40 structures each with random bit-fields and members, `packed` and `aligned` on
-  the structure, on single members and on typedefs (sizes, offsets, alignments, where each field's bits are, what
-  reads, `+=`, `++`, `--` and promotion give); one function of 20,000 statements over 600 locals. Each
+  the structure, on single members, among a pointer's qualifiers and on typedefs, their names now and then in doubled
+  parentheses (sizes, offsets, alignments, where each field's bits are, what reads, `+=`, `++`, `--` and promotion
+  give); 6 of 400 comparisons each between an integer and a floating expression of random shape (constants, objects,
+  arithmetic, casts, signs, `?:`, commas, calls, assignments), at run time and folded; 6 of 40 functions each with a
+  prototype and an old-style definition in either order, called before the definition, after it and through a
+  pointer; one function of 20,000 statements over 600 locals. Each
   prints what GCC's prints. With the compiler as it was before the fix round each of the first four seeds of both
   kinds fails (prints something else, or is refused); 108 more runs with other seeds were made by hand against the
-  fixed one.
+  fixed one, and after the second review's round 600 more: 150 seeds of each of the four kinds, 100 items each, all as
+  GCC has them. No kept or generated program modifies an object twice without a sequence point (clang's
+  `-Wunsequenced` over all of them: the table of `fpcmp.c` makes each comparison a statement for that reason).
 - Markers: every program above again through `gcc -E` without `-P`: the same assembly byte for byte; and
   `mark/main.c`, which includes a header with a mistake: the messages name `inc.h:4`, `main.c:8` and `main.c:10`.
 
@@ -341,7 +385,7 @@ UndefinedBehaviorSanitizer, and tested under it on the Mac); `volatile int v; v;
 
 What the review had not looked at, looked at once:
 
-- **The reserve after memory runs out** does not wrap: the deepest unwinding tested takes 5.5 KB of its 128 KB (the
+- **The reserve after memory runs out** does not wrap: the deepest unwinding tested takes 6 KB of its 128 KB (the
   test above), because once the lexer says the file has ended each level of the parser asks for one small object on
   its way out and the generator asks for nothing.
 - **Input from the real `cpp`.** Its host tool, built from branch `tc/cpp` (84ba854d) outside this tree, was put in
@@ -358,6 +402,41 @@ Not changed, with the reason: a call's result is taken to have its type's precis
 give it and as cc1's and `gcc -std=c99`'s functions do; a function GCC compiled without `-std=c99` (libsurf today) may
 return a value with more, and `(double)f()` or `return f();` then passes it on unrounded, exactly as GCC's own
 `-std=c99` code does with the same library. An assignment or an argument rounds it as always.
+
+## The second review, and what was done about it
+
+A second independent review, of the fix round itself, found four things that had to be fixed, two that should be, and
+some nits; everything else it tried held. Each fix has a kept test, and the generated differential has the shape that
+would have caught it: with the compiler as it was before this round, each of the twelve seeds of the two new kinds
+that the oracle runs prints something else than GCC's.
+
+| | Finding | What changed |
+|---|---|---|
+| M1 | an integer compared with a floating value that carries excess precision was rounded first (`f + 1.0f == i`, `i < 16777217.0f`, folded too) | GCC's rule, measured over 46 forms, and followed at run time and when folding: see "An integer compared with a floating value" above. `run/fpcmp.c`, `gen.py cmp` |
+| M2 | a prototype with a `float` parameter and then an old-style definition: caller and callee disagreed; the reverse order was taken where GCC refuses it | as GCC: with the prototype in sight the definition's parameters arrive as it says (each must have the prototype's type or the promoted one, and there must be as many), and every call goes by the prototype; a prototype after an old-style definition must name the promoted types. `run/oldstyle.c`, `gen.py kr` |
+| M3 | a bit-field of a typedef with `aligned` was laid out as if the attribute were not there | refused with its line, as `aligned` written on a bit-field is; a typedef that names the type's own alignment is taken (GCC lays it out as any other: measured) |
+| M4 | initialisers that change a union's member took time in the square of their number (110 s for 80,000) | the records of which member each union was given are found through a table by offset that doubles as it fills, and a union met again updates its record instead of adding one: under a second for the same file; a step-counted test with both shapes |
+| S1 | `int ((x));` was refused as "a type too complicated" (and before that round typed `char ((c))` as `int`) | a pair of parentheses directly inside another leaves a hole that is chained to the outer pair's and filled when that one is, instead of being filled with a copy of a hole. `run/declarator.c`: sizes of char, double, pointer, array and function forms at two to five levels |
+| S2 | `packed` among a pointer's qualifiers packed the member | ignored there with a warning, as GCC ignores it; `aligned` there is that pointer type's alignment, as a typedef's would be (so a packed structure overrides it, an array of it is refused, and less than 4 is refused: all measured); `packed(2)` and an attribute after the name inside parentheses are refused, as GCC refuses them. `run/attrs.c`, and the layout generator writes them |
+| N1 | a folded NaN was positive where the x87's is negative | both of GCC's signs: see "A NaN that a constant operation makes" above. `run/nan.c` |
+| N2 | accepted where GCC errors | fixed: a declaration inside a function is now held against later ones of the same name in other blocks and at file scope (type and `static`); a function called without a declaration cannot be `static` later; `register void` as a parameter list |
+
+Left as they are, with the reason. `int a[(1 ? 1 : 2.0) == 1 ? 3 : 4];` is taken by the image's GCC under the
+oracle's flags too (measured: it is an error only with `-pedantic-errors`, "variably modified at file scope"), and
+refusing it would need every folded integer to remember whether a floating operand made it: not done. `static int n = sizeof(char[&a[3] - &a[1]]);` is taken by cc1
+and refused by GCC, which nevertheless takes `int b[&a[3] - &a[1]];` and `enum { E = &a[3] - &a[1] };`: cc1 treats
+the three alike. `int f(void x);` is refused by cc1 and taken by GCC. `int f(a) int a; { } int f(); int f(int,
+int);` is refused by cc1, which keeps the definition's list, and taken by GCC, which forgets it after `int f();`.
+
+Where GCC 12 itself is odd cc1 stays as it is, and a later differential need not chase these: `!x` on a floating
+expression with excess precision (GCC gives it a floating type; cc1 `int`, as C99 says); `{ .i = gi, .i.b = k }` (GCC
+zeroes the rest of `.i`; cc1 keeps `gi`'s members, as clang does); `sizeof((x, s.bf))`; GCC's internal error on some
+constant `?:` with mixed floating types (the generator gives both results one type); and a `static` function with a
+prototype and then an old-style definition, `static double st(float, int); static double st(x, n) float x; int n; { }`,
+which GCC 12 at `-O0` compiles with callers that pass a float and a body that reads a double (the same function
+without `static` works): cc1 is consistent there, and the oracle's programs leave the form out.
+
+The process-wide test counters (`c1_steps`, `c1_reserve_peak`) stay as they are, as the integrator said.
 
 ## For the integrator
 
