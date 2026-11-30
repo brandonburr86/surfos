@@ -1,0 +1,10 @@
+(S4.) Two pattern rules with the same target and the same names after it are one rule, also when one of the names stands after a | in one of them: the later replaces the earlier.
+@needs 4
+@file Makefile
+all: x.c
+%.c: %.a | src
+	@echo "first: $@ from $^"
+%.c: %.a src
+	@echo "second: $@ from $^"
+@touch src x.a
+@run -r

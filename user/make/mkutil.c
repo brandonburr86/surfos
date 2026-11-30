@@ -100,7 +100,7 @@ void mk_warn(struct mk *m, const char *fmt, ...) {
 /* --- names and words ---------------------------------------------------------------------- */
 
 /* FNV-1a over the bytes, kept to 32 bits so that every host has the same buckets. */
-unsigned mk_hash(const char *s, size_t n) {
+unsigned long mk_hash_whole(const char *s, size_t n) {
     unsigned long h = 2166136261ul;
     size_t i;
 
@@ -108,7 +108,11 @@ unsigned mk_hash(const char *s, size_t n) {
         h ^= (unsigned char)s[i];
         h = (h * 16777619ul) & 0xfffffffful;
     }
-    return (unsigned)(h % MK_HASH);
+    return h;
+}
+
+unsigned mk_hash(const char *s, size_t n) {
+    return (unsigned)(mk_hash_whole(s, n) % MK_HASH);
 }
 
 int mk_blank(int c) {

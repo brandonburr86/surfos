@@ -1,0 +1,14 @@
+After .SECONDARY with no names a phony prerequisite is not in $? (GNU make 4.3's; the target is made for it all the same). Without .SECONDARY it is.
+@needs 4
+@file Makefile
+.SECONDARY:
+.PHONY: p
+t: p x.a
+	@echo "t: [$?] [$^]"
+@touch x.a t
+@run -r
+@file Makefile
+.PHONY: p
+t: p x.a
+	@echo "t: [$?] [$^]"
+@run -r

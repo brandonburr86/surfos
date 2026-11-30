@@ -215,11 +215,12 @@ static int flag_letter(struct mk_cmdline *c, int ch, struct tc_diag *d) {
    - -- alone is only where the macros begin, as this make writes it: a makefile's
      "MAKEFLAGS += -k" lands after it when the command line had a macro, and is an option all the
      same. A macro of the command line whose name begins with - (make -- -n=1) is written with a
-     \ before it, and a word that begins with a \ is never an option. */
+     \ before it, and a word that begins with a \ is never an option; GNU make writes it bare, after
+     its --, and there a word of the form -NAME=value is the macro it is in GNU make. */
 int mk_flags_parse(struct mk_cmdline *c, const char *s, struct tc_diag *d) {
     struct tc_buf w;
     const char *o;
-    int first = 1, skip = 0, plain, r = 0;
+    int first = 1, skip = 0, after = 0, plain, r = 0;
 
     tc_buf_init(&w);
     while(*s && !r) {
@@ -235,7 +236,7 @@ int mk_flags_parse(struct mk_cmdline *c, const char *s, struct tc_diag *d) {
             tc_say(d, TC_FATAL, NULL, 0, "*** out of memory.  Stop.");
             r = 2;
         } else if(skip) skip = 0;               /* the argument of the letter before it */
-        else if(w.p[0] != '-' || plain) {
+        else if(w.p[0] != '-' || plain || (after && w.p[1] != '-' && is_macro(w.p))) {       /* (after --: GNU make's "-- -n=1") */
             if(is_macro(w.p)) r = list_add(&c->defs, w.p, w.len, d) ? 2 : 0;
             else if(first && strspn(w.p, "bBdehikLmnpqrRsStvw") == w.len) for(o = w.p; *o && !r; o++) r = flag_letter(c, *o, d);
         } else if(w.p[1] != '-') {
@@ -247,7 +248,8 @@ int mk_flags_parse(struct mk_cmdline *c, const char *s, struct tc_diag *d) {
                 }
                 r = flag_letter(c, *o, d);
             }
-        } else if(w.p[2] && known_long(w.p + 2)) r = long_option(c, w.p + 2, d);
+        } else if(!w.p[2]) after = 1;
+        else if(known_long(w.p + 2)) r = long_option(c, w.p + 2, d);
         first = 0;
     }
     tc_buf_free(&w);

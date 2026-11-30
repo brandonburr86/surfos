@@ -23,6 +23,25 @@ itself write is ever removed.
 #include <string.h>
 #include "mk.h"
 
+/* Four times the buckets when there are four files to a bucket: a rule search makes a name for
+   every prerequisite it tries, tens of thousands in a big build. When the memory is refused
+   the table stays as it is, which is slower and nothing else. */
+static void grow(struct mk *m) {
+    size_t n = m->file_buckets * 4, h;
+    struct mk_file **t, *f;
+
+    if(n > (size_t)-1 / sizeof(*t) / 4 || (t = tc_malloc(n * sizeof(*t))) == NULL) return;
+    memset(t, 0, n * sizeof(*t));
+    for(f = m->file_first; f; f = f->next) {
+        h = (size_t)(mk_hash_whole(f->name, strlen(f->name)) % n);
+        f->hnext = t[h];
+        t[h] = f;
+    }
+    if(m->files != m->files_first) tc_free(m->files);
+    m->files = t;
+    m->file_buckets = n;
+}
+
 struct mk_file *mk_file_get(struct mk *m, const char *name, size_t n, int create) {
     struct mk_file *f;
     unsigned h;
@@ -36,7 +55,7 @@ struct mk_file *mk_file_get(struct mk *m, const char *name, size_t n, int create
         if(create && !m->stop) mk_error(m, n ? "a name is longer than %d bytes" : "an empty name", MK_NAME_MAX);
         return NULL;
     }
-    h = mk_hash(name, n);
+    h = (unsigned)(mk_hash_whole(name, n) % m->file_buckets);
     for(f = m->files[h]; f; f = f->hnext) if(strlen(f->name) == n && !memcmp(f->name, name, n)) return f;
     if(!create) return NULL;
     f = mk_alloc(m, sizeof(*f));
@@ -47,6 +66,7 @@ struct mk_file *mk_file_get(struct mk *m, const char *name, size_t n, int create
     if(m->file_last) m->file_last->next = f;
     else m->file_first = f;
     m->file_last = f;
+    if(++m->file_count > 4 * m->file_buckets) grow(m);
     return f;
 }
 
@@ -80,24 +100,30 @@ void mk_restat(struct mk_file *f) {
 
 /* --- pattern rules ------------------------------------------------------------------------ */
 
+/* the same names in the same order: whether one stands after a | does not make two rules of them (GNU make 4.3's) */
 static int same_deps(const struct mk_pdep *a, const struct mk_pdep *b) {
-    for(; a && b; a = a->next, b = b->next)
-        if(strcmp(a->name, b->name) || a->order_only != b->order_only) return 0;
+    for(; a && b; a = a->next, b = b->next) if(strcmp(a->name, b->name)) return 0;
     return !a && !b;
 }
 
-/* A rule with the target and prerequisites of an earlier one takes its place, and its place in
-   the order is that of the new one, the last so far, as in GNU's. One with no recipe makes
-   nothing and stays where the old one was: it is how a makefile takes a built-in rule away,
-   whose suffix rule comes to this list only after the makefiles (mk_rules_finish()) and finds
-   its place taken. */
-int mk_prule_add(struct mk *m, const char *target, size_t tn, struct mk_pdep *deps, struct mk_cmd *cmd) {
+/* A pattern rule of the makefiles' with the target and prerequisites of an earlier one takes
+   its place, and its place in the order is that of the new one, the last so far, as in GNU's.
+   One with no recipe makes nothing: it only takes the earlier one away (and a built-in rule,
+   whose suffix rule comes to this list after the makefiles, mk_rules_finish(), and finds its
+   place taken). suffix: the rule is a suffix rule's, ".c.o:" as "%.o: %.c". Such a rule never
+   takes a pattern rule's place, in GNU make or here: it comes after the pattern rules, where an
+   identical one with a recipe is always found first, so it is left out then. */
+static int prule_add(struct mk *m, const char *target, size_t tn, struct mk_pdep *deps, struct mk_cmd *cmd, int suffix) {
     struct mk_prule *r, *before = NULL;
 
     for(r = m->prules; r; before = r, r = r->next) {
         if(strlen(r->target) != tn || memcmp(r->target, target, tn) || !same_deps(r->deps, deps)) continue;
-        if(cmd && cmd->builtin) return 0;       /* a built-in rule never takes a makefile's place */
+        if(suffix) {
+            if(r->cmd || (cmd && cmd->builtin)) return 0;
+            break;                              /* taken away as a pattern rule, said again as a suffix rule: a rule of its own */
+        }
         r->cmd = cmd;
+        if(cmd) r->deps = deps;
         if(!cmd || !r->next) return 0;
         if(before) before->next = r->next;      /* out of its place, and on at the end */
         else m->prules = r->next;
@@ -118,6 +144,10 @@ int mk_prule_add(struct mk *m, const char *target, size_t tn, struct mk_pdep *de
     return 0;
 }
 
+int mk_prule_add(struct mk *m, const char *target, size_t tn, struct mk_pdep *deps, struct mk_cmd *cmd) {
+    return prule_add(m, target, tn, deps, cmd, 0);
+}
+
 /* ".c.o" as "%.o: %.c", ".c" as "%: %.c" */
 static int suffix_rule(struct mk *m, struct mk_file *f, const char *from, size_t fn, const char *to, size_t tn) {
     struct mk_pdep *d = mk_alloc(m, sizeof(*d));
@@ -136,7 +166,7 @@ static int suffix_rule(struct mk *m, struct mk_file *f, const char *from, size_t
         mk_nomem(m);
         return -1;
     }
-    r = mk_prule_add(m, b.p, b.len, d, f->cmd);
+    r = prule_add(m, b.p, b.len, d, f->cmd, 1);
     tc_buf_free(&b);
     f->suffix_rule = 1;
     return r;
@@ -223,6 +253,8 @@ static int index_rules(struct mk *m) {
 
    For a name: the pattern rules that have a recipe and whose target matches it (candidates()),
    the one whose % matches least first, and of equals the one that comes first in the makefiles.
+   What % matches counts with the name's folder when the rule's target has no slash ("%.o" for
+   lib/bar.o: lib/bar), so that "lib/%.o" comes before it: GNU make 4.3's count, and its manual's.
    A rule whose target is % alone is among them only for a target that is searched for itself,
    and then only when the name has no known suffix and no other pattern matches it.
 
@@ -375,9 +407,8 @@ static int candidates(struct mk *m, struct mk_file *f, int top, struct tc_buf *o
     for(i = 1; i < len; i++) {                  /* the name's endings, the longest first: the shortest stem first */
         if(tick(m)) return -1;
         for(r = m->by_post[mk_hash(base + i, len - i)]; r; r = r->chain) {
-            if(r->post_len != len - i || memcmp(r->post, base + i, len - i)) continue;
-            typed = 1;
-            if(!r->cmd) continue;
+            if(r->post_len != len - i || memcmp(r->post, base + i, len - i) || !r->cmd) continue;
+            typed = 1;                          /* (a rule without a recipe is none: it hides no rule for any name) */
             c.r = r;
             c.dir = dir;
             c.stem.p = base;
@@ -387,18 +418,19 @@ static int candidates(struct mk *m, struct mk_file *f, int top, struct tc_buf *o
     }
     for(r = m->others; r; r = r->chain) {
         if(tick(m)) return -1;
-        if(r->any || !matches(r, f, &c)) continue;
+        if(r->any || !r->cmd || !matches(r, f, &c)) continue;
         typed = 1;
-        if(r->cmd) tc_buf_put(out, &c, sizeof(c));
+        tc_buf_put(out, &c, sizeof(c));
     }
     for(r = typed ? NULL : m->others; r; r = r->chain)
         if(r->any && r->cmd && matches(r, f, &c)) tc_buf_put(out, &c, sizeof(c));
     if(out->failed) { mk_nomem(m); return -1; }
     v = (struct cand *)out->p;
     count = out->len / sizeof(*v);
-    for(i = 1; i < count; i++) {                /* by the stem's length, then by the makefiles' order: nearly so already */
+    for(i = 1; i < count; i++) {                /* by the stem's length (above), then by the makefiles' order: nearly so already */
         t = v[i];
-        for(k = i; k > 0 && (v[k - 1].stem.n > t.stem.n || (v[k - 1].stem.n == t.stem.n && v[k - 1].r->seq > t.r->seq)); k--)
+        for(k = i; k > 0 && (v[k - 1].stem.n + v[k - 1].dir > t.stem.n + t.dir ||
+                             (v[k - 1].stem.n + v[k - 1].dir == t.stem.n + t.dir && v[k - 1].r->seq > t.r->seq)); k--)
             v[k] = v[k - 1];
         v[k] = t;
     }

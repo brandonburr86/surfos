@@ -1,0 +1,9 @@
+(M4.) A pattern rule with prerequisites and no recipe is no rule: it does not keep the rule for any name from foo.x.
+@file Makefile
+all: foo.x
+%.x: %.y
+%: %.in
+	@echo "$@ from $^"
+	@touch $@
+@touch foo.x.in
+@run -r

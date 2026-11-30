@@ -1,0 +1,12 @@
+.DEFAULT is the rule of a file that is there and has none: under -B its commands run. (Makefile has a rule of its own here: GNU make would make it by .DEFAULT too, and SurfOS's make never makes a makefile.)
+@file Makefile
+Makefile: ;
+all: px.c
+%.c: %.e
+	@echo "$@ from $^"
+.DEFAULT:
+	@echo "default: $@"
+@touch px.e
+@run -r
+@run -r -B
+@run -r -B px.e

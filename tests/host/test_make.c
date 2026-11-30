@@ -1315,6 +1315,86 @@ static void test_chain(void) {
     ERR("");
 }
 
+/* The fourth review: what GNU make cannot be asked, or is asked by the corpus and kept here for hosts without one. */
+static void test_review4(void) {
+    struct mk_cmdline c;
+    struct tc_diag d;
+    struct tc_buf b;
+    struct mk_opts o;
+    int i;
+
+    memset(&o, 0, sizeof(o));
+    memset(&d, 0, sizeof(d));
+    d.say = h_say;
+    o.no_wait = 1;
+    o.no_builtin = 1;
+    /* S5: what is not done is said. VPATH is a macro like any other, and gets a warning with its line; grouped
+       targets are refused like ::, not read as a target called & */
+    world();
+    fs_put("Makefile", "VPATH = src:lib\nall:\n\tsay ok\n", 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say ok\n");
+    ERR("Makefile:1: warning: VPATH is not supported: files are looked for where they are named\n");
+    fs_put("Makefile", "all: a\na b &: c\n\tsay x\n", 1);
+    CHECK(make(&o, NULL, NULL) == 2);
+    CMDS("");
+    ERR("Makefile:2: error: rules with &: are not in SurfOS's make\n");
+    /* MAKEFLAGS as a GNU make above writes a macro whose name begins with -: bare, after its --. A dry run it is not;
+       an option a makefile added after the -- (MAKEFLAGS += -k) still is one */
+    reset_texts();
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, " -- -n=1", &d) == 0 && !c.o.dry_run && c.defs.n == 1);
+    mk_cmdline_free(&c);
+    mk_cmdline_init(&c);
+    CHECK(mk_flags_parse(&c, "k -- V=1 -n", &d) == 0 && c.o.dry_run && c.o.keep_going && c.defs.n == 1);
+    mk_cmdline_free(&c);
+    /* -q: a target out of date ends its goal, not the run: the next goal's mistake is still said, with status 2;
+       under -k everything is looked at */
+    world();
+    fs_put("Makefile", "all: t1 t2\nt1:\n\tsay t1\nt2: nosrc\n\tsay t2\n", 1);
+    o.question = 1;
+    CHECK(make(&o, "t1", NULL) == 1);
+    ERR("");
+    CHECK(make(&o, "t1 nothere", NULL) == 2);
+    ERR("make: *** No rule to make target 'nothere'.  Stop.\n");
+    CHECK(make(&o, NULL, NULL) == 1);
+    ERR("");
+    o.keep_going = 1;
+    CHECK(make(&o, NULL, NULL) == 2);
+    SAYS("No rule to make target 'nosrc', needed by 't2'.");
+    CMDS("");
+    o.question = o.keep_going = 0;
+    /* S1: under -n a target without commands is not "made": prog stays as up to date as the run finds it */
+    world();
+    fs_put("Makefile", "prog: x.h\n\tsay prog\nx.h: y.h\n", 1);
+    fs_put("x.h", "", 10);
+    fs_put("prog", "", 20);
+    fs_put("y.h", "", 30);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("");
+    o.dry_run = 1;
+    CHECK(make(&o, NULL, NULL) == 0);
+    OUT("make: 'prog' is up to date.\n");
+    o.dry_run = 0;
+    /* $|: a name that is a prerequisite of the other kind too is not in it */
+    world();
+    fs_put("Makefile", "t: x.a | x.a y.a\n\tsay [$|] [$^]\nx.a y.a: ;\n", 1);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CMDS("say [y.a] [x.a]\n");
+    /* the table of names grows: 6,000 targets (it begins with 1,024 buckets and grows at four names to a bucket) */
+    world();
+    tc_buf_init(&b);
+    tc_buf_puts(&b, "all:");
+    for(i = 0; i < 6000; i++) tc_buf_printf(&b, " t%d", i);
+    tc_buf_puts(&b, "\n%:\n\tsay $@\n");
+    tc_buf_terminate(&b);
+    fs_put("Makefile", b.p, 1);
+    tc_buf_free(&b);
+    CHECK(make(&o, NULL, NULL) == 0);
+    CHECK(strstr(cmds.p, "say t0\nsay t1\n") == cmds.p && strstr(cmds.p, "\nsay t5999\nsay all\n"));
+    ERR("");
+}
+
 static void test_review3(void) {
     struct mk_cmdline c;
     struct tc_diag d;
@@ -2019,6 +2099,7 @@ int main(int argc, char **argv) {
     test_args();
     test_review3();
     test_chain();
+    test_review4();
     if(argc > 1) test_damaged(argv[1], argc > 2 ? 2000 : 100);
     fs_clear();
     free(out.p); free(err.p); free(cmds.p); free(envlog.p);

@@ -537,6 +537,9 @@ static int assignment(struct reader *r, const char *s, int origin, int exported)
     int op = find_assign(s, end, &name_end, &value);
 
     if(!op) return 0;
+    /* VPATH is a macro like any other here, and the build would end with "No rule" and no word of why */
+    if(!strncmp(s, "VPATH", 5) && s + 5 + strspn(s + 5, " \t") == name_end)
+        mk_warn(r->m, "VPATH is not supported: files are looked for where they are named");
     assign(r->m, s, (size_t)(name_end - s), op, value, (size_t)(end - value), origin, exported);
     return 1;
 }
@@ -719,6 +722,10 @@ static void rule(struct reader *r, const char *s) {
     }
     if(colon + 1 < hend && colon[1] == ':') {
         mk_error(m, "rules with :: are not in SurfOS's make");
+        goto done;
+    }
+    if(colon > hp && colon[-1] == '&') {        /* "a b &: c", GNU make 4.3's grouped targets: no target called & */
+        mk_error(m, "rules with &: are not in SurfOS's make");
         goto done;
     }
     rest = colon + 1;

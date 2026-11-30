@@ -1,0 +1,11 @@
+(S3.) nosrc has no rule: nothing is run, also not for x.b, which is there below t3, which waits.
+@file Makefile
+.SECONDARY:
+.PHONY: p1
+all: nosrc t3
+t3: x.b
+%.b: p1
+	@echo "$@ from $^"
+	@touch $@
+@touch x.b
+@run -r

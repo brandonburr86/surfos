@@ -213,10 +213,9 @@ struct mk_file {
     unsigned char impossible;   /* its search as a rule's missing prerequisite failed once: never made by an implicit rule in this run */
     unsigned char chain;        /* a file in the middle of a chain of implicit rules: the search found it its rule and no makefile
                                    names it; or one that .SECONDARY or .INTERMEDIATE names */
-    unsigned char waiting;      /* such a file that is missing and was not made: it is made when something needs it (mkbuild.c) */
-    unsigned char below_new;    /* while it waits: something it would be made from was made in this run; */
-    unsigned char below_any;    /* something it would be made from is a file, */
-    unsigned long below_time;   /* the newest of them: the time the missing file counts as having */
+    unsigned char look_res;     /* what looking through it found, for the target look_top in the pass look_gen (mkbuild.c) */
+    unsigned long look_gen;
+    struct mk_file *look_top;
     unsigned char suffix_rule;  /* ".c.o": a rule's name, no file */
     unsigned char is_goal;
 };
@@ -243,7 +242,7 @@ struct mk_pdep {
 
 struct mk_chunk;
 
-#define MK_HASH 1024            /* buckets, for the macros and for the files */
+#define MK_HASH 1024            /* buckets, for the macros and the rules; the files' table begins with as many */
 
 struct mk {
     const struct mk_host *host;
@@ -251,7 +250,9 @@ struct mk {
     struct mk_opts o;
     struct mk_chunk *chunks;                    /* mk_alloc()'s memory */
     struct mk_macro *macros[MK_HASH], *macro_first, *macro_last;
-    struct mk_file *files[MK_HASH], *file_first, *file_last;
+    struct mk_file **files, *files_first[MK_HASH];      /* the files by name: the table grows with them (mk_file_get()) */
+    size_t file_buckets, file_count;
+    struct mk_file *file_first, *file_last;
     struct mk_prule *prules, *prules_tail;
     struct mk_prule **by_post;                  /* MK_HASH buckets: the rules "%suffix", by the suffix */
     struct mk_prule *others;                    /* the rest: a prefix before the %, a / in it, or % alone */
@@ -261,7 +262,8 @@ struct mk {
     int nomem;                                  /* memory ran out: said once, and everything ends */
     int stop;                                   /* a mistake was said: the reading or the build ends */
     int all_silent, all_ignore;                 /* .SILENT: and .IGNORE: with no names */
-    int all_secondary;                          /* .SECONDARY: with no names: every missing target waits until it is needed */
+    int all_secondary;                          /* .SECONDARY: with no names: every file waits until it is needed (mkbuild.c) */
+    unsigned long look_gen;                     /* goes up for every target's first pass over its prerequisites */
     int delete_on_error;
     struct tc_buf precious;                     /* .PRECIOUS's patterns, each followed by a 0 */
     struct tc_buf own_suffixes;                 /* the suffixes the makefiles named: all that -r leaves */
@@ -285,7 +287,7 @@ struct mk {
     long search_total;                          /* and in the whole run (a test reads it) */
     int search_over, search_deep;               /* that search passed MK_SEARCH_MAX, or MK_CHAIN_NET */
     long ncmds;                                 /* commands run, or said under -n */
-    int question_hit;
+    int question_hit, question_stop;
     int future_said;
     unsigned long clock;                        /* the clock as last read (mkbuild.c, ahead_of_clock()) */
     int env_stale;                              /* a macro was set since the commands' environment was */
@@ -303,6 +305,7 @@ char *mk_strn(struct mk *m, const char *s, size_t n);
 void mk_chunks_free(struct mk *m);
 void mk_nomem(struct mk *m);                    /* says it once */
 unsigned mk_hash(const char *s, size_t n);
+unsigned long mk_hash_whole(const char *s, size_t n);
 int mk_blank(int c);                            /* a space or a tab */
 int mk_space(int c);                            /* those, and the line ends */
 int mk_word(const char **p, const char *end, struct mk_str *w);         /* the next word: 1, or 0 at the end */

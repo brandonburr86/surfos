@@ -74,6 +74,8 @@ struct mk *mk_new(const struct mk_host *h, struct tc_diag *d, const struct mk_op
     m->diag = d;
     m->o = *o;
     m->search_max = MK_SEARCH_MAX;
+    m->files = m->files_first;
+    m->file_buckets = MK_HASH;
     tc_buf_init(&m->suffixes);
     tc_buf_init(&m->precious);
     tc_buf_init(&m->own_suffixes);
@@ -94,6 +96,7 @@ void mk_free(struct mk *m) {
     if(!m) return;
     mk_macros_free(m);
     mk_chunks_free(m);
+    if(m->files != m->files_first) tc_free(m->files);
     tc_buf_free(&m->suffixes);
     tc_buf_free(&m->precious);
     tc_buf_free(&m->own_suffixes);
@@ -133,11 +136,9 @@ static void ahead_of_clock(struct mk *m, struct mk_file *dep) {
     tc_say(m->diag, TC_WARNING, NULL, 0, "the time of '%s' is ahead of the clock: is the clock right?", dep->name);
 }
 
-/* Is dep a reason to make f again? f's file is there. A file in the middle of a chain that is
-   missing and waits counts as being as old as the newest file it would be made from. */
+/* Is dep a reason to make f again? f's file is there. */
 static int newer(struct mk *m, struct mk_file *f, struct mk_file *dep) {
     if(dep->newest) return 1;
-    if(dep->waiting) return dep->below_new || (dep->below_any && dep->below_time >= f->mtime);
     if(dep->phony || !mk_exists(m, dep)) return 0;
     return dep->mtime >= f->mtime;
 }
@@ -202,10 +203,15 @@ int mk_auto(struct mk *m, const char *name, size_t n, struct tc_buf *out) {
     }
     all = f->phony || !mk_exists(m, f) || m->o.always;
     m->gen++;
+    /* $|: a name that is a prerequisite of the other kind too is one of those, and not here (GNU make's) */
+    for(d = c == '|' ? f->deps : NULL; d; d = d->next) if(!d->dropped && !d->order_only) d->file->mark = m->gen;
     for(d = f->deps; d && !r; d = d->next) {
         if(d->dropped || (c == '|') != (d->order_only != 0)) continue;
         if(c != '+' && c != '<' && d->file->mark == m->gen) continue;   /* a name is there once */
         if(c == '?' && !all && !newer(m, f, d->file)) continue;
+        /* a phony prerequisite after .SECONDARY with no names is no newer file to GNU make 4.3: not in $? (the
+           target is made for it all the same) */
+        if(c == '?' && !all && d->file->phony && m->all_secondary) continue;
         d->file->mark = m->gen;
         r = auto_word(m, out, &any, d->file->name, part);
         if(c == '<') break;
@@ -285,8 +291,10 @@ static int run_recipe(struct mk *m, struct mk_file *f) {
 
     if(!f->cmd->first) return 0;
     m->ncmds++;
-    if(m->o.question) {
-        m->question_hit = 1;
+    if(m->o.question) {                         /* out of date. That ends this goal, as GNU make 4.3's -q does, but not */
+        m->question_hit = 1;                    /* the run: the next goal is still looked at, and under -k everything */
+        if(m->o.keep_going) return 0;
+        m->question_stop = 1;
         return -1;
     }
     tc_buf_init(&b);
@@ -317,20 +325,6 @@ static int fail(struct mk *m, struct mk_file *f) {
     return m->o.keep_going ? 1 : -1;
 }
 
-/* A file in the middle of a chain of implicit rules, one that the search found its rule and no
-   makefile names (mk_file.chain), is not made for its own sake: GNU make's rule, and its manual's
-   ("Chains of Implicit Rules"). When it is missing, update() brings what it would be made from up
-   to date and leaves it waiting, with the time of the newest of those files as its own. What is
-   made from it is then out of date only when it is missing itself or not newer than that time (or
-   for any other reason), and only then are the waiting files among its prerequisites made, just
-   before its own commands and in their order: after the prerequisites that do not wait, which is
-   GNU make's order too. A waiting file under two targets is looked at for each.
-
-   The same goes for a file that .SECONDARY or .INTERMEDIATE names, and after .SECONDARY with no
-   names for every target but a phony one and a goal: GNU make's "secondary" files, as it treats
-   them. GNU make also deletes the chain files and .INTERMEDIATE's when it ends; this make deletes
-   nothing. */
-
 /* f has no rule and is not there: said for the target that needs it. As update(). */
 static int no_rule(struct mk *m, struct mk_file *f, struct mk_file *parent) {
     if(parent) tc_say(m->diag, TC_ERROR, NULL, 0, "*** No rule to make target '%s', needed by '%s'.%s", f->name,
@@ -339,53 +333,126 @@ static int no_rule(struct mk *m, struct mk_file *f, struct mk_file *parent) {
     return fail(m, f);
 }
 
-/* f waited and parent needs it now: the waiting files below it first, then its commands. One
-   that has no rule is the mistake it is only now. As update(). */
-static int make_waiting(struct mk *m, struct mk_file *f, struct mk_file *parent) {
-    struct mk_dep *d;
-    int r, failed = 0;
+/* Files that wait. A file in the middle of a chain of implicit rules, one that the search found
+   its rule and no makefile names (mk_file.chain), is not made for its own sake: GNU make's rule,
+   and its manual's ("Chains of Implicit Rules"). The same goes for a file that .SECONDARY or
+   .INTERMEDIATE names, and after .SECONDARY with no names for every file but a phony one. How GNU
+   make goes about it is not in the manual; this is what GNU make 3.81 and 4.3 do, as the cases
+   tests/host/make/chain-*.mkt and secondary-*.mkt and tests/test_make.py's makefiles of every
+   shape show it, run every way:
 
-    f->waiting = 0;
-    for(d = f->deps; d; d = d->next) {
-        if(d->dropped || !d->file->waiting) continue;
-        r = make_waiting(m, d->file, f);
-        if(r < 0) return -1;
-        if(r) failed = 1;
+   A target is brought up to date in two passes over its prerequisites. The first updates each one
+   that does not wait, in order, and only looks through each one that waits and is missing: what
+   it would be made from is gone through in the same way, and whatever there is found newer than
+   the target (not the missing file: it has no time) is a reason to make the target. Below a
+   missing file a waiting file that is there is looked through too, by its time and then by what
+   is below it, and not made. Only when the target must be made, for that or any reason, the
+   second pass makes the prerequisites that were looked through, for real and in their order:
+   so they come after the others, also under -B and under -k after another prerequisite failed.
+   A name with no rule that waits is a mistake only in the second pass. A waiting file is looked
+   through anew for every target that needs it, also after its commands ran and did not write it.
+
+   GNU make deletes the chain files and .INTERMEDIATE's when it ends; this make deletes nothing. */
+
+static int waits(struct mk *m, struct mk_file *f) {
+    return (f->chain || m->all_secondary) && !f->phony;
+}
+
+static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int depth);
+static int look(struct mk *m, struct mk_file *w, struct mk_file *top, int depth);
+
+/* One prerequisite of under, for top, the target whose time decides (under itself, or a target
+   above the missing files under is one of). -1: the build ends. Else bits: 1, it failed (-k);
+   2, it is a reason to make top. */
+static int prerequisite(struct mk *m, struct mk_dep *d, struct mk_file *under, struct mk_file *top, int depth) {
+    struct mk_file *g = d->file;
+    int exists = !g->phony && mk_exists(m, g), top_there = !top->phony && mk_exists(m, top), r;
+
+    if(under != top && g->state == MK_DONE && g->failed) return 0;      /* seen through a missing file: no matter, unless that file is made */
+    if(waits(m, g) && !(g->state == MK_DONE && g->failed) &&
+       ((!exists && !g->newest) || (under != top && g->state != MK_DONE))) {    /* only looked through */
+        if(exists && top_there && !d->order_only && g->mtime >= top->mtime) return 2;
+        r = look(m, g, top, depth);
+        return r < 0 || !d->order_only ? r : r & 1;
     }
-    if(failed) {
-        f->failed = 1;
-        return 1;
-    }
-    if(!f->is_target && !f->cmd) return no_rule(m, f, parent);
-    r = f->cmd ? run_recipe(m, f) : 0;
+    r = update(m, g, under, depth);
     if(r < 0) return -1;
-    if(r) return fail(m, f);
-    mk_restat(f);
-    if(m->o.dry_run || !mk_exists(m, f)) f->newest = 1;
-    return 0;
+    ahead_of_clock(m, g);
+    if(r && !exists && !d->order_only) return 3;        /* it failed and is not there: top is out of date all the same */
+    return (r ? 1 : 0) | (!d->order_only && top_there && newer(m, top, g) ? 2 : 0);
+}
+
+/* w waits and is not made now: what it would be made from, for top. As prerequisite(). */
+static int look(struct mk *m, struct mk_file *w, struct mk_file *top, int depth) {
+    struct mk_dep *d;
+    int was = w->state, res = 0, r;
+
+    if(w->look_gen == m->look_gen && w->look_top == top) return w->look_res;    /* a second way down to it */
+    if(depth > MK_GRAPH_DEPTH) {
+        tc_say(m->diag, TC_ERROR, NULL, 0, "*** the prerequisites of '%s' are more than %d deep.  Stop.", w->name, MK_GRAPH_DEPTH);
+        return -1;
+    }
+    if(!w->cmd && !w->phony && mk_implicit(m, w) < 0) return -1;
+    w->state = MK_BUSY;
+    for(d = w->deps; d; d = d->next) {
+        if(d->dropped) continue;
+        if(d->file->state == MK_BUSY) {
+            tc_say(m->diag, TC_NOTE, NULL, 0, "Circular %s <- %s dependency dropped.", w->name, d->file->name);
+            d->dropped = 1;
+            continue;
+        }
+        r = prerequisite(m, d, w, top, depth + 1);
+        if(r < 0) {
+            w->state = (unsigned char)was;
+            return -1;
+        }
+        res |= r;
+    }
+    w->state = (unsigned char)was;
+    w->look_gen = m->look_gen;
+    w->look_top = top;
+    w->look_res = (unsigned char)res;
+    return res;
 }
 
 /* 0: up to date now. 1: it failed and the build goes on (-k). -1: the build ends. */
 static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int depth) {
     struct mk_dep *d;
-    int r, failed = 0, must, exists, waits;
+    int r, failed = 0, must, exists, ran = 0;
 
-    if(f->state == MK_DONE) {
-        if(f->waiting && !parent) return make_waiting(m, f, NULL);      /* it waited, and is asked for itself now */
-        return f->failed;
-    }
+    if(f->state == MK_DONE) return f->failed;
     if(depth > MK_GRAPH_DEPTH) {
         tc_say(m->diag, TC_ERROR, NULL, 0, "*** the prerequisites of '%s' are more than %d deep.  Stop.", f->name, MK_GRAPH_DEPTH);
         return -1;
     }
     f->state = MK_BUSY;
     if(!f->cmd && !f->phony && mk_implicit(m, f) < 0) return -1;
-    for(d = f->deps; d; d = d->next) {
+    exists = !f->phony && mk_exists(m, f);
+    must = !exists || m->o.always;
+    m->look_gen++;
+    for(d = f->deps; d; d = d->next) {          /* the first pass (above) */
+        if(d->dropped) continue;
         if(d->file->state == MK_BUSY) {
             tc_say(m->diag, TC_NOTE, NULL, 0, "Circular %s <- %s dependency dropped.", f->name, d->file->name);
             d->dropped = 1;
             continue;
         }
+        r = prerequisite(m, d, f, f, depth + 1);
+        if(r < 0) return -1;
+        if(r & 1) failed = 1;
+        if(r & 2) must = 1;
+    }
+    if(!f->is_target && !f->cmd) {              /* no rule makes it: a source */
+        if(m->default_cmd) f->cmd = m->default_cmd;
+        else if(!exists) return failed ? fail(m, f) : no_rule(m, f, parent);
+        else {
+            f->failed = (unsigned char)failed;
+            f->state = MK_DONE;
+            return failed;
+        }
+    }
+    for(d = must ? f->deps : NULL; d; d = d->next) {            /* the second: the ones that were only looked through */
+        if(d->dropped || d->file->state == MK_DONE) continue;
         r = update(m, d->file, f, depth + 1);
         if(r < 0) return -1;
         if(r) failed = 1;
@@ -395,57 +462,16 @@ static int update(struct mk *m, struct mk_file *f, struct mk_file *parent, int d
         f->state = MK_DONE;
         return 1;
     }
-    exists = !f->phony && mk_exists(m, f);
-    waits = (f->chain || m->all_secondary) && !exists && !f->phony && parent && !m->o.always;
-    if(!f->is_target && !f->cmd) {              /* no rule makes it: a source */
-        if(!exists && m->default_cmd) f->cmd = m->default_cmd;
-        else if(!exists && !waits) return no_rule(m, f, parent);
-        else if(exists) {
-            f->state = MK_DONE;
-            return 0;
-        }
-    }
-    if(waits) {                                 /* above */
-        for(d = f->deps; d; d = d->next) {
-            if(d->order_only || d->dropped) continue;
-            ahead_of_clock(m, d->file);
-            if(d->file->newest || (d->file->waiting && d->file->below_new)) f->below_new = 1;
-            else if(d->file->waiting ? d->file->below_any : !d->file->phony && mk_exists(m, d->file)) {
-                if(!f->below_any || (d->file->waiting ? d->file->below_time : d->file->mtime) > f->below_time)
-                    f->below_time = d->file->waiting ? d->file->below_time : d->file->mtime;
-                f->below_any = 1;
-            }
-        }
-        f->waiting = 1;
-        f->state = MK_DONE;
-        return 0;
-    }
-    must = !exists || m->o.always;
-    for(d = f->deps; d; d = d->next) {
-        if(d->order_only || d->dropped) continue;
-        ahead_of_clock(m, d->file);
-        if(!must && newer(m, f, d->file)) must = 1;
-    }
-    for(d = must ? f->deps : NULL; d; d = d->next) {            /* the files that waited for this */
-        if(d->dropped || !d->file->waiting) continue;
-        r = make_waiting(m, d->file, f);
-        if(r < 0) return -1;
-        if(r) failed = 1;
-    }
-    if(failed) {
-        f->failed = 1;
-        f->state = MK_DONE;
-        return 1;
-    }
     if(must && f->cmd) {
+        ran = f->cmd->first != NULL;
         r = run_recipe(m, f);
         if(r < 0) return -1;
         if(r) return fail(m, f);
         mk_restat(f);
     }
-    /* What depends on f: made this instant when it is no file now (or would be one only if -n
-       had run the commands); else its file's time says. */
-    if(must && (f->phony || m->o.dry_run || !mk_exists(m, f))) f->newest = 1;
+    /* What depends on f: made this instant when it is no file now, or would be one only if -n (or -q) had run the
+       commands; else its file's time says. A file that waits and is still not there is looked through again. */
+    if(must && (f->phony || (ran && (m->o.dry_run || m->o.question)) || (!mk_exists(m, f) && !waits(m, f)))) f->newest = 1;
     f->state = MK_DONE;
     return 0;
 }
@@ -574,8 +600,13 @@ int mk_build(struct mk *m, const char *const *goals, int ngoals) {
         if(!f) { status = 2; break; }
         before = m->ncmds;
         r = update(m, f, NULL, 0);
+        if(r < 0 && m->question_stop && !m->stop && !m->nomem) {
+            m->question_stop = 0;
+            for(f = m->file_first; f; f = f->next) if(f->state == MK_BUSY) f->state = MK_NEW;   /* what the goal was in the middle of */
+            continue;
+        }
         if(r < 0) {
-            status = m->question_hit && !m->stop ? 1 : 2;
+            status = 2;
             break;
         }
         if(r) {
@@ -595,5 +626,6 @@ int mk_build(struct mk *m, const char *const *goals, int ngoals) {
         }
     }
     tc_buf_free(&goal);
+    if(!status && m->question_hit) status = 1;
     return m->stop || m->nomem ? 2 : status;
 }

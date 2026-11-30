@@ -1,0 +1,29 @@
+(M6.) The same with the files named, and explicit rules; and with .INTERMEDIATE.
+@file Makefile
+.SECONDARY: x.b x.d
+top: x.d
+	@echo "$@ from $^"
+	@touch $@
+x.d: x.b
+	@echo "$@ from $^"
+	@touch $@
+x.b: src
+	@echo "$@ from $^"
+	@touch $@
+@touch x.b src top
+@run -r
+@run -r -q
+@fresh
+@file Makefile
+.INTERMEDIATE: x.b x.d
+top: x.d
+	@echo "$@ from $^"
+	@touch $@
+x.d: x.b
+	@echo "$@ from $^"
+	@touch $@
+x.b: src
+	@echo "$@ from $^"
+	@touch $@
+@touch x.b src top
+@run -r

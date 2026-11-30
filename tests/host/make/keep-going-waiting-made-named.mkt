@@ -1,0 +1,11 @@
+(M2.) The same for a file .SECONDARY names.
+@file Makefile
+.SECONDARY: gen
+all: gen bad
+gen:
+	@echo "$@ from $^"
+	@touch $@
+bad:
+	@echo "$@ from $^"
+	@touch nodir/$@ 2>/dev/null
+@run -r -k
