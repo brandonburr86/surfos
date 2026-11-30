@@ -791,7 +791,7 @@ struct tok *cpp_expand_next(struct cpp *c, struct stream *st) {
     struct macro *m;
     struct sym *y;
     struct hs *hs;
-    int space = 0, trail;                               /* a macro that came to nothing had white space before it */
+    int space = 0, trail, gone = 0;                     /* a macro that came to nothing had white space before it */
 
     for(;;) {
         if(!going(c)) return NULL;
@@ -799,7 +799,8 @@ struct tok *cpp_expand_next(struct cpp *c, struct stream *st) {
         t = next_of(c, st, READ_ON);
         if(!t) return NULL;
         if(space) t->space = 1;
-        space = 0;
+        if(gone) t->glued = 0;                          /* what it was to stand beside is not there: it stands as any */
+        space = gone = 0;                               /* token does (in assembly, the right side of a ## that failed) */
         if(t->kind != T_IDENT) return t;
         y = t->sym;
         if(y->special >= S_FILE && y->special <= S_TIME) return builtin(c, t);
@@ -820,6 +821,7 @@ struct tok *cpp_expand_next(struct cpp *c, struct stream *st) {
         r = substitute(c, m, t, args, cpp_hs_add(c, hs, y->id), &trail);
         if(!r) {
             space = t->space || trail;
+            gone = 1;
             continue;
         }
         if(trail) {                                     /* white space before the token after the call */

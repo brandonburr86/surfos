@@ -389,7 +389,9 @@ static void emit(struct cpp *c, const struct tok *t) {
         i = t->bol ? t->indent : 0;
         if(i == 0 && (t->s[0] == '#' || (t->s[0] == '%' && t->n > 1 && t->s[1] == ':'))) i = 1;
         while(i-- > 0) tc_buf_putc(o, ' ');
-    } else if(!t->glued && (t->space || cpp_need_space(c->pkind, c->ppunct, c->plast, t))) tc_buf_putc(o, ' ');
+    } else if(t->glued && !(c->plast == '/' && (t->s[0] == '/' || t->s[0] == '*'))) {
+        /* side by side, as the ## was to make them; but never so that the two open a comment */
+    } else if(t->space || cpp_need_space(c->pkind, c->ppunct, c->plast, t)) tc_buf_putc(o, ' ');
     tc_buf_put(o, t->s, t->n);
     c->obol = 0;
     c->pkind = t->kind;

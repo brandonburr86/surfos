@@ -787,6 +787,14 @@ static void test_assembly(void) {
         go("po.S");
         RAN(0, "        nop\n        ret\n", "po.S po.h ", "");
     }
+    /* the right side of a ## that made no token stands beside its left side, and beside nothing else: when the
+       left side comes to nothing later (a macro that is empty), it is a token like any other, with the white
+       space that was there (GCC and clang: movl %eax, $1; cpp wrote movl%eax,$1) */
+    ONLY("#define P(a,b) a ## b\n#define E\n#define F(x)\n\tmovl P(E,%)eax, P(E,$)1\n\tmovl P(F,%)(2)eax, P(E, %)ebx\n",
+         "        movl %eax, $1\n        movl F%(2)eax, %ebx\n", 0, "");
+    /* and the two never make a comment's opener between them (GCC and clang write / * and / / too) */
+    ONLY("#define P(a,b) a ## b\n\tpushl P(/,*) 1 */ %ebx ; nop\n\tP(/,/) x ; P(*,/) ; P(/,=)\n",
+         "        pushl / * 1 */ %ebx ; nop\n        / / x ; */ ; /=\n", 0, "");
     reset_opts();
     SAYS("#define P(a,b) a ## b\nP(%,eax)\n", "% eax\n", 1, "t.c:2: error: ## of \"%\" and \"eax\" does not make one token\n");
     SAYS("#define LOAD(x) movl x # load\n", "", 1, "t.c:1: error: # is not followed by a parameter of the macro\n");
