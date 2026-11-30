@@ -221,7 +221,14 @@ void tc_vsay(struct tc_diag *d, int kind, const char *file, int line, const char
     }
     n = vsnprintf(text, sizeof(text), fmt, ap);
     if(n < 0) strcpy(text, "(a message that could not be formatted)");
-    else if((size_t)n >= sizeof(text)) strcpy(text + sizeof(text) - 4, "...");
+    else if((size_t)n >= sizeof(text)) {
+        size_t k = sizeof(text) - 4;                    /* where the dots go */
+
+        /* never inside a character: a name in a message may be UTF-8, and the console draws what it is given.
+           11/30/26: the cut steps back to the start of the character it would have split */
+        while(k > 0 && ((unsigned char)text[k] & 0xc0) == 0x80) k--;
+        strcpy(text + k, "...");
+    }
     if(d->say) d->say(d->ctx, kind, file, line, text);
     if(kind == TC_ERROR && d->errors == max && d->say)
         d->say(d->ctx, TC_NOTE, file, 0, "too many errors; stopping here");

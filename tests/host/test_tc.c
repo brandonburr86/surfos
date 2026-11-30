@@ -141,6 +141,29 @@ static void test_diag(void) {
     tc_say(&d, TC_NOTE, NULL, 0, "%s", longtext);       /* cut, with ... */
     CHECK(strlen(k.last_text) == 511 && !strcmp(k.last_text + 508, "...") && k.last_file[0] == 0);
 
+    /* a cut never falls inside a UTF-8 character (11/30/26): whatever the place of a two-byte or a three-byte
+       character against the limit, what is said is whole characters and then the dots */
+    {
+        int pad, j, n, said = k.n;
+
+        for(pad = 500; pad <= 512; pad++) {
+            char *t = longtext;
+
+            for(j = 0; j < pad; j++) *t++ = 'a';
+            for(j = 0; j < 20; j++) {
+                if(j & 1) { *t++ = (char)0xc3; *t++ = (char)0xa9; }                     /* e with an acute accent */
+                else { *t++ = (char)0xe2; *t++ = (char)0x89; *t++ = (char)0x8b; }       /* the prompt's sign */
+            }
+            *t = 0;
+            tc_say(&d, TC_NOTE, NULL, 0, "%s", longtext);
+            n = (int)strlen(k.last_text);
+            CHECK(n >= 508 && n <= 511 && !strcmp(k.last_text + n - 3, "..."));
+            CHECK(!strncmp(k.last_text, longtext, (size_t)n - 3));
+            CHECK(((unsigned char)longtext[n - 3] & 0xc0) != 0x80);                     /* cut where a character begins */
+        }
+        k.n = said;                                     /* the counts below are of what the stage's run says */
+    }
+
     for(i = 0; i < 100; i++) tc_say(&d, TC_ERROR, "a.c", 10 + i, "error %d", i);
     CHECK(d.errors == TC_MAX_ERRORS && tc_too_many(&d));
     CHECK(k.last_kind == TC_NOTE && strstr(k.last_text, "too many errors"));
