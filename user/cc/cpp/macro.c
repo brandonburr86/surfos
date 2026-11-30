@@ -718,10 +718,18 @@ static struct tok *next_of(struct cpp *c, struct stream *st, int how) {
 }
 
 /* The arguments of a call of m, whose ( was just read: *args gets one list for each parameter, and one
-   more for the variable ones. Returns the closing ), or NULL when the call cannot be made (said). */
+   more for the variable ones. Returns the closing ), or NULL when the call cannot be made (said).
+
+   A call may begin inside a replacement and end after it: the name and some arguments are the
+   replacement's last tokens, and the ) comes from the text behind. That replacement is over by the time
+   the arguments are looked at, so its macro may be replaced in them again: each argument's token keeps of
+   its hide set only what the ) has too, which are the replacements that are still being read. What the
+   scan would have found on its way through them is found first: a macro's name inside its own
+   replacement is marked. */
 static struct tok *arguments(struct cpp *c, struct stream *st, struct macro *m, const struct tok *name,
                              struct tok ***args) {
-    struct tok **list, ***tail, *t;
+    struct tok **list, ***tail, *t, *a;
+    struct hs *from = NULL, *to = NULL;
     int total = m->nparams + m->variadic, cap = total ? total : 1, n = 0, depth = 0, i, ok;
 
     list = cpp_alloc(c, (size_t)cap * sizeof(*list));
@@ -760,6 +768,19 @@ static struct tok *arguments(struct cpp *c, struct stream *st, struct macro *m, 
                    m->variadic ? "at least " : "", m->nparams, m->nparams == 1 ? "" : "s", n);
         return NULL;
     }
+    for(i = 0; i < cap; i++) {
+        for(a = list[i]; a; a = a->next) {
+            if(!a->hs) continue;
+            if(a->kind == T_IDENT && a->sym->macro && cpp_hs_has(c, a->hs, a->sym->id)) a->noexp = 1;
+            if(a->hs == t->hs) continue;
+            if(a->hs != from) {                         /* neighbours mostly share a set: work it out once */
+                from = a->hs;
+                to = cpp_hs_intersect(c, from, t->hs);
+            }
+            a->hs = to;
+        }
+    }
+    if(!going(c)) return NULL;
     *args = list;
     return t;
 }

@@ -309,6 +309,14 @@ static void test_macros(void) {
     OK("#define hash_hash # ## #\n#define mkstr(a) # a\n#define in_between(a) mkstr(a)\n"
        "#define join(c, d) in_between(c hash_hash d)\nchar p[] = join(x, y);\n", "char p[] = \"x ## y\";\n");
 
+    /* a call that begins in a replacement and ends after it: the replacement is over when the arguments are
+       looked at, so its macro is replaced in them again (the third review; clang and GCC give these) */
+    ONLY("#define ID(x) x\n#define A ID( B\n#define B A )\nA ) ) ) )\n", "B ) ) )\n", 0, "");
+    ONLY("#define ID(x) x\n#define G(x) K )\n#define K ID( G (1)\nK )\n", "G (1)\n", 0, "");
+    ONLY("#define CAT(a,b) a ## b\n#define G(x) K )\n#define K CAT(, z G (1)\nK )\n", "z CAT(, z G (1) )\n", 0, "");
+    /* and what the ) is still inside of stays hidden: here the ) is A's own, so A is not replaced in f's argument */
+    ONLY("#define f(x) x\n#define A f(A)\nA\n#define B f( B\n#define C B ) C\nC\n", "A\nB C\n", 0, "");
+
     /* redefinition: the same again is nothing, another is said and takes over */
     OK("#define A 1\n#define A 1\n#define A /* c */ 1 // d\nA\n", "1\n");
     OK("#define F(x) ( x )\n#define F( x ) (  x  )\nF(1)\n", "( 1 )\n");
