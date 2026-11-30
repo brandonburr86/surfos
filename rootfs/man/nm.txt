@@ -13,7 +13,12 @@ DESCRIPTION
     A a   an absolute value       C     a common symbol
     U     undefined: another file has to define it
     W w   weak; w is also undefined       V v   a weak object
-    N n   in a part a program does not load
+    N n   in a part a program does not load (N also for every
+          symbol of debug information)
+    i     an indirect function      ?     not loaded, and writable
+
+    The letters are GNU nm's: code is T even when it is not loaded,
+    and zeroed data is B whatever else its section is.
 
     A capital letter is a symbol other files can use, a small one a
     symbol of its own file only. The order is by name. Symbols that

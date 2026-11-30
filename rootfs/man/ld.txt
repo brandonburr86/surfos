@@ -25,6 +25,8 @@ DESCRIPTION
     name as a function is not taken for a common symbol: int index;
     in a program is not the C library's index(). The start symbol
     counts as asked for, so crt0.o may be a library's member.
+    With --gc-sections a common symbol that nothing kept refers to
+    gets no room in the program.
 
     Libraries are searched again until none gives more, so their
     order does not matter, and a library named twice is read once
@@ -52,6 +54,11 @@ DESCRIPTION
     where tent.o has int limit; and libdef's member int limit = 100;
     the program's limit is tent.o's, zero: nothing asked for limit
     when libdef.a was read. With tent.o before libdef.a it is 100.
+    Inside one library the member that defines limit may stand
+    before the member that brings int limit; it is then taken when
+    limit is a name new to the program, and not when the program
+    already had limit as a weak symbol: GNU's ld does not look at
+    that library a second time for it, and neither does this one.
 
     A member of a library that is an ELF file of another kind (an
     object for another machine, a 64-bit one, a program) is passed
@@ -121,7 +128,8 @@ MESSAGES
     A name from a file (a symbol, a section, a library's member) is
     printed with every control character in it written as \xNN, and
     so is every byte that is not part of well-formed UTF-8. Other
-    characters are printed as they are.
+    characters are printed as they are. A message of more than 500
+    bytes is cut between two characters and ends in three dots.
 
 STATUS
     0; 1 when the objects do not link; 2 for a file that cannot be
