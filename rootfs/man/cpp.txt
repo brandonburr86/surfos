@@ -80,13 +80,39 @@ DESCRIPTION
     read as a line marker by the assembler. And only a # that begins
     its line is a comment to cpp: after one further along the line
     the text is still read, so a macro's name there is replaced and a
-    /* opens a comment.
+    /* opens a comment. On a line that begins with # and is no
+    directive, a /* opens no comment: the line is the assembler's
+    comment to its end, whatever is in it. So
+
+        # /* c */ if 0
+
+    is a comment, all of it, and no #if.
+
+    The assembler ends a statement at the end of its line, so there a
+    statement written on several lines comes out on one: lines joined
+    by \, a macro call whose arguments go on over lines, a /* */
+    comment that ends on a later line. It stands at the line it began
+    on, and the lines after it keep their numbers (empty lines or a
+    # 12 "file.S" line follow it). A # comment line between the
+    arguments of a call can go nowhere: it is an error, and left out.
+
+    Two things macros may do in assembly only. In a macro with
+    parameters a # that no parameter follows is the assembler's own
+    (a comment to the line's end) and stays as it is; before a
+    parameter it makes a string, as in C. And a ## whose two sides
+    make no token of C's writes them side by side with no error: so
+    % ## eax is %eax, $ ## 1 is $1, and . ## L1 is .L1.
 
     The limits: a file of 16 MB, 64 files open inside one another,
     256 #if inside one another, 200 macro calls inside one another's
     arguments, and a line whose macros make a million tokens (or
     cost as much: some 100000 macros that each stand for the next
-    is about the end).
+    is about the end). A whole run has two more: it opens 100000
+    files at most, counting a file each time it is opened, and all
+    its lines together may cost what 100 million tokens do (every 32
+    bytes of a file opened count as one). The largest source of
+    SurfOS itself opens 109 files and costs 127 thousand. Past a
+    limit the run ends with an error that names it.
 
 OPTIONS
     -I dir      Look for #include files in dir too. Several add up.
