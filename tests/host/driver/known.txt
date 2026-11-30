@@ -1,9 +1,8 @@
-# The tests of tests/cc/corpus that do not pass through the real toolchain today, each for a fault in a stage
-# (11/25/26, the trial merge 93cdcccf; docs/superpowers/plans/2026-11-22-c-toolchain-driver.md has each with its
-# smallest input). corpus.py does not fail for these and says when one of them passes: take it out then.
-# The list was made on SurfOS in QEMU with programs the Mac's cc built (tests/cc/run.py --mode surfos); the run in
-# Docker (linux mode) that make unittest makes had not been made when this was written.
-float_wide      # cc1: a cast to its own type and a return do not round ((double)(x * y), return x * y); constants in their own type, not in 80 bits (0.1f == 0.1)
-initialisers    # cc1: int g[][2] = { 1, 2, 3, 4, 5 }; an array of unknown size of arrays, braces left out, is given size 0 and no data, without a message
-int_const       # cc1: 0.1f == 0.1 is 0; the corpus has 1 (constants evaluated in 80 bits, as GCC with -fexcess-precision=standard)
-struct_layout   # cc1: an attribute on one member (int i __attribute__((packed)); aligned likewise) is refused; the corpus uses both
+# The tests of tests/cc/corpus that do not pass through the real toolchain today, each for a fault in a stage: a
+# name a line, the stage and the reason after a #. corpus.py does not fail for these and says when one of them
+# passes: take it out then. A test goes in only with its smallest input in the driver's account
+# (docs/superpowers/plans/2026-11-22-c-toolchain-driver.md), and only for a fault that is another track's and open.
+#
+# 11/30/26: none. All 35 tests pass, built by one cc command each on the Linux shim (make unittest in Docker, on
+# tc/integration ba5db0f1's stages). The four that stood here from 11/25/26 (float_wide, initialisers, int_const,
+# struct_layout: all cc1's) pass since cc1's fixes.
