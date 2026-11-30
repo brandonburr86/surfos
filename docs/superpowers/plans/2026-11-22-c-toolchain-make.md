@@ -161,7 +161,9 @@ and a make started by a make say "Entering directory"; of two pattern rules the 
   inside a rule's context needs care that the brief's list did not ask for. Refused by name.
 - **Macros for one target.** They need a second table per target and its inheritance by prerequisites. Refused with the
   line. Of everything left out this is the one real makefiles are most likely to meet (`debug: CFLAGS += -g`).
-- **Several pattern targets in one rule, `::`, `vpath`/`VPATH`, archive members, secondary expansion.** Not in the brief.
+- **Several pattern targets in one rule, `::`, `&:` (grouped targets), `vpath`/`VPATH`, archive members, secondary
+  expansion.** Not in the brief. Since the fourth fix round `VPATH` set in a makefile gets a warning with its line, and `&:` is
+  refused like `::`.
 - **Remaking makefiles.** GNU remakes an included makefile that has a rule and starts again. SurfOS has no `exec`; an
   `include` of a file that is not there is an error, `-include` passes it over (dependency files work: the corpus's
   `dependency-files` and `project`).
@@ -170,7 +172,7 @@ and a make started by a make say "Entering directory"; of two pattern rules the 
 
 ## The tests
 
-**`tests/host/test_make.c`** (23,279 checks; `make unittest`): the files but `main.c` against files, a clock and
+**`tests/host/test_make.c`** (25,605 checks; `make unittest`): the files but `main.c` against files, a clock and
 commands of the test's own. The time rule at older, equal and newer; `$?`; the wait (4 waits for a two-level build of
 fresh sources, none when commands take their time, 3 for a clock that stands still, none under `-n` and `-q`), and that
 the second make then does nothing; the bare rule's repeat under `--no-wait`; a prerequisite ahead of the clock, said
@@ -179,21 +181,22 @@ once; failures with and without `-k` and `-i`, a command that cannot start, no r
 line; every limit; four runs with every allocation refused in turn; the reviews' findings, each one (`test_review()`,
 `test_review2()`, `test_review3()`: the rule search's written-out cases with GNU make's answers, the shapes and their
 step counts, both nets, a file system that folds case and one that does not; `test_chain()`: files in the middle of a
-chain under SurfOS's rule for times);
-the command line and `MAKEFLAGS` there and back; the matchers and the sort; 19,900 makefiles of the corpus damaged at
+chain under SurfOS's rule for times; `test_review4()`: what is refused or warned of, `-q`, the table of names growing);
+the command line and `MAKEFLAGS` there and back; the matchers and the sort; 22,200 makefiles of the corpus damaged at
 random and 2,000 made of pieces of the language in any order. Under the Mac's sanitizers (address and undefined) by hand,
-as its header says: clean, also with `long` (20 times the damaged makefiles: 439,379 checks).
+as its header says: clean, also with `long` (20 times the damaged makefiles: 485,405 checks).
 
 **`tests/test_make.py`** (`make unittest`): the host tool against GNU make, process against process, on the corpus: the
 same files with the same times and the same command line, then the same standard output, status and files afterwards.
-**203 cases; 424 runs against GNU make 4.3 in the devenv, 398 against 3.81 on the Mac (14 cases need 4): none differ.**
+**226 cases; 467 runs against GNU make 4.3 in the devenv, 427 against 3.81 on the Mac (21 cases need 4): none differ.**
 The test drives the times so that neither the rule nor the wait shows: files start 10 seconds apart; after every run the
 files that run wrote are set 10 seconds apart again in the order the oracle wrote them, in both folders alike; this make
 runs with `--no-wait`. Standard error is not compared (the wording is each make's own), only that this make says
-something whenever its status is 2. Then 25 checks of the program alone, which no other make can be asked: `$(MAKE)` when
+something whenever its status is 2. Then 27 checks of the program alone, which no other make can be asked: `$(MAKE)` when
 make was started by a relative path (after `-C`, after a command's `cd`) or from a folder with a blank and a quote in its
 name, and `MAKEFLAGS` as GNU make, or a hand, leaves it (GNU make itself, with `-n`, over a line that runs this make).
-Then the 250 generated makefiles, each twice ("The third fix round").
+Then the 250 generated makefiles of pattern rules, each twice ("The third fix round"), and 100 makefiles of every shape,
+each run eleven ways ("The fourth fix round").
 
 **The smoke block** (`echo tc-make`, 13 steps, one check): on `/hda1`, a makefile with a macro, a pattern rule and phony
 targets, written with `printf`; `-n`; the build (`cp`, `cat` and a redirection); **a second make with nothing to do**;
@@ -460,6 +463,9 @@ this account no longer promises a later one.
 The integrator's decision on what the third round left open: do as GNU make and its manual ("Chains of Implicit
 Rules"). Done in `mkbuild.c`'s `update()`; the search is untouched but for one flag.
 
+(How `update()` does this changed in the fourth fix round, which has it in two passes; the rule and what GNU make was
+asked stand.)
+
 **The rule.** A file that the search found its rule as some rule's missing prerequisite, and that no makefile names
 (`mk_file.chain`), is not made for its own sake. When it is missing, `update()` brings up to date what it would be made
 from and leaves it *waiting*, with the time of the newest file below it as its own (through any number of waiting files
@@ -508,6 +514,103 @@ shapes are compared whole, without `.SECONDARY`).
 "impossible" makefile the explicit `y.b` is made before the chain y.d, y.c, y.a. The corpus case `search-impossible`
 failed until `.SECONDARY:` alone meant what it means (above). Nothing else moved: the other 180 cases that
 were there before pass as they did.
+
+## The fourth fix round
+
+The fourth review (48494035..6724de13) found the search's two unwritten behaviours, the plain chain logic and the FAT
+folding right everywhere it looked, and the new chain-file code wrong under `-k`; its generator found what this track's
+could not, because that ran plain and `-n` only, once, with recipes that always succeed and write. So the test came
+first (commit 9d81974e, the test alone, which fails on the code as it was).
+
+**The extended differential** (`tests/test_make.py`, `--shaped N`, 100 in `make unittest`). A makefile of many shapes
+from a number: several rules for a pattern, prefixes, rules for any name, prerequisites without `%`, order-only ones,
+rules without prerequisites or without a recipe, suffix rules with `.SUFFIXES`, explicit rules with a recipe and
+without, static pattern rules, phony targets, `.SECONDARY` named and alone, `.INTERMEDIATE`, `.PRECIOUS` (a name, a
+pattern), `.DEFAULT`, names in a folder, the goals in any order or none, files 10 seconds apart in any order of age.
+A recipe says which rule it is and what it was given, and then writes its target, does not, or fails (`touch nodir/$@`
+with no folder `nodir`): only `echo` and `touch`, inside the case's own folder. Each case is run plain, `-n`, `-q`,
+`-k`, `-B`, `-B -n`, `-k -n`, `-k -B` from the files as given, and plain, `-n`, `-q` again after a first plain run, the
+files it wrote set 10 seconds apart in the order written, and some files touched or removed: 11 pairs of runs. Compared:
+the status, the recipes run and their order (the makes' own lines are left out: the wording was not asked), the files
+afterwards, but for the files GNU make deletes when it ends. A difference is taken to its smallest by removing rules,
+files, goals and changes one at a time while it still differs, and printed so. The makefile gets a line `mk: ;`:
+GNU make would otherwise look for a way to make the makefile, which this make never does. Not in the generated
+recipes: `$?` and `$|` (corpus cases have them).
+
+**On the code of 6724de13**, against GNU make 4.3: 500 cases, 5,482 pairs of runs, 151 differ, in 48 cases (and 47
+more runs are in the class excused below). By the way they were run: 42 are `-q`'s status (M8), 36 are under `-B`
+(S2, and `.DEFAULT` not run for a file that is there), 17 under `-k` (M1, M2, and two things beside them: a failed
+prerequisite that is not there not counting as a reason to make its target, and a failure seen through a missing
+file failing the target above it), the rest plain and `-n` (a suffix rule in a pattern rule's place, M5; files that
+wait and are there, M6, S3; `-n` against the real run, S1). Not every item was looked for among them one by one;
+each has a corpus case with the review's input, and the 22 cases written for the review's items fail on that code (15
+against GNU make 3.81 on the Mac, the 7 that need GNU make 4 against 4.3); a 23rd came later (`suffix-rule-taken-away`).
+
+**After the fixes**, against GNU make 4.3 in the devenv: 2,000 cases, 22,000 pairs of runs: none differ, and 13 runs are
+in the excused class. (On the way the test found two more faults in the fixes themselves, both in `-q`: M8 below.)
+Against GNU make 3.81 on the Mac, without prefix and folder patterns: 540 cases, 5,940 pairs of runs: none differ, none
+excused (one fault more was found there on the way: M5 below).
+
+**The excused classes**, each named in the test (`shaped_excused()`), counted and printed at the end of a run:
+
+- *`-B` with `.SECONDARY` or `.INTERMEDIATE`: the order in which files that wait and are there are made* (13 of the 22,000 runs against 4.3). The
+  plain S2 is fixed: under `-B` the files that wait are made after the others. What is left is GNU make's order when
+  a file that waits is already there: it went three ways in three probes (made in its turn when its rule is the
+  makefile's, after the others when the search found its rule, at once when one of its own prerequisites is missing),
+  and no rule was found that holds. It changes the order of the recipes, and so which of them run before one fails;
+  it never changes what a `-B` run without a failure makes. Inputs: `.SECONDARY:` / `all: x.a x.c` / `%.e: %.d` (fails)
+  / `%.a: %.c` / `x.a: x.e`, files x.d x.e, `-B`: GNU make says "No rule to make target 'x.c'" at once, this make runs
+  x.e's recipe first. And `.SECONDARY:` / `all: x.c x.a d/y.c` / `%.c: %` / `%: %.b` / `%.b: %.c`, file x, `-B`: the
+  same eight recipes, x.b and x before all.c and all.b in GNU make, after them here.
+- *GNU make 3.81's `-q`* ends the run at the first target out of date, where 4.3's and this make's end only that goal:
+  let pass only when the oracle is 3.81 (the Mac).
+
+**The items.**
+
+- **M1, M2, S2, S3, M6, M7 (the files that wait)**: `update()` is rewritten as what GNU make does, in two passes over a
+  target's prerequisites (`mkbuild.c`, the comment before `waits()`). The first updates each prerequisite that does not
+  wait and only looks through each that waits and is missing; below a missing file, a waiting file that is there is
+  looked through too, by its time and then by what is below it (M6, S3). Only when the target must be made does the
+  second pass make the ones that were looked through, for real: so they come after the others also under `-B` (S2)
+  and under `-k` after another prerequisite failed (M2), and one whose own prerequisite failed is not made (M1: it is
+  an ordinary update now, with its failures). A waiting file is looked through anew for every target, also after its
+  recipe ran and did not write it (M7). There is no "waiting" state left to go stale.
+- **M3**: the rule whose `%` matches least counts the folder for a rule whose target has no slash, as 4.3 and the manual.
+- **M4**: a pattern rule with prerequisites and no recipe is no rule: it makes no name "have a rule", so `%: %.in` still
+  applies; it only takes the same rule away.
+- **M5**: a suffix rule never takes the place of a pattern rule that says the same, in either order: the pattern rule is
+  found first and the suffix rule left out. A pattern rule without a recipe takes the suffix rule away, a built-in one
+  and a makefile's own (the test found the second against 3.81, case 384: `.SUFFIXES: .b .a` / `%.a: %.b` with no
+  recipe / `.b.a:` with one is "No rule to make target 'x.a'" in both GNUs; `suffix-rule-taken-away`).
+- **M8**: under `-q` a target that is out of date is a failure of a kind of its own that only goes up: no more
+  prerequisites of the target above it are looked at, the ones that waited still are (a name with no rule among them
+  is said), and so on upwards; then the next goal has its turn, and under `-k` everything is looked at. Status 2 only
+  when a recipe failed or a target had no rule, else 1 when anything is out of date. A first version ended the goal on
+  the spot; the makefiles of every shape found it wrong against 4.3 (`all: d/y.c y.c px.c` / `%.c: %.d` /
+  `.SECONDARY: d/y.c`, file y.d, `-q`: GNU make says "No rule to make target 'd/y.c'", status 2) and it was replaced
+  (`question-waiting-no-rule`). The test then found the second version short by one thing (`all: y.c x.a x.c` /
+  `%.c: %.b` / `.SECONDARY:`, files y.c then y.b, `-q`: x.a, which waits and stands *after* the target out of date, is
+  still said): the second pass takes every prerequisite that waits (`question-waiting-after`).
+- **S1**: under `-n` and `-q` only a target whose recipe has lines counts as made.
+- **S4**: two pattern rules with the same target and the same names after it are one rule also when a name stands after a
+  `|` in one of them; the later replaces the earlier, prerequisites and all.
+- **S5**: `VPATH = ...` gets `file:line: warning: VPATH is not supported: files are looked for where they are named`;
+  `a b &: c` is refused with its line, like `::`.
+- **Nits**: the table of names grows (four times the buckets at four names to a bucket: 30,000 targets against 60 rules,
+  1.8 million names, take 4 seconds where they took 87); `$|` leaves out a name that is a normal prerequisite too;
+  `$?` leaves out a phony prerequisite after `.SECONDARY:` alone (4.3's; a chain file made and not written is out of it
+  since M7); `MAKEFLAGS=" -- -n=1"`, as a GNU make 4.3 above writes a macro named `-n`, is the macro (3.81 writes
+  `MAKEFLAGS=-n=1`, which is `-n` to itself too).
+- **Also found by the test and fixed**: `.DEFAULT`'s recipe runs under `-B` for a file that is there and has no rule; under
+  `-k` a prerequisite that failed and is not there is a reason to make the target's waiting files (the target itself
+  is still not made); a failure seen only through a missing file is none unless that file is made.
+
+**Not generated**, said here rather than excused: a suffix rule whose two suffixes are the same (`.a.a:`, which GNU make
+does not take as a suffix rule), and the things the review named as not asked (the makes' own wording, `%x.o` with an
+empty `%` in a folder, 4.3's own fault with `%.a: t3 x.e` / `%.a:`, the empty-recipe `-q` case, which dependency a
+cycle drops under `.SECONDARY`): none of them came up in the cases run.
+
+**The gates of the fourth fix round** run on the commit that holds this account; their lines are in the round's report.
 
 ## For the integrator
 
