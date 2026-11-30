@@ -16,13 +16,15 @@ DESCRIPTION
     makefile it still knows how to make x.o and x from x.c.
 
     What it does not have is said, with the line, when a makefile
-    uses it: rules with ::, a macro for one target (target: NAME =
-    value), several pattern targets in one rule or a pattern beside
-    plain names, vpath, the functions
+    uses it: rules with :: or &:, a macro for one target (target:
+    NAME = value), several pattern targets in one rule or a pattern
+    beside plain names, vpath, the functions
     eval, file, realpath, abspath, let and intcmp, .ONESHELL and
-    .SECONDEXPANSION. VPATH means nothing, there are no members of
-    archives (lib(x.o)), a makefile is not remade and read again,
-    and files in the middle of a chain of rules are not deleted.
+    .SECONDEXPANSION. VPATH is not supported: setting it is a
+    warning, and files are looked for where they are named. There
+    are no members of archives (lib(x.o)), a makefile is not remade
+    and read again, and files in the middle of a chain of rules are
+    not deleted.
 
 OPTIONS
     -f file  Read this makefile; - is standard input. Several add up.
@@ -33,7 +35,9 @@ OPTIONS
     -k       After a failure, still make what does not need the
              failed target. -S takes it back.
     -B       Take every target as out of date.
-    -q       Run nothing: status 0 when all is up to date, 1 if not.
+    -q       Run nothing: status 0 when all is up to date, 1 if not
+             (the first target out of date ends its goal; with -k
+             all are looked at), 2 for a mistake.
     -p       Print the macros and rules as read, then go on.
     -i       Go on when a command fails.
     -r       No built-in rules.
@@ -109,7 +113,9 @@ RULES
     %.o: %.c            A pattern rule: for any target the pattern
                         matches when the prerequisite is there or can
                         be made. Of several the one whose % matches
-                        least; with no commands it takes a built-in
+                        least, the folder counted when the pattern
+                        names none (lib/%.o before %.o); with no
+                        commands it is no rule, and takes the same
                         rule away. A missing prerequisite may be made
                         by another pattern rule, and its own by
                         another, no rule twice in one chain; but not
@@ -118,7 +124,8 @@ RULES
     .c.o:               The old way to say %.o: %.c, for the suffixes
                         of .SUFFIXES (.o .c .s .S; .SUFFIXES: alone
                         empties the list and so ends the built-in
-                        rules).
+                        rules). A pattern rule that says the same is
+                        the one used.
     .PHONY: names       No files: always made.
     .DEFAULT:           Its commands are for a target with no rule.
     .SILENT: [names]    As -s, for these or for all.
