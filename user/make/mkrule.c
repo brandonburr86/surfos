@@ -112,16 +112,14 @@ static int same_deps(const struct mk_pdep *a, const struct mk_pdep *b) {
    whose suffix rule comes to this list after the makefiles, mk_rules_finish(), and finds its
    place taken). suffix: the rule is a suffix rule's, ".c.o:" as "%.o: %.c". Such a rule never
    takes a pattern rule's place, in GNU make or here: it comes after the pattern rules, where an
-   identical one with a recipe is always found first, so it is left out then. */
+   identical one with a recipe is always found first, and one without a recipe has taken it
+   away; so it is left out either way. */
 static int prule_add(struct mk *m, const char *target, size_t tn, struct mk_pdep *deps, struct mk_cmd *cmd, int suffix) {
     struct mk_prule *r, *before = NULL;
 
     for(r = m->prules; r; before = r, r = r->next) {
         if(strlen(r->target) != tn || memcmp(r->target, target, tn) || !same_deps(r->deps, deps)) continue;
-        if(suffix) {
-            if(r->cmd || (cmd && cmd->builtin)) return 0;
-            break;                              /* taken away as a pattern rule, said again as a suffix rule: a rule of its own */
-        }
+        if(suffix) return 0;                    /* (taken away, when the pattern rule has no recipe: a makefile's own too) */
         r->cmd = cmd;
         if(cmd) r->deps = deps;
         if(!cmd || !r->next) return 0;
