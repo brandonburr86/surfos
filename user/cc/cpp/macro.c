@@ -583,13 +583,16 @@ static struct tok *piece(struct cpp *c, const struct call *k, const struct mtok 
 }
 
 /* The replacement of the macro named by name, called with args (NULL without parentheses), every token
-   of it hidden from hs. */
-static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *name, struct tok **args, struct hs *hs) {
+   of it hidden from hs. *trail: it ended in white space and something that came to nothing (an empty
+   argument, a ## of two), so that the white space now stands before whatever follows the call. */
+static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *name, struct tok **args, struct hs *hs,
+                              int *trail) {
     struct tok *head = NULL, *tail = NULL, *t, **link;
     struct hs *from = NULL, *to = NULL;
     struct call k;
-    int i, n = m->nparams + m->variadic, have = 0, space = 0;
+    int i, n = m->nparams + m->variadic, have = 0, space = 0, carry = 0;
 
+    *trail = 0;
     k.name = name;
     k.args = args;
     k.expanded = NULL;
@@ -625,10 +628,13 @@ static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *
     }
 
     for(link = &head; (t = *link) != NULL; ) {
-        if(t->kind == T_PLACEMARKER) {
+        if(t->kind == T_PLACEMARKER) {                  /* nothing: the white space before it stays where it was, */
+            if(t->space) carry = 1;                     /* as an empty argument's does above */
             *link = t->next;
             continue;
         }
+        if(carry) t->space = 1;
+        carry = 0;
         if(!have || t->hs != from) {                    /* neighbours mostly share a set: work it out once */
             from = t->hs;
             to = cpp_hs_union(c, from, hs);
@@ -647,6 +653,7 @@ static struct tok *substitute(struct cpp *c, struct macro *m, const struct tok *
         head->bol = name->bol;
         head->indent = name->indent;
     }
+    *trail = space || carry;
     return going(c) ? head : NULL;
 }
 
@@ -701,7 +708,13 @@ static struct tok *next_of(struct cpp *c, struct stream *st, int how) {
         t->next = NULL;
         return t;
     }
-    return st->file ? cpp_read_token(c, how) : NULL;
+    if(!st->file) return NULL;
+    t = cpp_read_token(c, how);
+    if(t && st->space) {
+        t->space = 1;
+        st->space = 0;
+    }
+    return t;
 }
 
 /* The arguments of a call of m, whose ( was just read: *args gets one list for each parameter, and one
@@ -757,7 +770,7 @@ struct tok *cpp_expand_next(struct cpp *c, struct stream *st) {
     struct macro *m;
     struct sym *y;
     struct hs *hs;
-    int space = 0;                                      /* a macro that came to nothing had white space before it */
+    int space = 0, trail;                               /* a macro that came to nothing had white space before it */
 
     for(;;) {
         if(!going(c)) return NULL;
@@ -765,6 +778,7 @@ struct tok *cpp_expand_next(struct cpp *c, struct stream *st) {
         t = next_of(c, st, READ_ON);
         if(!t) return NULL;
         if(space) t->space = 1;
+        space = 0;
         if(t->kind != T_IDENT) return t;
         y = t->sym;
         if(y->special >= S_FILE && y->special <= S_TIME) return builtin(c, t);
@@ -782,10 +796,14 @@ struct tok *cpp_expand_next(struct cpp *c, struct stream *st) {
             if(!p) continue;                            /* said; the call is dropped */
             hs = cpp_hs_intersect(c, hs, p->hs);
         }
-        r = substitute(c, m, t, args, cpp_hs_add(c, hs, y->id));
+        r = substitute(c, m, t, args, cpp_hs_add(c, hs, y->id), &trail);
         if(!r) {
-            space = t->space;
+            space = t->space || trail;
             continue;
+        }
+        if(trail) {                                     /* white space before the token after the call */
+            if(st->head) st->head->space = 1;
+            else st->space = 1;
         }
         for(last = r; last->next; last = last->next) { }
         last->next = st->head;
@@ -807,6 +825,7 @@ struct tok *cpp_expand_list(struct cpp *c, struct tok *list) {
     }
     st.head = list;
     st.file = 0;
+    st.space = 0;
     c->nest++;
     while((t = cpp_expand_next(c, &st)) != NULL) {
         t->hs = NULL;                                   /* the scan is over: see the top of this file */

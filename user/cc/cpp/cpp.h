@@ -218,6 +218,8 @@ struct src {
 struct stream {
     struct tok *head;
     int file;
+    int space;                          /* the replacement at head ended in an argument that was empty, with white
+                                           space before it: that is before the token the file gives next */
 };
 
 struct chunk;

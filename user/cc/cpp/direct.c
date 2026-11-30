@@ -341,6 +341,7 @@ static int if_value(struct cpp *c, struct tok *list, int line) {
     }
     st.head = list;
     st.file = 0;
+    st.space = 0;
     while((t = cpp_expand_next(c, &st)) != NULL) {
         if(t->kind == T_IDENT && t->sym->special == S_DEFINED) {
             u = st.head;

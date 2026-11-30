@@ -317,6 +317,23 @@ static void test_macros(void) {
     SAYS("#define F(x) x\n#define F(y) y\nF(1)\n", "1\n", 0, "redefined");
     SAYS("#define F(x) x\n#define F x\nF(1)\n", "x(1)\n", 0, "redefined");
     OK("#define A 1\n#undef A\n#undef A\n#undef NEVER\nA\n#define A 2\nA\n", "A\n2\n");
+
+    /* white space before something that came to nothing (an empty argument, a ## of two) is still white space
+       when that was the last thing of its replacement: it stands before what follows the call, and # shows it.
+       (The third review; clang 16 and GCC 12.2 give the first line, and clang every line here. GCC puts a
+       space more where the empty thing is first: "- y", "- b", and "a a c" in the last.) */
+    ONLY("#define S(x) #x\n#define XS(x) S(x)\n#define F(q) a q\n#define G(p,q) p q\n#define C(a,b) x a ## b\n"
+         "XS(F()b) XS(F()+) XS((F())) XS([F()]) XS(-G(a,)-) XS(<G(,)>) XS(C(,)+)\n",
+         "\"a b\" \"a +\" \"(a )\" \"[a ]\" \"-a -\" \"< >\" \"x +\"\n", 0, "");
+    ONLY("#define S(x) #x\n#define XS(x) S(x)\n#define F(q) a q\n#define G(p,q) p q\n#define C(a,b) x a ## b\n"
+         "#define C1(a,b) x a ## b y\n#define C2(a,b) x a ## b+\n#define C4(a,b) x a##b\n#define C5(a,b) a ## b y\n"
+         "#define C7(a,b,c) x a ## b c+\n#define C8(a) x a+\n#define H(q) q b\n"
+         "XS(C1(,)) XS(C2(,)) XS(C4(,)+) XS(-C5(,)) XS(C(,)) XS(C7(,,)) XS(C8())\n"
+         "XS(-F()) XS(-H()) XS(-G(,b)) XS(F()F()b) XS(F() b) XS(G(,)G(,)+) XS(F(F())c)\n",
+         "\"x y\" \"x +\" \"x +\" \"-y\" \"x\" \"x +\" \"x +\"\n"
+         "\"-a\" \"-b\" \"-b\" \"a a b\" \"a b\" \"+\" \"a ac\"\n", 0, "");
+    OK("#define F(q) a q\n#define G() F()\n#define S(x) #x\n#define XS(x) S(x)\nXS(G()+) XS(G()G()+)\nF()+ F()\n+\n",
+       "\"a +\" \"a a +\"\na + a\n+\n");                /* through a macro, and in the text itself */
 }
 
 /* The standard's examples: 6.10.3.5, the ones that show what a replacement is. */
