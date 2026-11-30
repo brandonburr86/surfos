@@ -6,9 +6,15 @@
                                 size the initialiser gives; each as a static object, as an automatic
                                 one, and as an automatic one whose values are not constants
     gen.py layout SEED COUNT    structures with random bit-fields and members, packed and aligned by
-                                attributes on the structure, on single members and on typedefs: sizes,
-                                offsets, alignments, where each field's bits are, what reads and updates give
+                                attributes on the structure, on single members, among a pointer's
+                                qualifiers and on typedefs, their names now and then in doubled parentheses:
+                                sizes, offsets, alignments, where each field's bits are, what reads and updates give
     gen.py big SEED COUNT       one function of COUNT statements over 600 locals
+    gen.py cmp SEED COUNT       integers compared with floating expressions of every shape (a constant, an
+                                object, arithmetic, casts, signs, ?:, commas, calls, assignments), at run
+                                time and folded: whether the integer is rounded first depends on the shape
+    gen.py kr SEED COUNT        functions with a prototype and an old-style definition, in either order,
+                                called before the definition, after it and through a pointer
 
 Each program prints; the oracle builds it with GCC and with cc1 and compares what the two print.
 Nothing here knows what the right output is: only what is valid C that means one thing. The same
@@ -268,10 +274,26 @@ def init_prog(count):
 
 FIELD_TYPES = [('char', 8, True), ('signed char', 8, True), ('unsigned char', 8, False), ('short', 16, True),
                ('unsigned short', 16, False), ('int', 32, True), ('unsigned', 32, False), ('long', 32, True),
-               ('unsigned long', 32, False), ('_Bool', 1, False)]
+               ('unsigned long', 32, False), ('_Bool', 1, False),
+               # typedefs that give a type the alignment it has anyway: a bit-field of one is laid out as any other
+               # (one that raises the alignment is refused by cc1: GCC lays such a field out by rules of its own)
+               ('ni4', 32, True), ('ns2', 16, True), ('nc1', 8, True)]
+NATURAL_TYPES = [('ni4', 'int', 4), ('ns2', 'short', 2), ('nc1', 'signed char', 1)]
 PLAIN_TYPES = ['char', 'short', 'int', 'long long', 'unsigned char', 'double']
 # typedefs that raise an alignment: a member of one moves, and takes its structure's alignment with it
 ALIGNED_TYPES = [('ac2', 'char', 2), ('as4', 'short', 4), ('ai8', 'int', 8), ('al16', 'long long', 16), ('ai4', 'int', 4)]
+
+
+# what may stand among a pointer's qualifiers
+POINTER_ATTRS = ['', '', ' const', ' __attribute__((packed))', ' const __attribute__((packed))', ' __attribute__((aligned(8)))',
+                 ' __attribute__((packed, aligned(8)))', ' __attribute__((aligned(4))) volatile', ' __attribute__((packed)) const',
+                 ' __attribute__((aligned(16)))']
+
+
+def parens(name):
+    """the name, now and then in parentheses, and those in parentheses again: it declares the same"""
+    r = rng.random()
+    return name if r < 0.8 else '(%s)' % name if r < 0.87 else '((%s))' % name if r < 0.95 else '(((%s)))' % name
 
 
 def layout_prog(count):
@@ -281,7 +303,7 @@ def layout_prog(count):
     emit('static void dump(const void *p, unsigned n) { const unsigned char *b = p; unsigned i; '
          'for(i = 0; i < n; i++) printf("%02x", b[i]); printf(" "); }')
     emit('static void fill(void *p, unsigned n) { unsigned char *b = p; unsigned i; for(i = 0; i < n; i++) b[i] = (unsigned char)(i * 37 + 11); }')
-    for name, base, n in ALIGNED_TYPES:
+    for name, base, n in ALIGNED_TYPES + NATURAL_TYPES:
         emit('typedef %s %s __attribute__((aligned(%d)));' % (base, name, n))
     calls = []
     made = []                                    # the structures so far, as member types of later ones
@@ -297,7 +319,7 @@ def layout_prog(count):
                 if r < 0.05:
                     decls.append('%s : %d' % (tn, rng.choice([0, w]) if bits > 1 else 0))        # padding, or "to the next boundary"
                     continue
-                decls.append('%s f%d : %d%s' % (tn, m, w, ' __attribute__((packed))' if rng.random() < 0.25 else ''))
+                decls.append('%s %s : %d%s' % (tn, parens('f%d' % m), w, ' __attribute__((packed))' if rng.random() < 0.25 else ''))
                 fields.append(('f%d' % m, w, signed and tn != '_Bool'))
                 lo, hi = (-(1 << (w - 1)), (1 << (w - 1)) - 1) if signed and tn != '_Bool' else (0, (1 << w) - 1)
                 inits.append('%d' % rng.randint(lo, hi))
@@ -311,17 +333,24 @@ def layout_prog(count):
             pre, post = (attr.strip() + ' ', '') if front else ('', attr)
             t = rng.random()
             if t < 0.15 and made:
-                decls.append('%s%s p%d%s' % (pre, rng.choice(made), m, post))
+                decls.append('%s%s %s%s' % (pre, rng.choice(made), parens('p%d' % m), post))
                 inits.append('{ 0 }')
             elif t < 0.3:
-                decls.append('%s%s p%d%s' % (pre, rng.choice(ALIGNED_TYPES)[0], m, post))
+                decls.append('%s%s %s%s' % (pre, rng.choice(ALIGNED_TYPES)[0], parens('p%d' % m), post))
                 scalars.append('p%d' % m)
                 inits.append('%d' % rng.randint(-100, 100))
             elif t < 0.4:
-                decls.append('%schar p%d[3]%s' % (pre, m, post))
+                decls.append('%schar %s[3]%s' % (pre, parens('p%d' % m), post))
                 inits.append('{ 1, 2, 3 }')
+            elif t < 0.55:
+                # a pointer, with attributes among its qualifiers: packed is ignored there, aligned is the member's
+                stars = ' *%s' % rng.choice(POINTER_ATTRS)
+                if rng.random() < 0.2:           # on a pointer that is pointed to they change nothing here
+                    stars = ' *%s' % rng.choice(POINTER_ATTRS) + stars
+                decls.append('%s%s%s %s%s' % (pre, rng.choice(PLAIN_TYPES), stars, parens('p%d' % m), post))
+                inits.append('0')
             else:
-                decls.append('%s%s p%d%s' % (pre, rng.choice(PLAIN_TYPES), m, post))
+                decls.append('%s%s %s%s' % (pre, rng.choice(PLAIN_TYPES), parens('p%d' % m), post))
                 scalars.append('p%d' % m)
                 inits.append('%d' % rng.randint(-100, 100))
             plains.append('p%d' % m)
@@ -422,12 +451,175 @@ def big_prog(count):
     emit('}')
 
 
+# --- cmp ---------------------------------------------------------------------------------------
+
+# values a float holds exactly, and integers beside them that a float or a double does not hold
+FP_VALUES = ['16777216', '16777218', '16777220', '9007199254740992', '9007199254740996', '2147483648', '4294967296',
+             '9223372036854775808', '1', '3']
+INT_VALUES = [('16777217', 'int', ''), ('16777219', 'int', ''), ('2147483647', 'int', ''), ('4294967295', 'unsigned', 'u'),
+              ('16777217', 'long long', 'LL'), ('9007199254740993', 'long long', 'LL'), ('9007199254740995', 'long long', 'LL'),
+              ('9223372036854775807', 'long long', 'LL'), ('18446744073709551615', 'unsigned long long', 'ULL'),
+              ('9223372036854775809', 'unsigned long long', 'ULL'), ('3', 'int', ''), ('1', 'unsigned', 'u')]
+FP_TYPES = [('float', 'f', 'f'), ('double', 'd', ''), ('long double', 'l', 'L')]
+
+
+def cmp_prog(count):
+    """An integer compared with a floating expression of every shape: whether the integer is rounded to the
+    floating operand's type first depends on that operand's form (see run/fpcmp.c), and on nothing else."""
+    temps = []
+
+    def literal(t):
+        return '%s.0%s' % (rng.choice(FP_VALUES), FP_TYPES[t][2])
+
+    def narrower(t):
+        return rng.randrange(t + 1)
+
+    def gen(depth, const, t):
+        """a floating expression of type FP_TYPES[t], of constants only when const"""
+        r = rng.random()
+        if depth <= 0 or r < 0.2:
+            if const or rng.random() < 0.3:
+                return literal(t)
+            return '%s%d' % (FP_TYPES[t][1], rng.randrange(len(FP_VALUES)))
+        if r < 0.32:
+            return '(%s)%s' % (FP_TYPES[t][0], gen(depth - 1, const, rng.randrange(3)))
+        if r < 0.40:
+            return '%s %s' % (rng.choice(['-', '+']), gen(depth - 1, const, t))      # the space: no -- or ++
+        if r < 0.62:
+            a, b = gen(depth - 1, const, t), gen(depth - 1, const, narrower(t))
+            if rng.random() < 0.5:
+                a, b = b, a
+            return '(%s %s %s)' % (a, rng.choice(['+', '-', '*']), b)
+        if r < 0.68:
+            v, _, suffix = rng.choice(INT_VALUES)
+            return '(%s %s %s%s)' % (gen(depth - 1, const, t), rng.choice(['+', '-']), v, suffix)
+        if r < 0.82:
+            cond = rng.choice(['1', '0']) if const else rng.choice(['1', '0', 'yes', 'no'])
+            return '(%s ? %s : %s)' % (cond, gen(depth - 1, const, t), gen(depth - 1, const, t))
+        if const:
+            return '(%s)' % gen(depth - 1, const, t)
+        if r < 0.88:
+            return '(0, %s)' % gen(depth - 1, const, t)
+        if r < 0.94:
+            return 'id%s(%s)' % (FP_TYPES[t][1], gen(depth - 1, const, rng.randrange(3)))
+        temps.append(FP_TYPES[t][0])
+        return '(g%d = %s)' % (len(temps) - 1, gen(depth - 1, const, rng.randrange(3)))
+
+    def integer(const):
+        k = rng.randrange(len(INT_VALUES))
+        v, ty, suffix = INT_VALUES[k]
+        if const or rng.random() < 0.3:
+            return v + suffix
+        if rng.random() < 0.2 and ty in ('int', 'unsigned'):
+            return '(%s)i%d' % ('long long' if ty == 'int' else 'unsigned long long', k)
+        return 'i%d' % k
+
+    statics, lines = [], []
+    for n in range(count):
+        const = rng.random() < 0.3
+        t = rng.choice([0, 0, 0, 1, 1, 1, 2])
+        e, i, op = gen(rng.randint(1, 4), const, t), integer(const), rng.choice(['==', '!=', '<', '<=', '>', '>='])
+        text = '%s %s %s' % ((e, op, i) if rng.random() < 0.5 else (i, op, e))
+        if const:
+            statics.append('static int s%d = %s;' % (n, text))
+            lines.append('    r = %s; printf("%%d%%d", s%d, r);' % (text, n))
+        else:
+            lines.append('    r = %s; printf("%%d", r);' % text)
+        if n % 20 == 19:
+            lines.append('    printf(" %d\\n");' % (n + 1))
+    emit('/* written by tests/host/cc1/gen.py cmp: integers compared with floating expressions, for cc1 against GCC */')
+    emit('int printf(const char *fmt, ...);')
+    emit('static float idf(float x) { return x; }')
+    emit('static double idd(double x) { return x; }')
+    emit('static long double idl(long double x) { return x; }')
+    emit('static volatile int yes = 1, no = 0;')
+    for tn, letter, suffix in FP_TYPES:
+        emit('static volatile %s %s;' % (tn, ', '.join('%s%d = %s.0%s' % (letter, k, v, suffix) for k, v in enumerate(FP_VALUES))))
+    for k, (v, ty, suffix) in enumerate(INT_VALUES):
+        emit('static volatile %s i%d = %s%s;' % (ty, k, v, suffix))
+    for line in statics:
+        emit(line)
+    emit('int main(void) {')
+    emit('    int r;')
+    for k, tn in enumerate(temps):
+        emit('    %s g%d;' % (tn, k))
+    for line in lines:
+        emit(line)
+    emit('    printf("\\n");')
+    emit('    return 0;')
+    emit('}')
+
+
+# --- kr ----------------------------------------------------------------------------------------
+
+# a parameter's type, what the default promotions make of it, an argument, and how the body reads it as a double
+KR_TYPES = [('char', 'int', ['300', '-7', "'a'"], '(double)%s'), ('signed char', 'int', ['200', '-100'], '(double)%s'),
+            ('unsigned char', 'int', ['300', '250'], '(double)%s'), ('short', 'int', ['70000', '-3'], '(double)%s'),
+            ('unsigned short', 'int', ['70000', '65535'], '(double)%s'), ('int', None, ['-5', '123456'], '(double)%s'),
+            ('unsigned', None, ['4000000000u', '7u'], '(double)%s'), ('long long', None, ['((1LL << 40) | 9)', '-2LL'], '(double)%s'),
+            ('float', 'double', ['0.1f', '1.5f', '16777217.0f'], '(double)%s'), ('double', None, ['0.1', '2.5'], '%s'),
+            ('long double', None, ['0.1L', '1.25L'], '(double)%s'), ('struct pt', None, ['pt'], '(double)(%s.x + %s.y)'),
+            ('int *', None, ['&one'], '(double)*%s'), ('_Bool', 'int', ['5', '0'], '(double)%s')]
+
+
+def kr_prog(count):
+    """A prototype and an old-style definition of one function, in either order: called before the definition,
+    after it and through a pointer; every call must find its arguments where the definition reads them."""
+    emit('/* written by tests/host/cc1/gen.py kr: prototypes with old-style definitions, for cc1 against GCC */')
+    emit('int printf(const char *fmt, ...);')
+    emit('struct pt { int x, y; };')
+    emit('static struct pt pt = { 3, 4 };')
+    emit('static int one = 1;')
+    calls = []
+    for k in range(count):
+        proto_first = rng.random() < 0.7
+        ret = rng.choice(['double', 'double', 'float', 'long long', 'int', 'long double'])
+        params, protos, args, terms = [], [], [], []
+        for m in range(rng.randint(1, 6)):
+            tn, promoted, values, read = rng.choice(KR_TYPES)
+            # the prototype says the type as it is written (GCC's own rule, when the prototype is in sight first)
+            # or as the promotions make it (the standard's, and the only one when the definition comes first)
+            as_written = promoted is None or (proto_first and rng.random() < 0.6)
+            params.append((tn, 'a%d' % m))
+            protos.append(tn if as_written else promoted)
+            args.append(rng.choice(values))
+            terms.append('%s * %d' % (read.replace('%s', 'a%d' % m), m + 2))
+        if rng.random() < 0.4:
+            order = list(range(len(params)))
+            rng.shuffle(order)                   # the declarations need not come in the parameters' order
+        else:
+            order = range(len(params))
+        proto = '%s f%d(%s);' % (ret, k, ', '.join(protos))
+        # an int cannot hold every sum: a millionth of it can
+        body = '%s f%d(%s) %s { return (%s)((%s)%s); }' % (ret, k, ', '.join(n for _, n in params),
+                                                         ' '.join('%s %s;' % params[i] for i in order), ret, ' + '.join(terms),
+                                                         ' / 1048576' if ret == 'int' else '')
+        call = 'f%d(%s)' % (k, ', '.join(args))
+        if proto_first:
+            emit(proto)
+            emit('static double before%d(void) { return (double)%s; }' % (k, call))
+            emit(body)
+            calls.append('printf("%d: %%.17g %%.17g", before%d(), (double)%s);' % (k, k, call))
+        else:
+            emit(body)
+            emit(proto)
+            calls.append('printf("%d: %%.17g", (double)%s);' % (k, call))
+        emit('static %s (*p%d)(%s) = f%d;' % (ret, k, ', '.join(protos), k))
+        calls.append('printf(" %%.17g\\n", (double)p%d(%s));' % (k, ', '.join(args)))
+    emit('int main(void) {')
+    for line in calls:
+        emit('    ' + line)
+    emit('    return 0;')
+    emit('}')
+
+
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in ('init', 'layout', 'big'):
-        sys.stderr.write('usage: gen.py init|layout|big SEED COUNT\n')
+    modes = {'init': init_prog, 'layout': layout_prog, 'big': big_prog, 'cmp': cmp_prog, 'kr': kr_prog}
+    if len(sys.argv) != 4 or sys.argv[1] not in modes:
+        sys.stderr.write('usage: gen.py init|layout|big|cmp|kr SEED COUNT\n')
         return 2
     rng.seed(int(sys.argv[2]))
-    {'init': init_prog, 'layout': layout_prog, 'big': big_prog}[sys.argv[1]](int(sys.argv[3]))
+    modes[sys.argv[1]](int(sys.argv[3]))
     sys.stdout.write('\n'.join(out) + '\n')
     return 0
 
