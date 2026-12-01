@@ -4,8 +4,10 @@
     python3 tests/host/driver/tool.py build/O0/host/tc/cc
 
 Real files: an output written beside its name and renamed, so that a build which fails leaves the program that
-was there and nothing beside it; a program's mode; -E on standard output; the folders SURFCC_INCLUDE and
-SURFCC_LIB name; __DATE__ and __TIME__ in C's shapes; the three statuses. What cc does with its files is
+was there and nothing beside it, also when the writing itself fails half way; an output that is a device, a pipe
+or a folder, which is written where it is or refused and never renamed over; one file under two names (a link);
+a program's mode; -E on standard output; the folders SURFCC_INCLUDE and SURFCC_LIB name; __DATE__ and __TIME__
+in C's shapes; the three statuses; the usage line against the page's SYNOPSIS. What cc does with its files is
 test_driver's, and what the programs it builds do is corpus.py's.
 
 The sysroot is one cc makes here (a crt0.o from assembly that ends the program with main's value through Linux's
@@ -15,6 +17,8 @@ Linux programs the program built is also run.
 import os
 import platform
 import re
+import resource
+import signal
 import stat
 import subprocess
 import sys
@@ -50,14 +54,21 @@ def main(argv):
     cc = os.path.abspath(argv[1])
     runs_i386 = platform.system() == 'Linux' and platform.machine() in ('x86_64', 'i386', 'i486', 'i586', 'i686', 'amd64')
     with tempfile.TemporaryDirectory() as d:
-        def run(args, env=None, sysroot=True):
+        def small_files():
+            """in the child: no file may grow past 64 bytes, and the write that tries fails (EFBIG) rather than
+            ending the program"""
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (64, 64))
+
+        def run(args, env=None, sysroot=True, limit=False):
             e = dict(os.environ)
             e.pop('SURFCC_INCLUDE', None)
             e.pop('SURFCC_LIB', None)
             if sysroot:
                 e.update({'SURFCC_INCLUDE': 'inc', 'SURFCC_LIB': 'lib'})
             e.update(env or {})
-            p = subprocess.run([cc] + args, cwd=d, stdin=subprocess.DEVNULL, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            p = subprocess.run([cc] + args, cwd=d, stdin=subprocess.DEVNULL, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               preexec_fn=small_files if limit else None)
             return p.returncode, p.stdout.decode('latin-1'), p.stderr.decode('latin-1')
 
         def put(name, text):
@@ -151,6 +162,18 @@ def main(argv):
         synopsis = ' '.join(page.split('SYNOPSIS\n', 1)[1].split('\nDESCRIPTION', 1)[0].split())
         r = run([])
         check('the usage line is the page\'s SYNOPSIS', r[2].splitlines()[-1:] == ['usage: ' + synopsis], (r[2], synopsis))
+
+        # A save that fails after its new file was made leaves the old program whole and nothing beside it: the
+        # file system refuses every byte past the 64th.
+        r = run(['main.c', '-o', 'lim'])
+        whole = get('lim') if r[0] == 0 else b''
+        before = listing()
+        r = run(['main.c', '-o', 'lim', '-s'], limit=True)
+        check('a save that fails half way: status 2, said, the old program whole, no new file left',
+              r[0] == 2 and r[1] == '' and r[2].startswith('cc: lim: ') and len(whole) > 64 and get('lim') == whole and
+              listing() == before, (r, listing()))
+        r = run(['-c', 'main.c', '-o', 'fresh.o'], limit=True)
+        check('the same for a file that was not there: none is left', r[0] == 2 and listing() == before, (r, listing()))
 
         # An output that is there and is no regular file is written where it is, or refused: never renamed over.
         before = listing()

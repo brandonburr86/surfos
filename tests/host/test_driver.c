@@ -18,7 +18,11 @@ endings; the same program from one run and from objects written and linked after
 bytes from a second run; the options; errors with their file and line and the statuses 0, 1, 2;
 that a build which fails writes nothing and never touches the program that was there; the plan's
 refusals (an output over an input, one name made twice); every allocation of a build refused in
-turn; and nothing left allocated after any run.
+turn; and nothing left allocated after any run. 11/30/26 (the review): that an output is held
+against the inputs as a file, however either is spelled (the machine here reads names as a file
+system does, from a working folder); what cc says and returns when the assembler refuses or
+warns about the compiler's text, which a hook puts there; -o -, a wrong -D, -L naming a file,
+a message too long; and the order of a link, by numbers looked for in the program.
 
     test_driver             all of it; status 1 when anything fails
 
@@ -644,6 +648,48 @@ static void test_command_line(void) {
     CHECK(cc(name, NULL) == 2 && strlen(msgs) <= 768 && strstr(msgs, "...") && strstr(msgs, why));
 }
 
+/* The order of a link: crt0.o first, then the files as they stand, then the -l libraries, then libsurf.a, then
+   libcc.a. ld lays the output out in the order it is given its inputs (a library's member where the library
+   stands), so each file here carries a number of its own in its code and the numbers are looked for in the
+   program. A sysroot of its own, since the other's libcc.a is empty. */
+static long where(const char *path, unsigned long number) {
+    struct file *f = find(path);
+    size_t i;
+
+    for(i = 0; f && i + 4 <= f->len; i++)
+        if(tc_get32(f->data + i) == number) return (long)i;
+    return -1;
+}
+
+static void test_link_order(void) {
+    long at[6];
+    int i, rising = 1;
+
+    text("o_crt0.s", "\t.text\n\t.globl\t_start\n_start:\n\tmovl\t$0x10101010,%eax\n\tcall\tmain\n\thlt\n");
+    text("o_main.c", "int in_util(void), in_t(void), in_surf(void), in_cc(void);\n"
+                     "int main(void) { return 0x20202020 + in_util() + in_t() + in_surf() + in_cc(); }\n");
+    text("o_util.c", "int in_util(void) { return 0x30303030; }\n");
+    text("o_t.c", "int in_t(void) { return 0x40404040; }\n");
+    text("o_surf.c", "int in_surf(void) { return 0x50505050; }\n");
+    text("o_cc.c", "int in_cc(void) { return 0x60606060; }\n");
+    CHECK(cc("-c", "o_crt0.s", "-o", "/lib2/crt0.o", NULL) == 0 && cc("-c", "o_t.c", "o_surf.c", "o_cc.c", NULL) == 0);
+    archive("/lt/libt.a", "o_t.o/", "o_t.o");
+    archive("/lib2/libsurf.a", "o_surf.o/", "o_surf.o");
+    archive("/lib2/libcc.a", "o_cc.o/", "o_cc.o");
+    env.lib_dir = "/lib2";
+    CHECK(cc("-lt", "-L/lt", "o_main.c", "o_util.c", "-o", "ordered", NULL) == 0 && is_elf("ordered", 2));
+    env.lib_dir = "/lib";
+    for(i = 0; i < 6; i++) {
+        at[i] = where("ordered", 0x10101010ul * (unsigned long)(i + 1));
+        if(at[i] < 0 || (i && at[i] <= at[i - 1])) rising = 0;
+    }
+    CHECK(rising);
+    if(!rising) printf("    the numbers are at %ld %ld %ld %ld %ld %ld\n", at[0], at[1], at[2], at[3], at[4], at[5]);
+    CHECK(at[0] > 0 && find("ordered") && (tc_get32(find("ordered")->data + 24) & 0xfff) == (((unsigned long)at[0] - 1) & 0xfff));
+                                                                            /* the entry is crt0's first byte, the
+                                                                               one before its number (in its page) */
+}
+
 /* Every allocation of a build refused in turn: status 2 each time, "out of memory" said at least once in all,
    nothing written by a build that failed, nothing left allocated. */
 static void test_memory(void) {
@@ -693,6 +739,7 @@ int main(void) {
     test_same_file();
     test_assembler_refuses();
     test_command_line();
+    test_link_order();
     test_memory();
     printf("test_driver: digests %08lx (prog) %08lx (hello.o) %08lx (hello.s), the same on every host\n", digest("prog"),
            digest("hello.o"), digest("hello.s"));

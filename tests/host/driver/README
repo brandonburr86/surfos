@@ -4,7 +4,8 @@ tests/host/driver/: cc, the driver of the C toolchain, on the host (11/22/26, th
     tool.py             the program build/O<level>/host/tc/cc for what its main adds: files really replaced, the
                         two variables, nothing left beside an output (make unittest, the Mac too)
     corpus.py           every test of tests/cc/corpus built by one cc command, the four stages in one process, and
-                        run on the Linux shim (make unittest, where i386 programs run: Docker)
+                        run on the Linux shim (make unittest, where i386 programs run: Docker); built again in
+                        two steps (cc -c, then the objects), which must make the same bytes; cc's statuses
     known.txt           the tests of the corpus that fail through the real toolchain today, each with the stage at
                         fault and why; corpus.py does not fail for these, and says when one of them passes
     tools/              cc under the names cpp, cc1, as and ld, for tests/cc/run.py --tools: the harness then
