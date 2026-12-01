@@ -4,7 +4,7 @@ SurfOS user program: wsettings
 File: sys.c     Date: 11/05/26 (the desktop applications, track settings)
 --------------------
 What Settings asks of the machine besides its window: SYS_netctl (include/surfos/netctl.h), made
-here with int 0x80 as libsurf makes its calls (user/libsurf/syscalls.c), since libsurf has no wrapper
+here as libsurf makes its calls (surf_syscall(), user/libsurf/sysgate.S), since libsurf has no wrapper
 for it: the kernel's answer as it comes, -errno included, which is what the model takes. And the About
 page's figures: the memory and the time since the start (sysinfo()), the build (the first line of
 /initrd/etc/build-id, which the initrd's maker writes) and the processor's name, which CPUID gives in
@@ -27,23 +27,17 @@ typedef char errors_are_the_kernels[EPERM == 1 && ENOENT == 2 && ENOMEM == 12 &&
                                     ECONNRESET == 104 ? 1 : -1];
 
 int ws_sys_netctl(void *ctx, int op, void *arg, unsigned size) {
-    long r;
     (void)ctx;
-    asm volatile("int $0x80" : "=a"(r) : "a"(NETCTL_SYSCALL), "b"(op), "c"(arg), "d"(size) : "memory");
-    return (int)r;
+    return (int)surf_syscall(NETCTL_SYSCALL, op, (long)arg, (long)size);
 }
 
-static void cpuid(unsigned leaf, unsigned r[4]) {
-    asm volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(0));
-}
-
-/* EFLAGS.ID can be changed only where CPUID exists (an i486 without it never lets it) */
-static int have_cpuid(void) {
-    unsigned before, after;
-    asm volatile("pushfl\n\tpopl %0\n\tmovl %0, %1\n\txorl $0x200000, %1\n\tpushl %1\n\tpopfl\n\t"
-                 "pushfl\n\tpopl %1\n\tpushl %0\n\tpopfl" : "=&r"(before), "=&r"(after) : : "cc");
-    return ((before ^ after) & 0x200000) != 0;
-}
+/* 11/30/26 (the C toolchain): CPUID and the test for it are cpu.S's, where they were lines of GCC's inline assembly
+   here, so that SurfOS's own compiler builds this file. EFLAGS.ID can be changed only where CPUID exists (an i486
+   without it never lets it). */
+void ws_cpuid(unsigned leaf, unsigned r[4]);
+int ws_have_cpuid(void);
+#define cpuid ws_cpuid
+#define have_cpuid ws_have_cpuid
 
 static void processor(char *out, int n) {
     unsigned r[4], brand[12];

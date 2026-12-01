@@ -362,7 +362,28 @@ $(BUILD)/user/bin/make: $(MK_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	@echo "ULD  $@"
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(MK_OBJ) $(USER_LIB)
 -include $(MK_OBJ:.o=.d)
-# ---- TC=surf (11/30/26, the C toolchain, track rt, stage 2; work in progress: the survey) ----------------------
+# 11/30/26 (the C toolchain, track rt, stage 2): the assembly files of three programs. What crash, fputest and
+# wsettings do with instructions of their own (cli, hlt, in, int 0x40; the FPU's and SSE's registers; CPUID) was
+# GCC's inline assembly in their C files, which SurfOS's own compiler does not take. Each has them as functions in
+# an assembly file now, for either toolchain: crash and fputest are no longer one object each, so they get rules of
+# their own here, and wsettings one more object.
+$(BUILD)/user/obj/%.o: user/bin/%.S
+	@mkdir -p $(dir $@)
+	@echo "UAS  $<"
+	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
+$(BUILD)/user/bin/crash $(BUILD)/user/bin/fputest: $(BUILD)/user/bin/%: $(BUILD)/user/obj/%.o $(BUILD)/user/obj/%asm.o \
+                                                   $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $< $(BUILD)/user/obj/$*asm.o $(USER_LIB)
+WSETTINGS_OBJ += $(BUILD)/user/wsettings/cpu.o
+$(BUILD)/user/bin/wsettings: $(BUILD)/user/wsettings/cpu.o
+$(BUILD)/user/wsettings/cpu.o: user/wsettings/cpu.S
+	@mkdir -p $(dir $@)
+	@echo "UAS  $<"
+	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
+-include $(BUILD)/user/obj/crashasm.d $(BUILD)/user/obj/fputestasm.d $(BUILD)/user/wsettings/cpu.d
+# ---- TC=surf (11/30/26, the C toolchain, track rt, stage 2) -----------------------------------------------------
 # make TC=surf: the user programs, libsurf.a, crt0.o and libcc.a are built by SurfOS's own toolchain as host tools
 # ($(BUILD)/host/tc/cc, ld and ar) instead of GCC, GNU ld and GNU ar, into build/surf/ (the lines at the top of this
 # file), and the initrd of that tree is build/surf/images/initrd.tar: make TC=surf test runs the smoke test against
