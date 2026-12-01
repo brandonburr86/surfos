@@ -50,13 +50,20 @@ static void pad(struct sink *s, int n, char c) {
     }
 }
 
-/* edx:eax / d with the quotient known to fit 32 bits (hi < d). No libgcc needed. */
+/* edx:eax / d with the quotient known to fit 32 bits (hi < d). No libgcc needed.
+   11/30/26 (the C toolchain): SurfOS's own compiler takes no inline assembly and calls the same divl in divl.S.
+   GCC keeps its line: this file is also compiled by the host's compiler for the host tests (tests/host/test_libc.c
+   and the others that link it), which have no libsurf to take the function from. */
+#ifdef __SURFCC__
+#define div64_32 __surf_divl
+#else
 static inline u32 div64_32(u32 hi, u32 lo, u32 d, u32 *rem) {
     u32 q, r;
     asm("divl %4" : "=a"(q), "=d"(r) : "a"(lo), "d"(hi), "r"(d));
     *rem = r;
     return q;
 }
+#endif
 
 /* 64-bit value divided by a small base, as two 32-bit steps */
 static u64 udiv64_small(u64 n, u32 base, u32 *rem) {

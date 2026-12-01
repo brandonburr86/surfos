@@ -239,9 +239,12 @@ $(USER_LIBCC): $(TC_RT_OBJ)
 	$(Q)rm -f $@ && $(AR) rcs $@ $(TC_RT_OBJ)
 -include $(TC_RT_OBJ:.o=.d)
 # 11/22/26 (the C toolchain, track rt): setjmp() and longjmp() (setjmp.h) are an assembly file among libsurf's objects,
-# which the wildcard of .c files above does not find
-USER_LIB_OBJ += $(BUILD)/user/lib/user/libsurf/setjmp.o
-$(BUILD)/user/lib/user/libsurf/setjmp.o: user/libsurf/setjmp.S
+# which the wildcard of .c files above does not find. 11/30/26 (stage 2): so are the system call itself (sysgate.S,
+# surf_syscall(): every wrapper of syscalls.c goes through it) and the 64-by-32 division SurfOS's own compiler calls
+# where GCC has a line of inline assembly (divl.S), so that no file of libsurf needs GCC.
+USER_LIB_ASM  = setjmp sysgate divl
+USER_LIB_OBJ += $(USER_LIB_ASM:%=$(BUILD)/user/lib/user/libsurf/%.o)
+$(USER_LIB_ASM:%=$(BUILD)/user/lib/user/libsurf/%.o): $(BUILD)/user/lib/user/libsurf/%.o: user/libsurf/%.S
 	@mkdir -p $(dir $@)
 	@echo "UAS  $<"
 	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
@@ -1795,7 +1798,8 @@ unittest-tc-rt-sysroot: $(TC_RT_LIBM)
 # 11/22/26 (the C toolchain, track rt): the corpus of tests/cc/ through its harness, tests/cc/run.py (tests/cc/README
 # says what a test is and how its expected output is made). It runs where i386 Linux programs do (the build's
 # Docker container): libsurf on the Linux shim of tests/cc/linuxrt/ (libsurf.a with the shim's syscalls.o in the
-# place of its own, which must define every name the real one does), the shim's own check (SurfOS's limits kept:
+# place of its own and of sysgate.o, which must define every name the two do), the shim's own check, started with
+# no descriptor but the first three as SurfOS starts a program (tests/cc/linuxrt/clean.py) (SurfOS's limits kept:
 # 16 descriptors, 128 MB, 4 MB of stack, which "selftest stack" must not outlive; setjmp's registers; libcc.a's six
 # functions linked without libgcc), then every test three times: by GCC against glibc, whose output must be what
 # the corpus keeps and the same under GCC's checks for undefined behaviour, and through the harness with GNU's
@@ -1815,11 +1819,12 @@ $(TC_LINUXRT)/%.o: tests/cc/linuxrt/%.c
 	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
 $(TC_LINUXRT)/libsurf.a: $(USER_LIB) $(TC_LINUXRT)/syscalls.o
 	@echo "AR   $@"
-	$(Q)$(NM) -g --defined-only $(BUILD)/user/lib/user/libsurf/syscalls.o | sed 's/.* //' | sort > $(TC_LINUXRT)/names.surfos
+	$(Q)$(NM) -g --defined-only $(BUILD)/user/lib/user/libsurf/syscalls.o $(BUILD)/user/lib/user/libsurf/sysgate.o \
+		| sed -n 's/^[0-9a-f]* [A-Z] //p' | sort > $(TC_LINUXRT)/names.surfos
 	$(Q)$(NM) -g --defined-only $(TC_LINUXRT)/syscalls.o | sed 's/.* //' | sort > $(TC_LINUXRT)/names.linux
 	$(Q)missing="$$(comm -23 $(TC_LINUXRT)/names.surfos $(TC_LINUXRT)/names.linux | tr '\n' ' ')"; test -z "$$missing" \
 		|| { echo "tests/cc/linuxrt/syscalls.c does not define what user/libsurf/syscalls.c does: $$missing"; exit 1; }
-	$(Q)cp $(USER_LIB) $@.new && $(AR) d $@.new syscalls.o && $(AR) rs $@.new $(TC_LINUXRT)/syscalls.o && mv $@.new $@
+	$(Q)cp $(USER_LIB) $@.new && $(AR) d $@.new syscalls.o sysgate.o && $(AR) rs $@.new $(TC_LINUXRT)/syscalls.o && mv $@.new $@
 $(TC_LINUXRT)/libcc.a: $(USER_LIBCC)
 	@mkdir -p $(dir $@)
 	$(Q)cp $< $@
@@ -1836,10 +1841,10 @@ unittest-tc-rt: unittest-tc-rt-corpus
 ifeq ($(TC_I386),yes)
 unittest-tc-rt-corpus: $(TC_LINUXRT)/selftest $(TC_LINUXRT_LIBS)
 	@mkdir -p $(TC_LINUXRT)/run
-	cd $(TC_LINUXRT)/run && { LINUXRT_WORD=seen ../selftest one "two words" < /dev/null > ../selftest.out; echo "[status $$?]" >> ../selftest.out; }
+	cd $(TC_LINUXRT)/run && { LINUXRT_WORD=seen $(PYTHON) $(CURDIR)/tests/cc/linuxrt/clean.py ../selftest one "two words" < /dev/null > ../selftest.out; echo "[status $$?]" >> ../selftest.out; }
 	@cat $(TC_LINUXRT)/selftest.out
 	@grep -q '^LINUXRT PASS$$' $(TC_LINUXRT)/selftest.out && grep -q '^\[status 0\]$$' $(TC_LINUXRT)/selftest.out
-	@cd $(TC_LINUXRT)/run && { ../selftest stack > ../selftest-stack.out 2>&1; test $$? -ge 128; } \
+	@cd $(TC_LINUXRT)/run && { $(PYTHON) $(CURDIR)/tests/cc/linuxrt/clean.py ../selftest stack > ../selftest-stack.out 2>&1; test $$? -ge 128; } \
 		&& echo "selftest stack: ended by the 4 MB limit, as on SurfOS" \
 		|| { echo "selftest stack: 6 MB of stack did not end the program"; cat ../selftest-stack.out; exit 1; }
 	$(PYTHON) tests/cc/run.py --oracle check --build $(BUILD)

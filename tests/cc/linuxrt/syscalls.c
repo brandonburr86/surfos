@@ -104,6 +104,13 @@ static int nosys(void) {
     return -1;
 }
 
+/* 11/30/26: libsurf's own gate (sysgate.S, int 0x80 with SurfOS's numbers) is not in this library: a program that
+   makes a call of SurfOS's by its number gets the kernel's answer for a call it does not have */
+long surf_syscall(long number, long a, long b, long c) {
+    (void)number; (void)a; (void)b; (void)c;
+    return -ENOSYS;
+}
+
 /**** what works ****/
 
 /* 11/30/26: with LINUXRT_HEAP in the environment, the most the program had from sbrk() is said on the way out

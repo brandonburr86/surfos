@@ -24,6 +24,9 @@ struct sink {
 
 int __format(struct sink *s, const char *fmt, va_list ap);
 
+/* 11/30/26 (divl.S): hi:lo / d where hi < d, the remainder in *rem; for a compiler without inline assembly */
+unsigned int __surf_divl(unsigned int hi, unsigned int lo, unsigned int d, unsigned int *rem);
+
 /* 11/01/26: floating point without the FPU (strtod.c). __strtoflt() reads a number as strtod() does, in at most max
    bytes, and gives a double's bits, or with single a float's. __flt_pack() rounds to the nearest, a tie to even:
    m * 2^(e - 63), m's top bit set and sticky when anything was lost below it, into mant bits of mantissa with
