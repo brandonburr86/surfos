@@ -234,3 +234,4 @@ hello:
 escapes:
 	.ascii	"\007\010\014\012\015\011\013\\'\"?\000end"
 	.zero	1
+	.section	.note.GNU-stack,"",@progbits

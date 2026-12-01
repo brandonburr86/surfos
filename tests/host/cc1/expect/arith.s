@@ -528,3 +528,4 @@ widened:
 	ret
 .L40:
 	.size	widened,.L40-widened
+	.section	.note.GNU-stack,"",@progbits

@@ -357,3 +357,4 @@ local:
 	.balign	4
 .LC25:
 	.long	1073741824
+	.section	.note.GNU-stack,"",@progbits

@@ -414,3 +414,4 @@ promoted:
 	ret
 .L11:
 	.size	promoted,.L11-promoted
+	.section	.note.GNU-stack,"",@progbits

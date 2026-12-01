@@ -726,6 +726,19 @@ static void test_parser(void) {
     unsigned i;
     int st;
 
+    /* every file's assembly ends with the mark that its code needs no executable stack, as GCC's does (GNU ld
+       warns of an object without it): the empty file's too */
+    {
+        static const char note[] = "\t.section\t.note.GNU-stack,\"\",@progbits\n";
+        static const char *const files[] = { "", "int x;", "int f(void) { return 1; }\nstatic const char s[] = \"x\";" };
+        size_t n = sizeof(note) - 1;
+
+        for(i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+            st = compile(files[i], &out, &said);
+            CHECK(st == 0 && out.len >= n && !memcmp(out.p + out.len - n, note, n));
+            tc_buf_free(&out);
+        }
+    }
     /* a function called without a declaration is the file's, with external linkage: it cannot be static later
        (the warning comes first, so this one is not in the table below) */
     st = compile("int main(void) { return g(1); }\nstatic int g(int c) { return c; }", &out, &said);
@@ -793,7 +806,7 @@ static void test_parser(void) {
     CHECK(st == 0 && !said.n && strstr(out.p ? (tc_buf_terminate(&out), out.p) : "", "x:"));
     tc_buf_free(&out);
     st = compile_n("", 0, &out, &said);
-    CHECK(st == 0 && !said.n && out.len == 0);
+    CHECK(st == 0 && !said.n && out.len == 39 && !memcmp(out.p, "\t.section\t.note.GNU-stack", 25));    /* only the mark every file ends with */
     tc_buf_free(&out);
     CHECK(tc_alloc_live == 0);
 }

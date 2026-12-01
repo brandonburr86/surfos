@@ -214,3 +214,4 @@ use:
 	.local	quiet
 	.comm	quiet,4,4
 	.comm	fn,4,4
+	.section	.note.GNU-stack,"",@progbits
