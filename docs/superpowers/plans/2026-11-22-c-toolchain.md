@@ -460,3 +460,32 @@ Then, on `tc/integration`, in this order: rt's stage 1, ld, as, cpp, cc1, make, 
 It merges into ai-dev only at the owner's word, and nothing is pushed.
 
 **On the laptop:** none of this runs there until the owner tries it. Say so in the report.
+
+## Where it stands (11/30/26)
+
+Everything above is on `tc/integration`: the six tracks at their reviewed tips (cpp 29b4672a after four reviews, cc1
+1c207056 after three reviews and two short rounds, as 11999d6a, ld d8fa3a5a, make 2a219aec after four reviews, rt
+09574cd9), `cc` the driver (30e8aef7, reviewed once), and rt's stage 2 (`make TC=surf`, the bootstrap). The whole suite
+passed on 96b0519c, the tree with all of it and the docs (`06-gates/results/tc-integ-final-1`): `unittest` (153 suites),
+`test-mkusb`, `test-devloop`, `test-all` (564 smoke checks and 51 of files at -O0 and -O2), `test-tcp`, `test-web` and
+`test-usb` (1229 of 1229 at each level), then `test-surf` and `test-tc-rt-bootstrap`. The four milestones:
+
+1. **hello:** in the smoke test, `cc /initrd/share/cc/hello.c -o hello`, `./hello`, an error with its line that leaves
+   the old program whole, and `make` in a folder of two sources with a second `make` that finds nothing to do.
+2. **The corpus:** 35 of 35 through the four programs, through `cc` in one command and in two steps, and the mixing
+   test with GCC's objects in all four pairings; `tests/host/driver/known.txt` names no test.
+3. **SurfOS's own programs:** `make TC=surf` compiles every user source with `cc` (303 files) and links with SurfOS's
+   `ld`; six programs stay GCC's inside that initrd (undertow, fetch, wundertow, wchat, sha256sum: Mbed TLS; wsheet:
+   SSE2); the whole smoke test passes against it at both levels.
+4. **It compiles itself:** the second, third and fourth `cc` are the same bytes on the Linux shim (2.1 s a round), with
+   GCC's libsurf and with cc's own; on SurfOS in QEMU the second and third are the same bytes by SurfOS's `cmp` (20 s
+   and 22 s a round for the 29 sources; 1.6 MB for the largest compile, 6.4 MB for the link), and the third builds
+   and runs `hello.c`.
+
+Known differences that stay, each said in its track's account and page: cpp's limits against macro libraries that
+count by repetition; make's order of existing waiting files under `-B` with `.SECONDARY` or `.INTERMEDIATE`, chain
+files never deleted, no `-t`, a shorter list of built-in rules; ld's `--start-group` doing nothing; cc1 without
+optimisation, debug information or inline assembly, and stricter than GCC on static storage past 1020 MB.
+
+Not done: nothing here has run on the laptop; `tc/integration` is not in `ai-dev` and nothing is pushed, both at the
+owner's word.
