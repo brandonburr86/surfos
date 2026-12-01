@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 checks = failures = 0
-
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 CRT0 = '\t.text\n\t.globl\t_start\n_start:\n\tcall\tmain\n\tmovl\t%eax,%ebx\n\tmovl\t$1,%eax\n\tint\t$0x80\n\thlt\n'
 
@@ -144,6 +144,13 @@ def main(argv):
             check('usage: %s' % ' '.join(args), r[0] == 2 and r[1] == '' and r[2].startswith(said + 'usage: cc [-c] [-S] [-E]'), r)
         r = run(['main.txt'])
         check('a file of no kind cc knows', r[0] == 2 and r[2].startswith('cc: main.txt: cc takes files that end in'), r)
+
+        # 11/30/26 (the review). The usage line and the page say the same words.
+        with open(os.path.join(REPO, 'rootfs', 'man', 'cc.txt'), encoding='utf-8') as f:
+            page = f.read()
+        synopsis = ' '.join(page.split('SYNOPSIS\n', 1)[1].split('\nDESCRIPTION', 1)[0].split())
+        r = run([])
+        check('the usage line is the page\'s SYNOPSIS', r[2].splitlines()[-1:] == ['usage: ' + synopsis], (r[2], synopsis))
 
         # An output that is there and is no regular file is written where it is, or refused: never renamed over.
         before = listing()

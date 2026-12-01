@@ -69,23 +69,49 @@ struct relay {
     int generated;              /* the assembler is reading what the compiler wrote */
 };
 
-static void msgf(struct cc *c, const char *fmt, ...) {
-    char text[768];
-    va_list ap;
-    int n;
+#define MSG_MAX  768            /* a line of cc's own is at most this long */
+#define MSG_TAIL 256            /* and when it is cut, this much of its end stays: the reason */
 
-    strcpy(text, "cc: ");
+/* is this byte inside a UTF-8 character, after its first byte? */
+static int inside(char ch) {
+    return ((unsigned char)ch & 0xc0) == 0x80;
+}
+
+/* A line of cc's own: "cc: " and the text. Most are "name: why", and a name may be as long as the command line
+   lets it be. One that does not fit is cut in its middle, where the name is, with "..." there: the reason at the
+   end is what the reader needs, and what is left of the name still starts as the name does. Neither cut falls
+   inside a UTF-8 character (the console draws what it is given), as tc_vsay() cuts. */
+static void msgf(struct cc *c, const char *fmt, ...) {
+    char full[4096], text[MSG_MAX];
+    size_t n, head, tail;
+    va_list ap;
+    int r;
+
+    strcpy(full, "cc: ");
     va_start(ap, fmt);
-    n = vsnprintf(text + 4, sizeof(text) - 4, fmt, ap);
+    r = vsnprintf(full + 4, sizeof(full) - 4, fmt, ap);
     va_end(ap);
-    if(n < 0) strcpy(text + 4, "(a message that could not be formatted)");
-    else if((size_t)n >= sizeof(text) - 4) strcpy(text + sizeof(text) - 4, "...");
+    if(r < 0) strcpy(full + 4, "(a message that could not be formatted)");
+    n = strlen(full);
+    if(n < sizeof(text)) {
+        c->sys->msg(c->sys->ctx, full);
+        return;
+    }
+    head = sizeof(text) - 1 - 3 - MSG_TAIL;
+    while(head > 0 && inside(full[head])) head--;
+    tail = n - MSG_TAIL;
+    while(tail < n && inside(full[tail])) tail++;
+    if(r >= 0 && (size_t)r >= sizeof(full) - 4) tail = n;       /* longer than full: its end was never written */
+    memcpy(text, full, head);
+    strcpy(text + head, "...");
+    strcpy(text + head + 3, full + tail);
     c->sys->msg(c->sys->ctx, text);
 }
 
+/* (rootfs/man/cc.txt has the same words under SYNOPSIS; tests/host/driver/tool.py holds the two together) */
 static int usage(struct cc *c) {
     c->sys->msg(c->sys->ctx, "usage: cc [-c] [-S] [-E] [-o out] [-I dir] [-D name[=value]] [-U name] [-L dir] "
-                             "[-l name] [-s] [-w] [-Wall] file...");
+                             "[-l name] [-s] [-w] [-Wall] [-O...] [-g] file...");
     return 2;
 }
 
@@ -194,6 +220,22 @@ static int one_file(struct cc *c, const char *a, const char *b) {
     return r;
 }
 
+/* what -D and -U name: an identifier, and for -D its parameters in parentheses after it (cpp's own rule, held
+   here so that a wrong one is said once, as a wrong command line, and not once for every file) */
+static int is_name(const char *s, size_t n, int params) {
+    size_t i = 0;
+
+    if(n == 0 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z') || s[0] == '_')) return 0;
+    while(i < n && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') ||
+                    s[i] == '_')) i++;
+    if(i == n) return 1;
+    if(!params || s[i] != '(' || s[n - 1] != ')') return 0;
+    for(i++; i < n - 1; i++)
+        if(!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') ||
+             s[i] == '_' || s[i] == ',' || s[i] == '.' || s[i] == ' ' || s[i] == '\t')) return 0;
+    return 1;
+}
+
 static int kind_of(const char *path) {
     const char *dot = strrchr(path, '.'), *slash = strrchr(path, '/');
 
@@ -286,8 +328,20 @@ static int parse(struct cc *c, int argc, char **argv) {
                 c->output = v;
                 break;
             case 'I': c->inc[c->n_inc++] = v; break;
-            case 'D': c->def[c->n_def++] = v; break;
-            case 'U': c->undef[c->n_undef++] = v; break;
+            case 'D':
+                if(!is_name(v, strchr(v, '=') ? (size_t)(strchr(v, '=') - v) : strlen(v), 1)) {
+                    msgf(c, "-D %s: what is defined must be a name", v);
+                    return 2;
+                }
+                c->def[c->n_def++] = v;
+                break;
+            case 'U':
+                if(!is_name(v, strlen(v), 0)) {
+                    msgf(c, "-U %s: what is undefined must be a name", v);
+                    return 2;
+                }
+                c->undef[c->n_undef++] = v;
+                break;
             case 'L': c->libdirs[c->n_libdirs++] = v; break;
             default:
                 c->in[c->n_in].path = v;
@@ -483,7 +537,7 @@ static int find_library(struct cc *c, struct input *in) {
         if(!in->found) return no_memory(c);
         r = c->sys->load(c->sys->ctx, in->found, &in->obj, CC_LINK_MAX);
         if(!r) return 0;
-        if(r != -ENOENT) {
+        if(r != -ENOENT && r != -ENOTDIR) {      /* (-L naming a file is a folder that is not there) */
             msgf(c, "%s: %s", in->found, why(r));
             return 2;
         }

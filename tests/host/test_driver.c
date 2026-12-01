@@ -116,12 +116,24 @@ static void forget(const char *path) {
     *f = files[--n_files];
 }
 
+/* is one of the folders in the name a file? (what a file system answers with ENOTDIR) */
+static int through_a_file(const char *path) {
+    char name[96], *slash;
+
+    if(whole(path, name, sizeof(name))) return 0;
+    while((slash = strrchr(name, '/')) != NULL && slash != name) {
+        *slash = 0;
+        if(find(name)) return 1;
+    }
+    return 0;
+}
+
 static int sys_load(void *ctx, const char *path, struct tc_buf *out, size_t limit) {
     struct file *f = find(path);
 
     (void)ctx;
     n_loads++;
-    if(!f) return -ENOENT;
+    if(!f) return through_a_file(path) ? -ENOTDIR : -ENOENT;
     if(f->len > limit) return -EFBIG;
     return tc_buf_put(out, f->data, f->len) ? -ENOMEM : 0;
 }
@@ -590,11 +602,46 @@ static void test_assembler_refuses(void) {
     forget("keep.s");
 }
 
-/* -o - is no way to say standard output, in any mode: only -E without -o writes there. */
+/* What the review's smaller points hold: -o -, a wrong -D or -U, -L naming a file, a long message. */
 static void test_command_line(void) {
+    static char name[2100];
+    const char *dots, *why = strerror(ENOENT);
+    size_t n;
+    int i;
+
+    /* -o - is no way to say standard output, in any mode: only -E without -o writes there */
     CHECK(cc("-E", "hello.c", "-o", "-", NULL) == 2 && strstr(msgs, "cc: -o -: ") && !std_out_len && n_saves == 0 && n_loads == 0);
     CHECK(cc("-c", "hello.c", "-o", "-", NULL) == 2 && cc("-S", "hello.c", "-o-", NULL) == 2 && cc("hello.c", "-o", "-", NULL) == 2);
     CHECK(!find("-"));
+
+    /* a wrong -D or -U is a wrong command line: said once, status 2, no file opened */
+    CHECK(cc("-c", "-D1x", "main.c", "util.c", NULL) == 2 && count(msgs, "cc: -D 1x: what is defined must be a name") == 1);
+    CHECK(count(msgs, "\n") == 1 && !said[0] && n_loads == 0 && n_saves == 0);
+    CHECK(cc("-E", "-D", "a b=1", "hello.c", NULL) == 2 && cc("-E", "-D=3", "hello.c", NULL) == 2 && n_loads == 0);
+    CHECK(cc("-E", "-U", "1x", "hello.c", NULL) == 2 && strstr(msgs, "cc: -U 1x: what is undefined must be a name"));
+    CHECK(cc("-E", "-Uf(x)", "hello.c", NULL) == 2 && cc("-E", "-UN=1", "hello.c", NULL) == 2);
+    CHECK(cc("-E", "-Dsq(x)=((x)*(x))", "-DN=sq(3)", "-DWHO=0", "-I/other", "opt.c", NULL) == 0 &&
+          strstr(std_out, "int v = ((3)*(3)) + 5;"));                       /* parameters are -D's to take */
+
+    /* -L naming a file is a folder that is not there: the next one is tried */
+    CHECK(cc("main.c", "-L", "hello.c", "-L/one", "-lt", "-o", "l7", NULL) == 0 && same("l1", "l7"));
+    CHECK(cc("main.c", "-L", "hello.c", "-lt", "-o", "l8", NULL) == 2 && strstr(msgs, "cc: -lt: there is no libt.a") && !find("l8"));
+
+    /* A line of cc's own that is too long keeps its start and its end, the reason, and is cut between characters:
+       x and a thousand e-acutes put every character's first byte at an odd place, where neither cut would fall. */
+    strcpy(name, "x");
+    for(i = 0; i < 1000; i++) strcat(name, "\xc3\xa9");
+    strcat(name, ".c");
+    CHECK(cc(name, NULL) == 2);
+    n = strlen(msgs);
+    dots = strstr(msgs, "...");
+    CHECK(n > 600 && n <= 768 && !strncmp(msgs, "cc: x\xc3\xa9", 7) && msgs[n - 1] == '\n' &&
+          !strncmp(msgs + n - 1 - strlen(why), why, strlen(why)) && !strncmp(msgs + n - 3 - strlen(why), ": ", 2));
+    CHECK(dots && dots > msgs && (unsigned char)dots[-1] == 0xa9 && (unsigned char)dots[-2] == 0xc3 &&
+          ((unsigned char)dots[3] & 0xc0) != 0x80 && strstr(dots, ".c: "));
+    memset(name, 'a', 2090);
+    strcpy(name + 2090, ".c");
+    CHECK(cc(name, NULL) == 2 && strlen(msgs) <= 768 && strstr(msgs, "...") && strstr(msgs, why));
 }
 
 /* Every allocation of a build refused in turn: status 2 each time, "out of memory" said at least once in all,
