@@ -541,7 +541,8 @@ static const struct bad bad[] = {
     { "struct S { int a[4]; }; int x = __builtin_offsetof(struct S, a[0x7fffffffffffffff]);", 1, "offsetof: an index no object has" },
     { "struct S { int a[4]; }; int x = __builtin_offsetof(struct S, a[0x7fffffff]);", 1, "offsetof: an offset no object has" },
     { "char a[] = { [0x7ffffffe] = 1, 2, 3 };", 1, "an array too large" },
-    { "char a[] = { [0x7ffffffe] = 1 };", 1, "256 MB" },
+    { "char a[] = { [0x7ffffffe] = 1 };", 1, "'a' is too large for a program" },
+    { "char a[] = { [0x1ffffffe] = 1 };", 1, "256 MB" },
     { "int a[] = { [0x7ffffffe] = 1 };", 1, "an index outside the array" },
     { "struct G { char c[0x7ffffff0]; };\nvoid f(struct G a, struct G b, struct G c) { }", 2, "too large together" },
     { "struct G { char c[0x7ffffff0]; } g;\nvoid h(struct G a, ...);\nvoid k(void) { h(g, g, g); }", 3, "too large together" },
@@ -611,6 +612,16 @@ static const struct bad bad[] = {
     { "int f(void) { double k(float); { double k(); } return 0; }", 1, "'k' is declared again with another type" },
     { "typedef int T;\nint (T);", 2, "'T' is declared again as something else (first on line 1)" },
     { "typedef int T; T (T);", 1, "'T' is declared again as something else" },
+    /* the fourth round: an object of static storage, or a file's objects together, that no program has room for
+       (MAX_STATIC in cc1.h): said here with the line, not left to the assembler and the linker */
+    { "char a[0x7ffffff0] = { 1 };\nint main(void) { return a[0]; }", 1, "'a' is too large for a program: 2147483632 bytes, and a program's objects have 1020 MB in all" },
+    { "int x;\nstatic char a[0x7ffffff0]; static char b[0x7ffffff0]; static char c2[0x7ffffff0];\nint main(void) { return a[0] + b[0] + c2[0]; }", 2, "'a' is too large for a program" },
+    { "char a[0x3fc00001];", 1, "'a' is too large for a program: 1069547521 bytes" },
+    { "char a[0x20000000]; char b[0x1fc00000];\nchar c;", 2, "the file's objects are too large together for a program: with 'c' they pass 1020 MB" },
+    { "char a[0x20000000] = { 1 }; static const char b[0x1fc00000] = { 2 };\nint f(void) { static char c[2]; return c[0]; }", 2, "too large together for a program: with 'c'" },
+    { "char a[0x3fc00000] = { 1 };\nint y = 2;", 2, "too large together for a program: with 'y'" },
+    { "int main(void) {\n static char a[0x40000000];\n return a[0]; }", 2, "'a' is too large for a program" },
+    { "struct g { char c[0x40000000]; };\nchar *p = ((struct g){ { 1 } }).c;", 2, "a compound literal is too large for a program" },
 };
 
 struct warned {
@@ -638,6 +649,8 @@ static const struct warned warned[] = {
 
 /* What must be taken without a word: corners of the grammar and the type rules. */
 static const char *const good[] = {
+    "/* the fourth round: as much static storage as a program has room for, an extern object of any size, a frame of 1 GB */ char a[0x20000000]; static char b[0x1fc00000]; extern char e[0x7ffffff0]; int f(void) { char c[0x3ffffff0]; c[0] = 1; return c[0x3fffffef] + e[0] + a[0] + b[0]; }",
+    "char a[0x3fc00000] = { 1 };",
     "/* the third review: block declarations */ double k(double x) { return x * 2; } int f(void) { double k(); extern int x; extern int x; int g(void); int g(void); double h(); double h(double); { double k(); return (int)k(1) + x + g() + (int)h(1); } } int x; int a[3]; int f2(void) { extern int a[]; extern int a[3]; return (int)sizeof a; } int f3(void) { extern int b[4]; { extern int b[]; { extern int b[]; return (int)sizeof b; } } } int b[4]; _Static_assert(sizeof a == 12, \"a\");",
     "/* a block's extern against others */ void f(void) { extern int a[]; } void g(void) { extern int a[3]; } void h(void) { extern int a[3]; } void f2(void) { extern const int x; } const int x = 1; extern const char m[]; const char m[] = \"x\"; typedef const int CI; extern CI y; const int y = 2; static int s; int f3(void) { { extern int s; return s; } } int t; int f4(void) { int t = 1; { extern int t; return t; } } static int sg(void); int f5(void) { int sg = 1; { int sg(void); return sg(); } } static int sg(void) { return 1; } int f6(void) { static int u; { extern int u; return u; } } int f7(int v) { { extern int v; return v; } }",
     "/* a typedef's name declared anew */ typedef int T; typedef char U; int f(void) { int (T); T = 3; return T + 1; } int g(void) { int ((T)) = 5; return T; } int h(void) { T (T) = 6; return T; } int k(void) { char (U)[3]; int (T)(void); return (int)sizeof U; } int m(void) { int (T), (V) = 2; T = 1; return T + V; } struct s { int (T); char (U); T (V); }; int n(void) { struct s v; v.T = 4; v.U = 5; return v.T + v.U; } int w(int (T)); int w(int (*p)(T)) { return p(8); } int q(x) int (x); { return x; } _Static_assert(sizeof(int (*)(T)) == 4 && sizeof(struct s) == 12, \"sizes\");",
