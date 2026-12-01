@@ -1881,6 +1881,22 @@ unittest-tc-rt-corpus: $(TC_LINUXRT)/selftest $(TC_LINUXRT_LIBS)
 	$(PYTHON) tests/cc/run.py --oracle check --build $(BUILD)
 	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode linux --build $(BUILD)
 	TC_GNU_O=2 $(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode linux --build $(BUILD)
+# 11/30/26 (stage 2): the corpus through the toolchain itself, its four stages as host tools, and the mixing test
+# in the other three pairings of the two compilers (run.py --pairing; the corpus's own run is the fourth, GCC's file
+# by GCC and the other by cc). Then the bootstrap in linux mode (tests/cc/bootstrap.py): cc as GCC built it compiles
+# the toolchain's sources into a second cc on the shim, that one a third, that one a fourth, each the same bytes as
+# the one before; once against the shim's libraries as GCC made them, once with crt0.o, libsurf.a and libcc.a made
+# by the first cc as well, so that the second cc has no object of GCC's in it.
+unittest-tc-rt-corpus: unittest-tc-rt-own
+.PHONY: unittest-tc-rt-own
+unittest-tc-rt-own: $(addprefix $(BUILD)/host/tc/,cc cpp cc1 as ld ar) $(TC_LINUXRT)/selftest $(TC_LINUXRT_LIBS)
+	$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD)
+	$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD) --pairing swapped mixed
+	$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD) --pairing none mixed
+	$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD) --pairing all mixed
+	$(PYTHON) tests/cc/bootstrap.py --cc $(BUILD)/host/tc/cc --lib $(TC_LINUXRT) --work $(BUILD)/host/tc/bootstrap --rounds 4
+	$(PYTHON) tests/cc/bootstrap.py --cc $(BUILD)/host/tc/cc --lib $(TC_LINUXRT) --work $(BUILD)/host/tc/bootstrap-own --rounds 4 \
+		--ar $(BUILD)/host/tc/ar --libsurf "$(USER_LIB_SRC) $(USER_LIB_ASM:%=user/libsurf/%.S)" --libcc "$(TC_RT_SRC)"
 else
 unittest-tc-rt-corpus:
 	@echo "unittest-tc-rt: the Linux shim and the corpus of tests/cc are skipped: this host cannot build and run i386 Linux programs (in Docker: devenv/build.sh unittest)"
