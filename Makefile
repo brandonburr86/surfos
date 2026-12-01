@@ -1908,6 +1908,13 @@ tc-rt-expected: $(TC_LINUXRT_LIBS)
 test-tc-rt-surfos: $(KERNEL) images
 	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode surfos --build $(BUILD) --qemu $(QEMU) --initrd $(INITRD) --disk $(DISKIMG) \
 		--lib $(IMAGES)/initrd/lib --include $(IMAGES)/initrd/include
+# 11/30/26 (stage 2): the bootstrap on SurfOS itself, in QEMU: the initrd's cc compiles the toolchain's sources,
+# from a FAT32 disk made for it, into a second cc, that one a third, and SurfOS's cmp says whether the two are the
+# same bytes; each round timed, with the memory its largest compile and its link needed (tests/cc/bootstrap_surfos.py).
+# A boot of some minutes: not part of unittest or test-all.
+.PHONY: test-tc-rt-bootstrap
+test-tc-rt-bootstrap: $(KERNEL) images
+	$(PYTHON) tests/cc/bootstrap_surfos.py --kernel $(KERNEL) --initrd $(INITRD) --qemu $(QEMU) --work $(BUILD)/host/tc/bootstrap-surfos
 # 11/30/26 (stage 2): the TC=surf switch's own test: without TC, make's commands are the same with and without the
 # switch's blocks; other values are refused; a TC=surf tree's folders are its own (tests/cc/test_tcsurf.py)
 unittest-tc-rt: unittest-tc-rt-switch
