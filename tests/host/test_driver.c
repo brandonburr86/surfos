@@ -590,6 +590,13 @@ static void test_assembler_refuses(void) {
     forget("keep.s");
 }
 
+/* -o - is no way to say standard output, in any mode: only -E without -o writes there. */
+static void test_command_line(void) {
+    CHECK(cc("-E", "hello.c", "-o", "-", NULL) == 2 && strstr(msgs, "cc: -o -: ") && !std_out_len && n_saves == 0 && n_loads == 0);
+    CHECK(cc("-c", "hello.c", "-o", "-", NULL) == 2 && cc("-S", "hello.c", "-o-", NULL) == 2 && cc("hello.c", "-o", "-", NULL) == 2);
+    CHECK(!find("-"));
+}
+
 /* Every allocation of a build refused in turn: status 2 each time, "out of memory" said at least once in all,
    nothing written by a build that failed, nothing left allocated. */
 static void test_memory(void) {
@@ -638,6 +645,7 @@ int main(void) {
     test_errors();
     test_same_file();
     test_assembler_refuses();
+    test_command_line();
     test_memory();
     printf("test_driver: digests %08lx (prog) %08lx (hello.o) %08lx (hello.s), the same on every host\n", digest("prog"),
            digest("hello.o"), digest("hello.s"));

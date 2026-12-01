@@ -278,7 +278,13 @@ static int parse(struct cc *c, int argc, char **argv) {
                 return usage(c);
             }
             switch(a[1]) {
-            case 'o': c->output = v; break;
+            case 'o':
+                if(!strcmp(v, "-")) {           /* in every mode: only -E with no -o writes standard output */
+                    msgf(c, "-o -: -o names a file; cc -E without -o writes to standard output");
+                    return 2;
+                }
+                c->output = v;
+                break;
             case 'I': c->inc[c->n_inc++] = v; break;
             case 'D': c->def[c->n_def++] = v; break;
             case 'U': c->undef[c->n_undef++] = v; break;

@@ -17,6 +17,8 @@ renamed over it (user/bin/saveutil.h), as every tool replaces a file there, so a
 leaves the last good program and nobody ever runs half of one. Built for the host (TC_HOST: the
 cross compiler of the tests and of the build), the same is done with the host's own calls, since
 saveutil.h reads SurfOS's struct stat, and a program gets the mode that lets the host run it.
+An output that is there and is no regular file (-o /dev/null, a pipe) is written where it is, on
+both: a device is not something to rename a file over, and as root on the host that would work.
 
 Status 0, 1 for errors in what was compiled or linked, 2 for trouble or a wrong command line.
 */
@@ -56,6 +58,33 @@ static int write_all(int fd, const char *data, size_t len) {
     return 0;
 }
 
+/* Is path there and something other than a regular file (a device, a pipe, a folder)? On SurfOS a device is a
+   file of the file system devfs (struct stat has no type for one), as fetch tells them. */
+static int not_a_file(const char *path) {
+    struct stat st;
+
+    if(stat(path, &st) < 0) return 0;
+#ifndef TC_HOST
+    return !S_ISREG(st.type) || !strcmp(st.fs, "devfs");
+#else
+    return !S_ISREG(st.st_mode);
+#endif
+}
+
+/* The bytes into what path names, as it stands: 0, or -1 (said). For what is no regular file. */
+static int save_in_place(const char *path, const char *data, size_t len) {
+    int fd = open(path, O_WRONLY), e;
+
+    if(fd >= 0 && write_all(fd, data, len) == 0) {
+        if(close(fd) == 0) return 0;
+        fd = -1;
+    }
+    e = errno;
+    if(fd >= 0) close(fd);
+    fprintf(stderr, "cc: %s: %s\n", path, strerror(e));
+    return -1;
+}
+
 static int save(void *ctx, const char *path, const char *data, size_t len, int program) {
 #ifndef TC_HOST
     struct su_save s;
@@ -63,6 +92,7 @@ static int save(void *ctx, const char *path, const char *data, size_t len, int p
 
     (void)ctx;
     (void)program;                                      /* SurfOS runs any ELF file: there are no modes */
+    if(not_a_file(path)) return save_in_place(path, data, len);
     if(su_begin(&s, path) < 0) {
         su_say("cc", &s, -1);
         return -1;
@@ -83,6 +113,7 @@ static int save(void *ctx, const char *path, const char *data, size_t len, int p
     int fd = -1, k, e;
 
     (void)ctx;
+    if(not_a_file(path)) return save_in_place(path, data, len);
     for(k = 0; k < 10; k++) {
         if(snprintf(tmp, sizeof(tmp), k ? "%s.%d.tmp" : "%s.tmp", path, k) >= (int)sizeof(tmp)) {
             errno = ENAMETOOLONG;

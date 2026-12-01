@@ -145,6 +145,35 @@ def main(argv):
         r = run(['main.txt'])
         check('a file of no kind cc knows', r[0] == 2 and r[2].startswith('cc: main.txt: cc takes files that end in'), r)
 
+        # An output that is there and is no regular file is written where it is, or refused: never renamed over.
+        before = listing()
+        os.mkdir(os.path.join(d, 'dir'))
+        r = run(['main.c', '-o', 'dir'])
+        check('an output that is a folder: status 2, the folder as it was, nothing beside it',
+              r[0] == 2 and r[1] == '' and r[2].startswith('cc: dir: ') and os.path.isdir(os.path.join(d, 'dir')) and
+              os.listdir(os.path.join(d, 'dir')) == [] and listing() == before, (r, listing()))
+        fifo = os.path.join(d, 'pipe')
+        os.mkfifo(fifo)
+        reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+        r = run(['-c', 'main.c', '-o', 'pipe'])
+        try:
+            got = os.read(reader, 1 << 16)
+        except OSError:
+            got = b''
+        os.close(reader)
+        check('an output that is a pipe: the object goes down it, and it is still the pipe',
+              r == (0, '', '') and got == get('main.o') and got[:4] == b'\x7fELF' and
+              stat.S_ISFIFO(os.stat(fifo).st_mode) and listing() == before, (r, len(got), listing()))
+        if os.geteuid() != 0:
+            # (not as root: a cc that renamed a file over /dev/null would succeed there, and the test must not be
+            # what breaks the machine it runs on; the pipe above is the same code)
+            r = run(['-c', 'main.c', '-o', '/dev/null'])
+            check('-o /dev/null', r == (0, '', '') and stat.S_ISCHR(os.stat('/dev/null').st_mode) and
+                  not os.path.exists('/dev/null.tmp'), r)
+        r = run(['-E', 'main.c', '-o', '-'])
+        check('-o - is refused: no file named -', r[0] == 2 and r[1] == '' and r[2].startswith('cc: -o -: ') and
+              listing() == before, r)
+
         # One file under two names: a link, which only the system can tell, and the same file by another path.
         put('keep.c', 'int main(void) { return 0; }\n')
         kept = get('keep.c')

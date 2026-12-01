@@ -2140,6 +2140,10 @@ SMOKE = [
       ("printf 'int main(void) {\\n    return nothing;\\n}\\n' > bad.c; cc bad.c -o hello; echo status $?",
        ['bad.c:2: error: ', 'status 1\r\n', PROMPT]),
       ('./hello; ls | grep -c -i "tmp$"; echo kept', ['Hello from a program built on SurfOS.\r\n', '0\r\n', 'kept\r\n', PROMPT]),
+      # 11/30/26 (the review): an output is held against the files that are read as a file, not as a spelling
+      # (BAD.C in /hda1 is ./bad.c on FAT), and bad.c is as it was; an output that is a device is written where it is
+      ('cc -S ./bad.c -o /hda1/BAD.C; echo status $?; grep -c nothing bad.c; cc -c /initrd/share/cc/hello.c -o /dev/null; echo status $?',
+       ['it would be written over ./bad.c', 'status 2\r\n', '1\r\n', 'status 0\r\n', PROMPT]),
       # (two commands: the terminal's line holds 255 characters)
       ("mkdir CCM; printf '#include <stdio.h>\\nint twice(int);\\nint main(void) {\\n    if(twice(21) == 42) "
        "puts(\"two sources, one program\");\\n    return 0;\\n}\\n' > CCM/main.c", [PROMPT]),
