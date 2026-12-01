@@ -2,9 +2,9 @@
 
 The account of track rt of the brief `2026-11-22-c-toolchain.md`: stage 1, which is the compiler's run-time
 library, `setjmp`, the sysroot in the initrd, and the corpus with its harness; then the review of it and its fix
-round, at the end. The sections of stage 1 say how things are now, after that round. Stage 2 is not started. The `cc`
-driver has since gone to a track of its own (driver); what comes back to this track of stage 2 is `TC=surf` and the
-bootstrap, when the four stages are on `tc/integration`.
+round; then stage 2, at the end. The sections of stage 1 say how things are now, after that round. The `cc` driver
+went to a track of its own (driver); stage 2 here is `make TC=surf`, SurfOS's own programs built by its own
+toolchain, and the bootstrap, the compiler building itself.
 
 ## Stage 1
 
@@ -384,3 +384,195 @@ libsurf cannot get wrong unseen.
 
 **Found on the way, and worth the integrator's eye:** constants in 80 bits (above), which follows from the
 decision's flag and which the cc1 track should hear with it.
+
+## Stage 2
+
+Branch `tc/rt2`, on `tc/integration` with the four stages and the driver's work in progress merged in (f682a613).
+A survey first (11/30/26: what builds, what does not, the first bootstrap), then the integrator's decisions, then
+this. No file of a stage's, the driver's or make's was changed, and no fault was found in one: the notes for them
+are at the end.
+
+### What `make TC=surf` builds
+
+Every user program, `libsurf.a`, `crt0.o` and `libcc.a`, with `$(BUILD)/host/tc/cc`, `ld` and `ar` (the toolchain
+as host tools) in the place of GCC, GNU ld and GNU ar, into `build/surf/O<level>`, with images in
+`build/surf/images` and a USB image in `build/surf/usb`. The kernel in that tree is GCC's, as everywhere.
+
+| | Built by | Count |
+|---|---|---|
+| `libsurf.a` (46 C files and 3 of assembly), `crt0.o`, `libcc.a` (6), an empty `libm.a` | cc, ar | every object |
+| 98 programs | cc, ld | 303 files compiled in all, none refused |
+| undertow, fetch, wundertow, wchat, sha256sum | GCC, GNU ld | out by decision: Mbed TLS's code is theirs |
+| wsheet | GCC, GNU ld | out by decision: built with `-msse2 -mfpmath=sse` |
+
+The six are in the tree all the same, built by GCC there and linked against cc's libsurf, so that the initrd's own
+rule (which waits for Undertow's link check) and the whole smoke table find them: the integrator's decision. They
+are GCC's objects calling cc's across the ABI, which is the corpus's mixing test at the size of a browser.
+
+**The first survey** had seven more files with GCC: each held GCC's inline assembly, which cc1 refuses by decision
+("inline assembly is not supported"; the smallest input is `void f(void) { __asm__("nop"); }`). They were the only
+files of 298 that any stage refused. Three were libsurf's and four were programs'; the next two sections say what
+became of them. Nothing else in the tree needed a change to go through cpp, cc1, as and ld, and `-Wall` drew no
+warning from cc on any file.
+
+**How the switch works** (the Makefile's two blocks marked `TC=surf`): every rule for a file under
+`$(BUILD)/user/` says `$(CC)`, `$(LD)` and `$(AR)`, so for those files the three are pattern-specific variables:
+`tests/cc/surfcc.py` in front of cc and ld, and the toolchain's ar. The six programs' folders and files get GCC
+back by a more specific pattern. What is not obvious:
+
+- **`surfcc.py` is a translator that refuses.** The rules give GCC some twenty options cc does not have and, by
+  its own rule, will not take. Each one that only says what cc always does (`-m32`, `-ffreestanding`,
+  `-fno-pie`, ...) is dropped by name, with its reason in the table; `-idirafter dir` becomes a `-I dir` behind the
+  others; an SSE option is "out by decision", status 3; anything else stops the build with "give it a place". For
+  ld: `-m elf_i386`, `-nostdlib` and `-T user/user.ld` are dropped (that layout is the linker's own) and `libcc.a`
+  is added behind the last library, since cc's code calls its divisions and no rule of a program's names it.
+- **`-fgnu89-inline` is dropped and noted**, because it changes what a program means. Here it changes nothing: no
+  user source has an `inline` function that is not `static`.
+- **Dependency files.** cc writes none, so `surfcc.py` writes each object's `.d` as `-MMD -MP` would, from the
+  files `cc -E` names in its line markers, with the compiler and itself among them. The rules' own `-include`
+  lines then keep a TC=surf tree current: a changed `stdio.h` recompiles what includes it, a changed cc everything.
+- **make 4.3 reads `.EXTRA_PREREQS` only for a target named outright**, not for a pattern. The survey's first
+  switch had it on patterns, and it did nothing: a fresh tree could not link its first program, because `libcc.a`
+  was nobody's prerequisite (the -O0 tree had it from an earlier `make -k`). The programs and the three archives
+  are named one by one now.
+- **The host tools come first.** An included stamp file depends on cc, ld and ar, so make builds them before it
+  looks at anything else.
+- **Folders.** `BUILD` and `IMAGES` are set at the top of the Makefile, before the first rule names them; the USB
+  image's folder and the two test folders, which the Makefile names outright further down, with `override`.
+- **A limit on memory cannot be an address-space limit** in the build's container: the i386 tools run under
+  qemu-user, which reserves 4 GB of addresses and will not start under `RLIMIT_AS`. `surfcc.py` bounds each run's
+  time; memory is the container's bound.
+
+`tests/cc/surfsort.py BUILD` sorts the log `surfcc.py` keeps (a line of JSON a run) into what was built and what
+was refused, by cause.
+
+### libsurf without GCC
+
+Three lines stood in the way (the integrator's decision: no object of `libsurf.a` may need GCC in a TC=surf tree).
+
+- **The system call** (`syscalls.c:55`, `int $0x80` with four registers) is a function now: `surf_syscall()` in
+  `user/libsurf/sysgate.S`, declared in `surf.h`. One path for both compilers, as asked: GCC's programs call it
+  too, where the instruction used to be inlined into each wrapper. That is the change the normal tree's gates are
+  for. It costs a call and a saved `%ebx` a system call.
+- **The division of 64 bits by 32** (`printf.c:56`, and `fbcore.c` through the kernel's `math64.h:20`) is
+  `__surf_divl()` in `divl.S`. Here there are two paths, `#ifdef __SURFCC__`, and the reasons are these.
+  `printf.c` is also compiled by the host's compiler for the host tests (`test_libc` and nine others link it),
+  which have no libsurf to take an assembly function from; a plain `u64 / u32` in C would need `__udivdi3`, which
+  the normal build's programs do not link. `math64.h` is the kernel's and may not change, so for cc libsurf's
+  `fbcore.c` (a wrapper that includes the kernel's renderer) defines the header's guard and its own
+  `div64_32()` first: the kernel's two steps, the second in the helper. With GCC both files compile to what
+  they did.
+- **The kernel is untouched**, and that was checked rather than reasoned: its 167 objects and `surfos.bin`, built
+  fresh into an empty folder with a fixed revision before the change (f2106b17) and after it, are the same bytes
+  at -O0 and at -O2.
+- **The shim** (`tests/cc/linuxrt`) takes `sysgate.o` out of its libsurf with `syscalls.o` and gives
+  `surf_syscall()` an answer of its own, ENOSYS; the Makefile's check that the shim defines every name the real
+  files do covers both.
+
+### Four programs without inline assembly
+
+`ptytest`'s call by number and `wsettings`' `SYS_netctl` go through `surf_syscall()`. The instructions the others
+need are functions in assembly files, for either toolchain: `user/bin/crashasm.S` (cli, hlt, in, `int $0x40`),
+`user/wsettings/cpu.S` (CPUID and the test for it) and `user/bin/fputestasm.S` (CPUID, `fsqrt`, the SSE2 sums, the
+two control words, and the race: eight x87 and eight XMM registers held across a sleep). SurfOS's assembler has
+every instruction of them; the as track had put the SSE rows in its table for this program. `fputest`'s race
+keeps its shape: nothing between the loads and the stores but the system call and one compare of an argument,
+which touches no register of the two sets. `crash` and `fputest` are two objects each now and have a rule of their
+own in this track's block; `wsettings` has one object more.
+
+Nothing in the user tree needs GCC for its language any more: what stays GCC's is the six programs, by decision.
+
+### Sizes
+
+At -O2, from the same tree (c362b5e4), in bytes:
+
+| | Normal build | `TC=surf` |
+|---|---|---|
+| the 98 programs, their files | 25,233,200 (with GCC's debug information) | 8,499,928 |
+| the 98 programs, code and data (`size`: text + data) | 3,872,444 (3,839,156 at -O0) | 6,788,621 |
+| the six GCC programs, code and data | 1,808,182 | 2,032,454 (the same objects against cc's libsurf) |
+| `libsurf.a` as the initrd has it (no debug information) | 440,150 | 397,406 |
+| `initrd.tar` | 31,928,320 | 13,895,680 |
+| the USB image's initrd | 34,580,480 | 16,547,840 |
+| the USB image | 268,435,456 | 268,435,456 (its size is fixed) |
+
+cc's code is about one and three quarters the size of GCC's, at either of GCC's levels: it has no optimiser, and
+GCC's -O0 here is already compact. Some programs: `ls` 41,748 bytes of code and data against 20,099, `surfsh`
+177,411 against 150,200, `cc` itself 366,980 against 285,396. The files and the initrd are smaller only because
+cc writes no debug information, which GCC's programs carry into the initrd. The smoke test's 1.5 MB file, four
+copies of undertow, needed no change: undertow is GCC's in both trees.
+
+### The bootstrap
+
+The toolchain's own sources are 29 files, 18,656 lines: the driver, `tcbuf.c`, `tcfile.c`, and the stages'
+libraries. cc compiles them and links them into a cc; that one does the same; and so on. A compiler that
+miscompiled itself in any way that changed its output would show as two that differ.
+
+**In linux mode** (`tests/cc/bootstrap.py`, in `make unittest` where the host runs i386 programs): the first cc is
+the host tool GCC built; the second, third and fourth run on the Linux shim, under SurfOS's limits. It runs
+twice: against the shim's libraries as GCC made them, and with `crt0.o`, `libsurf.a` (48 objects), `libcc.a` and
+`libm.a` made by the first cc too, so that the second cc has no object of GCC's in it at all. In both, the second,
+third and fourth are the same bytes (375,844 and 404,092 bytes on this tree; no digest is kept in a test, since a
+change to a stage moves them). A round is 29 compiles in 2.2 to 2.5 s in the container on the Mac, the link under
+a tenth of a second, the slowest compile `cc1/decl.c` at 0.15 s. The most a compile takes from `sbrk()` is 1,268 KB
+(`as/optab.c`); the link takes 8,084 KB against GCC's libsurf, which carries debug information, and 5,780 KB
+against cc's. (The shim says these when `LINUXRT_HEAP` is set; a process's size as Linux counts it is the
+emulator's 16 MB.) When two differ, the first object that differs is named with both files.
+
+**On SurfOS, in QEMU** (`make test-tc-rt-bootstrap`, `tests/cc/bootstrap_surfos.py`; outside unittest and
+test-all): the initrd as it is, and a FAT32 disk of the 48 source files (791,253 bytes) made with
+`tools/mkimage.py`'s `make_fat32`, at their places in the tree, because the driver and ld include
+`../../bin/saveutil.h`. The commands are typed on the serial console. The initrd's cc compiles the 29 files into
+`B2/cc`, that one into `B3/cc`, and SurfOS's `cmp` says they are the same bytes (371,304; `sha256sum` agrees).
+With the -O0 kernel under QEMU in the container: a round's compiles take 21 to 23 s of the guest's clock, the
+slowest 1.1 to 1.2 s (`cc1/decl.c`), the link 0.7 s. Memory, from `memstat`'s fewest frames ever left free: the
+largest compile held 1,620 KB and the link 6,388 KB (6,436 KB in the second round), frames for the program's
+pages, its tables and its kernel stack. A program on that machine can have about 145 MB.
+
+**SurfOS's limits did not stop it, and one shapes the commands.** A console line holds 255 characters and a
+program takes 128 arguments of 255 bytes: the link's 29 object names written out are some 430 characters, so the
+link is `cc B2/*.o -o B2/cc` and surfsh expands it to 31 words. The objects are linked in the order of their
+names for that, in both rounds alike. FAT took every name as it is (long names; none differs from another only
+by case). `memstat`'s low mark is since the boot and cannot be set back, so the second round's largest compile
+cannot be told from the first round's link; the first round's figures are the measured ones.
+
+### Tests
+
+| Where | What | Count |
+|---|---|---|
+| `make unittest`, in Docker | `tests/cc/test_tcsurf.py`: without TC the same commands (`make -n -B all images user`, 2,152 lines, with and without the switch's blocks); other values refused; a TC=surf tree's folders its own | 3 tests |
+| | the corpus through the toolchain's four stages as host tools | 35 |
+| | the mixing test in the other three pairings (`run.py --pairing swapped`, `none`, `all`) | 1 each |
+| | the bootstrap in linux mode, to a fourth cc, twice (GCC's libraries; cc's) | 2 runs |
+| `make test-surf` | the smoke test against the TC=surf initrd, the kernel at -O0 and at -O2 | 564 checks and the files test's 51, a level |
+| `make test-tc-rt-bootstrap` | the bootstrap on SurfOS in QEMU | 1 run |
+
+`test_tcsurf.py` cuts the two marked blocks out of the Makefile and compares what make would run. It needs GNU
+make 4 (for `--eval`), which the container has and the Mac does not; there it is skipped, saying so.
+
+**Found by the tests on the way.** The shim's self test failed when `make unittest-tc-rt` was started from a
+shell under `timeout` in the container, and passed from make alone. The shim gives a program SurfOS's 16
+descriptors by their numbers, and in the container on a Mac every program in the chain that starts one leaves
+three descriptors open behind it (the emulator's): twelve were taken before the test began, and the pipe it opens
+after closing its own sixteen had no room. `tests/cc/linuxrt/clean.py` starts the self test with 0, 1 and 2 only,
+as SurfOS starts a program and as `run.py` always started the corpus's.
+
+### Notes for the other tracks
+
+None is a fault.
+
+- **as:** cc's objects have no `.note.GNU-stack` section, so GNU ld warns ("missing .note.GNU-stack section
+  implies executable stack") when it links the six GCC programs against cc's libsurf. `int x;` shows it: 0 such
+  sections from cc, 1 from `gcc -m32`. The integrator has a round for it.
+- **driver:** `-g` draws "cc: -g: no debug information is written" on every file, some 300 lines a build; the
+  driver's track is making it silent, and `surfcc.py` passes `-g` on as it is.
+- **cc on the shim writes a program with mode 0666**, since SurfOS has no permissions and its cc asks for none:
+  the linux-mode bootstrap sets the bit itself.
+
+### Not there
+
+- The six programs by cc: Mbed TLS and SSE are out by decision.
+- The bootstrap on the laptop or on the Arty board: QEMU only.
+- The bootstrap on SurfOS starting from a cc that cc built (a TC=surf initrd): `make TC=surf
+  test-tc-rt-bootstrap` would do it; it was not part of what was asked and is not gated.
+- The kernel by cc.
