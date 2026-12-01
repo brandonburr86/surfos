@@ -1,0 +1,159 @@
+cc - the C compiler
+
+SYNOPSIS
+    cc [-c] [-S] [-E] [-o out] [-I dir] [-D name[=value]] [-U name]
+       [-L dir] [-l name] [-s] [-w] [-Wall] [-O...] [-g] file...
+
+DESCRIPTION
+    cc makes a program from C sources:
+
+        cc hello.c -o hello
+        ./hello
+
+    It runs the four stages of SurfOS's toolchain in one process,
+    the preprocessor (man cpp), the compiler proper, the assembler
+    (man as) and the linker (man ld), and hands each one's output
+    to the next in memory. It starts no other program, and the only
+    files it writes are the ones it was asked for. Each is written
+    as a new file beside its name and renamed at the end (below),
+    so a disk needs room for the new file while the old one is
+    still there.
+
+    A file is taken by its ending:
+
+        .c      C: preprocessed, compiled, assembled
+        .i      C that is preprocessed already: compiled, assembled
+        .S      assembly with #include and #define in it: it is
+                preprocessed, with __ASSEMBLER__ defined, and
+                assembled
+        .s      assembly: assembled as it is
+        .o      an object: linked
+        .a      a library of objects (man ar): linked
+
+    FAT's names ignore case, so .C .I .O and .A are taken as the
+    small letters. .s and .S mean different things and are told
+    apart as they are written. A file of any other ending is
+    refused.
+
+    A .S file is read by the preprocessor as assembly: #include,
+    #define and #if work there and macros are replaced, a line
+    whose # begins no directive is the assembler's comment and goes
+    through as it is (# like this), and an apostrophe need not be
+    closed on its line (# don't). On FAT, x.s and x.S are one file,
+    and cc takes it by the ending the command line gives it: cc -c
+    x.S preprocesses it, cc -c x.s does not. cc -S x.S is refused,
+    since the x.s it would write is x.S itself there: name another
+    file with -o. cc cannot know of a file it was not given: on FAT
+    cc -S x.c writes x.s over an x.S that someone wrote by hand in
+    that folder.
+
+    Without -c, -S or -E the objects are linked into one program,
+    a.out when -o names no other: /initrd/lib/crt0.o first (it calls
+    main), then the files in their order, then the -l libraries,
+    then libsurf.a (SurfOS's C library) and libcc.a (what the
+    compiler's own code calls, the 64-bit divisions). Only what the
+    program reaches is kept. The folder is /initrd/lib, or the one
+    the variable SURFCC_LIB names; <stdio.h> and the other headers
+    are in /initrd/include, or the folder SURFCC_INCLUDE names.
+
+    An output file is written whole or not at all: the new bytes go
+    into out.tmp beside it, which is renamed over it at the end. So
+    a build that fails leaves the program that was there, and nobody
+    runs half a program. A cc that is ended while it writes (the
+    power, a kill) leaves out.tmp behind, and no later run removes
+    a .tmp it did not make: delete it. An output that is there and
+    is no file (-o /dev/null) is written where it is. /initrd
+    cannot be written: build in a folder on a disk, or name an
+    output there.
+
+    The language is C99 as SurfOS's own programs use it: all of
+    C89, // comments, long long, _Bool, declarations anywhere and
+    in for, designated initialisers, compound literals, inline,
+    variadic macros, __func__, flexible array members. It has no
+    variable length arrays, no _Complex, no inline assembly, no
+    nested functions and no statement expressions, and of GCC's
+    extensions only what the headers need (__attribute__ packed and
+    aligned are obeyed; noreturn, format and unused are taken).
+    What cc does not do is an error with its line, never something
+    passed over.
+
+    The code is for the i486 and its x87 and is correct, not fast:
+    there is no optimiser and no debug information is written. -O
+    and -g are accepted, as every makefile has them, and change
+    nothing. Objects from GCC for the i386 (System V) link with
+    cc's own.
+
+    Each file is compiled by itself, and a file with errors does
+    not keep the others from being compiled (their errors are
+    wanted too), but nothing is linked then. After 20 errors in one
+    file cc stops reading it. Trouble (a file that cannot be read
+    or written, no memory) stops the run where it is: the files
+    after it are not looked at.
+
+OPTIONS
+    -c          Compile and assemble, do not link: file.o for each
+                .c .i .s and .S file, in the folder cc is run in.
+    -S          Stop after the compiler: file.s, the assembly, for
+                each .c and .i file, and for a .S file what the
+                preprocessor made of it.
+    -E          Stop after the preprocessor, for each .c and .S
+                file: the text goes to standard output, or to -o.
+                Of several of the three, the one that stops first
+                counts. A file the mode has nothing to do for (an
+                object with -c, a .s with -S, anything but .c and
+                .S with -E) is left as it is, and cc says so; the
+                status stays 0.
+    -o out      The program's name; or, with -c, -S or -E, what the
+                one file is made into. An output that would be
+                written over a file cc reads is refused before
+                anything is done: however the two are named (x.c
+                and ./x.c, another way to the same folder), and
+                also when the names differ only by case, which is
+                one file on FAT and is refused on every disk. Every
+                file on the command line counts, one the mode
+                leaves as it is too, and so do the libraries a
+                program is linked with. -o - is refused: only -E
+                without -o writes standard output.
+    -I dir      Look for #include files in dir too. Several add up.
+    -D name     Define name as 1.
+    -D name=value
+                Define name as value. The name is a name, or
+                name(a,b) for a macro with parameters; anything
+                else is a wrong command line.
+    -U name     Undefine name. Every -U comes after every -D.
+    -L dir      Look for -l libraries in dir, before /initrd/lib.
+                A dir that is not there is passed over.
+    -l name     Link the library libname.a. Where it stands among
+                the files does not matter. -lm is taken and adds
+                nothing: /initrd/lib/libm.a is empty, since math.h's
+                functions and the C library are in libsurf.a, which
+                is always linked. There is no libc.a.
+    -s          No symbol table in the program.
+    -w          No warnings.
+    -Wall       More warnings: a function that returns a value and
+                has no return with one, an unknown #pragma.
+    -O, -O2...  Accepted; there is no optimiser.
+    -g          Accepted; no debug information is written.
+
+    A value may be joined to its option or be the next word: -Idir
+    and -I dir. Any other option is refused.
+
+STATUS
+    0; 1 when a source had errors or the objects do not link (each
+    error is said as file:line: error: text, a linker's with the
+    file that asks); 2 for trouble: a file that cannot be read or
+    written, no memory, a wrong command line.
+
+EXAMPLES
+    cc /initrd/share/cc/hello.c -o /hda1/hello
+    cc -c main.c util.c
+    cc -o prog main.o util.o
+    cc -Wall -DDEBUG -I inc -o prog main.c util.c -L lib -lmine
+    cc -E -DN=3 main.c | less
+    cc -S main.c
+
+    /initrd/share/cc has hello.c and a makefile for it: copy the
+    folder to a disk and run make there.
+
+SEE ALSO
+    cpp, as, ld, ar, nm, make

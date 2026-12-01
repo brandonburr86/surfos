@@ -1,0 +1,5 @@
+#!/bin/sh
+# cc as the compiler proper, under the name and the arguments tests/cc/run.py gives SurfOS's cc1: preprocessed C
+# in, assembly out. TC_CC is the cc under test.
+#     cc1 -o out.s in.i
+exec "${TC_CC:?TC_CC names the cc under test}" -S "$@"

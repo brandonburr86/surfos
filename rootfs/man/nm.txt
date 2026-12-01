@@ -46,4 +46,4 @@ EXAMPLES
     nm -g /initrd/lib/libsurf.a
 
 SEE ALSO
-    ld, ar
+    ld, ar, cc

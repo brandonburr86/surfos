@@ -160,3 +160,6 @@ EXAMPLES
     cpp -P -DDEBUG -I /hda1/INC /hda1/MAIN.C
     cpp -o /hda1/MAIN.I /hda1/MAIN.C
     echo '__DATE__ __SURFCC__' | cpp -P
+
+SEE ALSO
+    cc, as

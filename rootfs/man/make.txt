@@ -247,4 +247,4 @@ EXAMPLES
         .PHONY: clean
 
 SEE ALSO
-    surfsh, test, xargs, touch
+    cc, surfsh, test, xargs, touch

@@ -66,4 +66,4 @@ EXAMPLES
     ar d libmine.a one.o
 
 SEE ALSO
-    ld, nm
+    ld, nm, cc

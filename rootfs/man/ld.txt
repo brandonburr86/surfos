@@ -141,4 +141,4 @@ EXAMPLES
     ld -M -o prog /initrd/lib/crt0.o main.o -L /hda1/lib -lmine -lsurf
 
 SEE ALSO
-    ar, nm
+    cc, as, ar, nm
