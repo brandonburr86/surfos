@@ -56,6 +56,10 @@ for t in "$@"; do
     if ! $GCC -x assembler "$WORK/$n.s" -x none -o "$WORK/$n.cc1" $LDFLAGS -lm 2> "$WORK/$n.as.err"; then
         echo "FAIL $n: what cc1 wrote does not assemble or link"; head -5 "$WORK/$n.as.err"; fail=$((fail + 1)); continue
     fi
+    # cc1 ends every file with .note.GNU-stack, as GCC does: GNU ld has nothing to say of an executable stack
+    if grep -q "GNU-stack" "$WORK/$n.as.err"; then
+        echo "FAIL $n: GNU ld warns of cc1's object:"; grep -m 2 "GNU-stack" "$WORK/$n.as.err"; fail=$((fail + 1)); continue
+    fi
     "$WORK/$n.gcc" > "$WORK/$n.gcc.out" 2>&1; want=$?
     "$WORK/$n.cc1" > "$WORK/$n.cc1.out" 2>&1; got=$?
     if [ $want -ne $got ] || ! cmp -s "$WORK/$n.gcc.out" "$WORK/$n.cc1.out"; then

@@ -193,7 +193,9 @@ prototype that does not fit an old-style definition before it (a different numbe
 function and then declared otherwise, or `static`, by a later declaration in another block or at file scope; a
 function called without a declaration and defined `static` later; a storage class on the `void` of `(void)`.
 Since the third: two declarations of one object that are not qualified alike; an `extern` declaration in a block of
-an object that is `static` at file scope and hidden there by a local one.
+an object that is `static` at file scope and hidden there by a local one. Since the fourth round: an object of
+static storage, or a file's objects together, beyond the 1020 MB a SurfOS program has (GCC leaves these to the
+assembler up to 2 GB).
 
 Taken beyond C99 because sources and headers use them: anonymous structures and unions as members; `_Static_assert` at
 file and block scope (`assert.h` has `static_assert`); `\e`; arithmetic on `void *` (in bytes, as GCC); a label at a
@@ -252,7 +254,7 @@ cc1 compiles the 23 in 0.9 s where `gcc -O0 -S` takes 4.8 s.
 
 `make unittest` runs `unittest-tc-cc1`.
 
-**Everywhere (the Mac too): `tests/host/test_cc1.c`, 351,744 checks on the Mac, 271,743 in Docker** (the difference is
+**Everywhere (the Mac too): `tests/host/test_cc1.c`, 351,803 checks on the Mac, 271,802 in Docker** (the difference is
 which host arithmetic can serve as a reference):
 
 - `fp.c`: 53 chosen constants and 20,000 random doubles read back against the host's `strtod`/`strtof`; 40,000 random
@@ -261,13 +263,14 @@ which host arithmetic can serve as a reference):
   91 constants as a source writes them, compiled, against the bytes they must become (hexadecimal ones with every
   suffix, the limits of `<float.h>`, operands kept in 80 bits, the NaNs of static storage, integers compared with
   constants).
-- The parser and type checker: 192 sources that must be refused, each with the line and the words of its first message
+- The parser and type checker: 201 sources that must be refused, each with the line and the words of its first message
   (38 of them from the first review: the flexible array member's initialiser in every form, the enumerator that does
   not fit, `packed` and `aligned` in each place they are refused, `f()` against a prototype, sizes that overflow; 37
   from the second: a prototype against an old-style definition in every way they can disagree, the bit-field of an
   aligned typedef, attributes where GCC does not obey them, what a block said of the file's names; 21 from the
-  third: declarations with linkage inside blocks, qualifiers between an object's declarations);
-  16 that must be warned about and taken; 65 that must be taken without a word, several of them `_Static_assert`s that
+  third: declarations with linkage inside blocks, qualifiers between an object's declarations; 9 from the fourth
+  round: static storage no program has room for);
+  16 that must be warned about and taken; 67 that must be taken without a word, several of them `_Static_assert`s that
   hold a fix (sizes an initialiser gives, `long` against `unsigned int`, packed sizes, member and typedef attributes, a
   pointer widened, comparisons of integers with constants, declarators in doubled parentheses with the size each
   must have, an old-style definition after each prototype GCC takes it with); file and
@@ -471,6 +474,44 @@ integrator said.
 With the compiler as it was before this round each of the six `scope` seeds the oracle runs is refused; 150 seeds of
 60 items were run by hand against the fixed one, all as GCC has them.
 
+## The fourth round: sizes the assembler and the linker refuse, and the stack note
+
+From the driver's review and the first build of all of SurfOS's programs with the toolchain (291 of 291 sources
+through cc1 without an error or a warning; no fault of cc1's was found there).
+
+**An object of static storage that no program has room for is refused by cc1, with its line.** Before, `char
+a[0x7ffffff0] = { 1 };` went out as `.zero 2147483631` and the assembler said "a size cannot be 2147483631"; three
+static arrays of that size got "section `.bss' would pass 1024 MB" three times; both without a source line and with
+status 2. Now: "'a' is too large for a program: 2147483632 bytes, and a program's objects have 1020 MB in all", and,
+when several fit singly and not together, "the file's objects are too large together for a program: with 'c' they
+pass 1020 MB", at the object that passes it; status 1. The number is `MAX_STATIC` in `cc1.h`: `0x7fc00000 -
+TC_LD_BASE`, the room between where the linker starts a SurfOS program (`TC_LD_BASE` in `tc.h`, 0x40000000) and its
+`LD_USER_TOP` (`user/cc/ld/ldint.h`, 0x7fc00000). The assembler's own limit is `AS_SEC_MAX` (`user/cc/as/as.h`,
+0x3fffffff bytes a section), which is the larger: so the assembler takes whatever cc1 lets through, and the linker
+refuses only what does not fit beside the rest of the program, which one file cannot know. The three numbers are
+written in three places and must change together; `cc1.h` says so where it defines its own. Counted: every object
+with static storage a file defines (initialised, tentative, a function's static, a file-scope compound literal),
+each at its alignment. Not counted: string literals and code, which the stages' own 1 GB bound on any output keeps
+far below it, and objects only declared `extern`.
+
+cc1 is stricter here than GCC 12, which says "size of array 'a' is too large" only past half the address space and
+otherwise leaves the size to the assembler: a static object between 1020 MB and 2 GB is taken by GCC and refused by
+cc1.
+
+**Automatic objects and frames, looked at:** nothing to change. A function's objects are held to 1 GB together where
+its frame is laid out (`c1_frame_alloc()`, "the function's objects are too large together"), parameters and the
+arguments of a call likewise, so the frame's size and every offset from `%ebp` fit 32 bits with room to spare:
+`char c[0x3ffffff0]` in a function gives `subl $1073741816,%esp` and `-1073741808(%ebp)`. Whether the stack holds such
+a frame is the program's business. A kept source compiles one.
+
+**Every file's assembly ends with `.section .note.GNU-stack,"",@progbits`**, the empty file's too, as GCC's does.
+Checked first, with the assembler and the linker of `tc/integration` (9260283d) built as host tools: `as` takes the
+line and makes an empty `PROGBITS` section of it; `ld` leaves it out, and a program linked from cc1's object with
+the line is byte for byte the program linked without it. In the image GNU ld 2.40 said "missing .note.GNU-stack
+section implies executable stack" of cc1's objects and made the stack `RWE`; now it says nothing and the stack is
+`RW`. The oracle fails a program whose link draws that warning (with cc1 as it was, every one). All 13 kept `.s`
+files and all 19 digests moved by this one line and were regenerated.
+
 ## For the integrator
 
 - **tc.h:** nothing more is needed in `struct cc1_opts`. `-w` is `diag.quiet_warnings`; `-Wall` is `warn_all`.
@@ -483,7 +524,8 @@ With the compiler as it was before this round each of the six `scope` seeds the 
   `fstp %st(1)`; `fsub`/`fsubr`/`fdiv`/`fdivr %st(1),%st`; `fildll`/`fistpll`; `movl $sym+4,%eax`; `.zero` in `.bss`;
   `.local` then `.comm name,size,align`; symbols with a dot (`count.3`, a static in a function, as GCC names them);
   `.ascii` with `\ooo`, `\"` and `\\`; `.size f,.L1-f`; `.type x,@object`; `.section .rodata` without flags; `.balign`.
-  cc1 writes no `.file`, `.ident` or `.note.GNU-stack` (GNU `ld` on Linux remarks on the last; nothing on SurfOS reads it).
+  cc1 writes no `.file` or `.ident`. Since the fourth round every file ends with `.section .note.GNU-stack,"",@progbits`,
+  as GCC's does (see that round's section).
 - **The assembler track's three rules** (the coordinator's word when `as` was finished) hold for what cc1 writes, by
   construction: no `fsub`/`fsubr`/`fdiv`/`fdivr` with a `%st(i)` destination is written at all (the reversed
   encodings never come up); every instruction carries its size suffix, the x87's memory operands included (`flds`,

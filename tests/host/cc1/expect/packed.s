@@ -340,3 +340,4 @@ members:
 	ret
 .L7:
 	.size	members,.L7-members
+	.section	.note.GNU-stack,"",@progbits

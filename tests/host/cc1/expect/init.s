@@ -226,3 +226,4 @@ locals:
 	ret
 .L3:
 	.size	locals,.L3-locals
+	.section	.note.GNU-stack,"",@progbits

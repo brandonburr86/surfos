@@ -425,3 +425,4 @@ own:
 	.byte	1
 	.zero	15
 	.comm	pointer_in,4,4
+	.section	.note.GNU-stack,"",@progbits
