@@ -2770,6 +2770,55 @@ Settings' call            include/surfos/netctl.h, kernel/netctl.c: SYS_netctl, 
   of screen checks a track (`tools/gui_apps_<track>.py`, `GUIAPPS_ONLY` picks one), `guichat` drives Chat against a
   scripted IRC server and `wsettings` Settings against the simulated Wi-Fi. None of this has run on the laptop.
 
+## 26. The C toolchain (November 2026)
+
+The owner chose it from a list of five (2026-11-22): SurfOS builds its own programs. Milestone M15; the brief, with the
+decisions made on the way, is `docs/superpowers/plans/2026-11-22-c-toolchain.md`, an account a track beside it. Every
+line of it was written here, from the standards and the formats' own documents; no other compiler's source is in it.
+
+```
+cc file...                user/cc/driver/: the four stages in one process, each one's output the next one's input, in memory
+  cpp_run()               user/cc/cpp/    C99 preprocessing            -> text with # n "file" markers
+  cc1_run()               user/cc/cc1/    C99, the i386 System V ABI   -> AT&T assembly for the i486 and its x87
+  as_run()                user/cc/as/     AT&T assembly                -> an ELF32 relocatable object (R_386_32, R_386_PC32)
+  ld_run()                user/cc/ld/     objects and ar archives      -> a static ELF32 program at 0x40000000
+user/cc/tc.h              what the stages share: the buffer, the messages, the counted memory (tcbuf.c, tcfile.c)
+user/cc/rt/               libcc.a: what the compiler's code calls (the 64-bit divisions)
+user/make/                make: GNU make's language as far as SurfOS's own makefiles and a ported program's need it
+```
+
+* **Stages as libraries.** A stage never prints, never exits, makes no system call and keeps nothing in statics; its
+  memory is counted, and a run that fails leaves none (tc.h's header has the rules). `cpp`, `as`, `ld`, `ar`, `nm`
+  and `make` are programs of their own as well; `cc1` exists only inside `cc`. The formats between the stages are
+  the ones GNU's tools read and write, so each stage is tested against GNU's tool for the same step, and objects of
+  GCC's and of cc's link together (the mixing test, in all four pairings).
+* **The language.** C99 as GCC's i386 ABI lays it out, floating point by C99's FLT_EVAL_METHOD 2 (80-bit
+  intermediates, rounded at an assignment, a cast, an argument and a return), `packed` and `aligned`. No
+  optimisation, no debug information (`-O` and `-g` are accepted and change nothing), no inline assembly (refused
+  with its line: instructions go in a `.S` file, which `cc` preprocesses and assembles).
+* **On SurfOS.** The initrd holds the programs, the sysroot (`/initrd/include`, and `/initrd/lib` with `crt0.o`,
+  `libsurf.a`, `libcc.a` and an empty `libm.a`) and a first program with its makefile (`/initrd/share/cc`). An
+  output is written beside its name and renamed over it, so a failed build leaves the last good program; an output
+  is held against the files that are read as files, not as spellings (on FAT `x.s` is `x.S`). Under QEMU `cc
+  hello.c` takes under a tenth of a second and about 1.5 MB.
+* **SurfOS's own programs.** `make TC=surf` builds the user programs with the host-built `cc` (the same source, a
+  cross compiler: `$(BUILD)/host/tc/cc`) and SurfOS's `ld` into `build/surf`, an initrd of its own; `TC_LD=1` only
+  swaps the linker. Six programs stay GCC's there: the five that link Mbed TLS (undertow, fetch, wundertow, wchat,
+  sha256sum) and the Spreadsheet (SSE2). libsurf has no inline assembly any more: the system call is
+  `surf_syscall()` (`user/libsurf/sysgate.S`) for both compilers. The kernel is GCC's, and none of its files changed.
+* **It builds itself.** The GCC-built `cc` compiles the toolchain's 29 sources into a second `cc`, that one a third,
+  and the second and third are the same bytes: on the Linux shim in `make unittest` (`tests/cc/bootstrap.py`,
+  seconds) and on SurfOS in QEMU (`make test-tc-rt-bootstrap`: about 21 s a round, 1.6 MB for the largest compile,
+  6.4 MB for the link).
+* **Limits, each a clean error.** A source or an object of 16 MB; cpp's budgets (a line 1,000,000 tokens' worth, a
+  run 100,000,000: macro libraries that count by repetition can pass them); a file's static storage of 1020 MB,
+  the room between 0x40000000 and a program's stack (`TC_LD_TOP`).
+* **Checks.** `make unittest` holds every stage's host test (tables, every message and limit, every allocation
+  refused in turn, damaged input), its comparison with GNU's tool in the devenv (`gcc -E`, `gcc -S` run and
+  compared by output, GNU as's objects, GNU ld's links, GNU make run for run), the corpus (`tests/cc`: 35 programs
+  with GCC's output kept) and the bootstrap; `make test-all` a smoke block a tool; `make test-surf` the whole smoke
+  test on a TC=surf initrd. x86 only: the RISC-V port has no user mode. None of this has run on the laptop.
+
 ## Undertow HTTP/HTTPS browser (2026-10-12)
 
 `/initrd/bin/undertow` is a ring-3 text browser linked with libsurf and pinned Mbed TLS

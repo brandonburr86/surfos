@@ -57,6 +57,15 @@ make unittest     # host tests: blibc, the Multiboot 2 parser + free-frame range
                   # test_wcode_win), Paint (test_wpaint, test_wpaint_files, test_wpaint_window), Chat (test_wchat,
                   # test_wchatwin), Mines, Solitaire and Swell (test_wmines, test_wsolitaire, test_wswell, each with
                   # its _window test)
+                  # 11/30/26, the C toolchain: what the stages share (test_tc), each stage's host test and its comparison
+                  # with GNU's tool in the devenv (test_cpp, test_cc1, test_as, test_ld, test_make, test_driver, each
+                  # with an oracle beside it under tests/host/<stage>/), libcc's divisions (test_libcc), the corpus
+                  # of tests/cc through the real toolchain, the mixing test with GCC's objects, the bootstrap on the
+                  # Linux shim (tests/cc/bootstrap.py); on the Mac the parts that run i386 programs say they are skipped
+make TC=surf      # the user programs built by SurfOS's own toolchain (the host-built cc, SurfOS's ld) into build/surf,
+                  # an initrd of its own; six programs stay GCC's there. TC_LD=1 (or check): only the linker is SurfOS's
+make test-surf    # the smoke test against a TC=surf initrd, at -O0 and -O2 (not a part of test-all)
+make test-tc-rt-bootstrap  # on SurfOS in QEMU, cc builds itself: the second and third cc are the same bytes
 make usb-image    # build/usb/surfos-ideapad-15iil05.img: GPT + FAT32 + GRUB for UEFI (docs/USB-BOOT.md)
 make test-usb     # boot that image under OVMF from emulated USB sticks: 26 scenarios (tools/qemu-usb.py)
 make test-mkusb   # tests of the image builder (tools/mkusb.py); the image tests need mtools
@@ -174,6 +183,13 @@ user/      user programs: user.ld, libsurf (crt0, a small C library: stdio, stdl
            widget), wview/ (the Image Viewer), wsettings/ (Settings), wsheet/ (the Spreadsheet), wcode/ (the Code
            Editor), wpaint/ (Paint), wchat/ (Chat, an IRC client, its connection in a helper process), wmines/,
            wsolitaire/ and wswell/ (the games): each a model without system calls, host-tested, and a window on gk.h
+           11/30/26, the C toolchain (docs/superpowers/plans/2026-11-22-c-toolchain.md, an account per track;
+           ARCHITECTURE.md section 26): cc/ holds the stages as libraries, each with one entry point and no system
+           call (tc.h says the rules; tcbuf.c and tcfile.c are what they share): cpp/ the preprocessor, cc1/ the
+           compiler proper (only inside cc), as/ the assembler, ld/ the linker with ar and nm, driver/ cc itself,
+           rt/ libcc.a (the 64-bit divisions); make/ is make. Programs cc, cpp, as, ld, ar, nm, make; the sysroot is
+           the initrd's /initrd/include and /initrd/lib (crt0.o, libsurf.a, libcc.a, libm.a), a first program in
+           rootfs/share/cc. libsurf's system call is surf_syscall() in sysgate.S (no inline assembly in user/)
 lib/blibc/ the in-tree libc (printf, strings, getch, ctype, CMOS time)
 driver/wifi/ wlansim.c: a simulated Wi-Fi chip and access points, only with the kernel word wlansim (tests);
            iwl_fw.c: Intel's firmware files (the TLV container, include/sys/iwl_fw.h, host-tested); iwl.c: the
@@ -208,6 +224,9 @@ tools/     qemu-run.py test harness (with a telnet client), mkimage.py (disk ima
 tests/     host/ unit tests (blibc, boot information, framebuffer, USB parsing, partitions, mkfs, the C library, the telnet
            protocol, telnetd's loop, the network manager's files), test_part_tools.py,
            test_mkusb.py, test_devenv.py, test_devloop.py
+           cc/ (11/30/26) the C toolchain's corpus: programs with GCC's output kept, run.py (--mode linux: against
+           linuxrt/, libsurf on Linux's system calls, so i386 programs run in the devenv without QEMU), surfcc.py
+           (TC=surf's wrapper), bootstrap.py and bootstrap_surfos.py
 rootfs/    contents of the initrd (build/images/initrd.tar), block device rd0; www/ is the sample site httpd serves;
            man/ (11/02/26) the manual, a page a name, which `man` reads from /initrd/man; apps/ (11/05/26) the
            registry: a <name>.app a program, its title, icon and types (the format in rootfs/apps/README)
@@ -521,6 +540,20 @@ docs/      ARCHITECTURE.md, CODE-AUDIT.md, ROADMAP.md, USB-BOOT.md, hardware/ (t
   are never absolute and never contain `..`. Code is written from standards and papers, never from another
   program's source remembered; say where an idea came from. `fsck -r` stays refused until its repairs pass a
   review that finds no data loss, at the owner's word (the fsck account lists what that needs).
+* The C toolchain (11/30/26, docs/superpowers/plans/2026-11-22-c-toolchain.md): a stage (`user/cc/cpp`, `cc1`, `as`,
+  `ld`) never prints, exits, makes a system call or keeps a static a second run would meet; its memory goes through
+  `tc_malloc()`, and every test ends with nothing allocated and refuses each allocation in turn: keep that for anything
+  new. A change to a stage runs its host test and its oracle (`make unittest` in the devenv, where GCC and GNU's
+  tools are), and the bootstrap must still give the same bytes twice; a kept digest or `.s` that moves is regenerated
+  and said. Where the standard leaves something open the stage does as GCC does, measured, the measure kept as a
+  test; the brief's "Decisions" section lists what was settled. The toolchain's code is written here from the
+  standards and the formats' documents, never from another compiler's source. On the Mac, every run of a compiler,
+  preprocessor, assembler, linker or make on generated or hostile input goes through `../06-gates/tools/capped.py` (beside the worktrees on the owner's Mac)
+  (host clang processes started by tests once held 54 GB and hung the machine). `user/` has no inline assembly (cc
+  refuses it): instructions go in a `.S` file, a system call the library lacks through `surf_syscall()`; a new user
+  program must build under `make TC=surf` too (`make test-surf`), or be named with the six that stay GCC's and why.
+  The kernel is GCC's. `cc` is also the host's cross compiler (`$(BUILD)/host/tc/cc`); it writes an output beside
+  its name and renames it, and an output that is no regular file (`/dev/null`) where it is.
 * User programs: system call numbers are in `include/surfos/syscall.h` (libsurf includes
   it through `user/libsurf/sysnum.h`); errors come back as negative POSIX `errno` values.
   The editor uses only `ttyctl(TTY_RAW)`, `ttyctl(TTY_GETSIZE)` and the ANSI subset that
