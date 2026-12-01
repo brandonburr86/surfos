@@ -28,15 +28,18 @@ INITRD     = $(IMAGES)/initrd.tar
 FOREIGNIMG = $(IMAGES)/foreign-fat32.img
 DISK_FILES = README rootfs/motd docs/README.md $(BUILD)/user/bin/hello
 ROOTFS_FILES = $(shell find rootfs -type f 2>/dev/null)
-# 11/30/26 (the C toolchain, track rt, stage 2): make TC=surf builds into folders of its own, so that a tree whose
-# programs SurfOS's own toolchain made and a normal one never share an object or an image. The switch itself is the
-# block marked "TC=surf" below the last "USER_PROGS +="; this has to stand here, before the first rule names $(BUILD).
+# ---- TC=surf: its folders (11/30/26, the C toolchain, track rt, stage 2) ----------------------------------------
+# make TC=surf builds into folders of its own, so that a tree whose programs SurfOS's own toolchain made and a
+# normal one never share an object or an image. The switch itself is the other block marked "TC=surf", below the
+# last "USER_PROGS +="; this has to stand here, before the first rule names $(BUILD). tests/cc/test_tcsurf.py cuts
+# both blocks out by their marker lines and holds make to the same commands without them.
 ifeq ($(TC),surf)
 ifeq ($(origin BUILD),file)
 BUILD      = build/surf/O$(O)
 endif
 IMAGES     = build/surf/images
 endif
+# ---- (the end of TC=surf's block) ------------------------------------------------------------------------------
 # user programs (roadmap P2): static ELF at 0x40000000 linked with libsurf.a, the user C library
 # (10/5/26). Programs see only user/include, never the kernel's headers; the library also finds
 # the system call numbers in include/surfos/syscall.h (-idirafter). Sections per function and
@@ -398,12 +401,11 @@ $(BUILD)/user/wsettings/cpu.o: user/wsettings/cpu.S
 # depend on ld, ar and libcc.a by the lines below (make 4.3 reads .EXTRA_PREREQS for a target by name only, not
 # for a pattern). The tools are made before anything else is looked at (the included file below is their stamp).
 #
-# What GCC still builds in that tree, each out by decision (the brief): TC_SURF_GCC_PROGS are whole programs, GCC's
-# and GNU ld's (Mbed TLS's, which are its library's code, and the Spreadsheet, built for SSE2), there so that the
-# initrd's own rule and the smoke test find them; TC_SURF_GCC_ASM are the seven files with GCC's inline assembly
-# in them (three of libsurf's: the system call gate, printf's and math64.h's divl; and one file each of crash,
-# ptytest, fputest and wsettings), whose programs are linked by SurfOS's ld like the rest. Both are objects of
-# GCC's linked against cc's libsurf, which the ABI allows and the corpus's mixing test holds to.
+# What GCC still builds in that tree is out by decision (the brief): TC_SURF_GCC_PROGS, six whole programs, GCC's
+# and GNU ld's (Mbed TLS's, which are its library's code: undertow, fetch, wundertow, wchat, sha256sum; and the
+# Spreadsheet, built for SSE2), there so that the initrd's own rule and the smoke test find them. They are linked
+# against cc's libsurf, which the ABI allows and the corpus's mixing test holds to. Everything else under
+# $(BUILD)/user/ is the toolchain's: libsurf.a, crt0.o, libcc.a and the other 98 programs, every object of them.
 # These lines must stand below the last "USER_PROGS +=", as TC_LD's.
 ifneq ($(TC),)
 ifneq ($(TC),surf)
@@ -414,12 +416,14 @@ ifeq ($(TC),surf)
 ifneq ($(TC_LD),)
 $(error TC=surf and TC_LD=$(TC_LD) together: TC=surf links with SurfOS's ld already)
 endif
+# the three folders the Makefile names outright further down (the USB image's, its tests', the web tests'): override,
+# so that the plain assignments there do not take them back to the normal tree's
+override USB_DIR     = build/surf/usb
+override USB_TESTDIR = build/surf/usb-test/O$(O)
+override WEB_TESTDIR = build/surf/web-test/O$(O)
 TC_SURF_TOOLS  = $(addprefix $(BUILD)/host/tc/,cc ld ar)
 TC_SURF_LOG    = $(BUILD)/surf-log.jsonl
 TC_SURF_GCC_PROGS   = undertow fetch wundertow wchat sha256sum wsheet
-TC_SURF_GCC_LIBSURF = fbcore.o printf.o syscalls.o
-TC_SURF_GCC_ASM     = $(addprefix $(BUILD)/user/lib/user/libsurf/,$(TC_SURF_GCC_LIBSURF)) \
-                      $(addprefix $(BUILD)/user/obj/,crash.o ptytest.o fputest.o) $(BUILD)/user/wsettings/sys.o
 TC_SURF_GCC_DIRS    = $(addprefix $(BUILD)/user/,undertow/% fetch/% wundertow/% wchat/% wsheet/% mbedtls/%)
 TC_SURF_GCC_FILES   = $(BUILD)/user/obj/sha256sum.o $(addprefix $(BUILD)/user/bin/,$(TC_SURF_GCC_PROGS))
 $(BUILD)/user/%: CC = $(PYTHON) tests/cc/surfcc.py cc $(BUILD)/host/tc/cc --log $(TC_SURF_LOG) --
@@ -434,13 +438,19 @@ $(TC_SURF_GCC_DIRS): LD = ld
 $(TC_SURF_GCC_DIRS): AR = ar
 $(TC_SURF_GCC_FILES): CC = gcc
 $(TC_SURF_GCC_FILES): LD = ld
-$(TC_SURF_GCC_ASM): CC = gcc
 TC_SURF_STAMP  = $(BUILD)/host/tc/surf-tools.mk
 $(TC_SURF_STAMP): $(TC_SURF_TOOLS)
 	@mkdir -p $(dir $@)
 	@echo "# TC=surf: the toolchain's host tools were built (make reads this file to build them first)" > $@
 -include $(TC_SURF_STAMP)
 endif
+# make test-surf: the smoke test against the initrd of a TC=surf tree, with the kernel at -O0 and at -O2 (the
+# programs are the same at both: cc has one level). A target of its own, not a part of test-all: the integration
+# gate runs it, under the suite lock as every smoke test.
+.PHONY: test-surf
+test-surf:
+	$(MAKE) TC=surf O=0 test
+	$(MAKE) TC=surf O=2 test
 # ---- (the end of TC=surf's block) ------------------------------------------------------------------------------
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
@@ -1882,6 +1892,12 @@ tc-rt-expected: $(TC_LINUXRT_LIBS)
 test-tc-rt-surfos: $(KERNEL) images
 	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode surfos --build $(BUILD) --qemu $(QEMU) --initrd $(INITRD) --disk $(DISKIMG) \
 		--lib $(IMAGES)/initrd/lib --include $(IMAGES)/initrd/include
+# 11/30/26 (stage 2): the TC=surf switch's own test: without TC, make's commands are the same with and without the
+# switch's blocks; other values are refused; a TC=surf tree's folders are its own (tests/cc/test_tcsurf.py)
+unittest-tc-rt: unittest-tc-rt-switch
+.PHONY: unittest-tc-rt-switch
+unittest-tc-rt-switch:
+	MAKE_FOR_TEST="$(firstword $(MAKE))" $(PYTHON) tests/cc/test_tcsurf.py
 
 # 11/22/26 (the C toolchain, track ld): ld, ar and nm as host tools at $(BUILD)/host/tc/, the same sources and mains
 # as the programs' (-DTC_HOST: ldio.c writes a file with POSIX's calls there, since saveutil.h reads SurfOS's stat),
