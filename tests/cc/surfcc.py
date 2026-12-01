@@ -13,7 +13,9 @@ in silence either way:
   - what cc takes goes through: -c -S -E -o -I -D -U -w -Wall -g -O... and the files;
   - -idirafter dir becomes a -I dir after the others (cc has one list, searched in order);
   - the options that only say what cc always does or never does are dropped, each named in DROPPED below with
-    its reason (-m32, -march=i486, -ffreestanding, -fno-pie, -MMD, ...);
+    its reason (-m32, -march=i486, -ffreestanding, -fno-pie, ...);
+  - -MMD -MP: cc writes no dependency file, so this script writes x.d beside x.o as GCC would, from the files
+    cc -E names, with the compiler and this script among them (the rules' own "-include x.d" lines read it);
   - -msse2 and its kin are refused with status 3 and "out by decision": a program that needs SSE is not for
     this compiler (the brief), and the Makefile's TC=surf list should not have asked for it;
   - anything else is an error of this script's (status 2): a new option in a rule must be given a place here.
@@ -30,6 +32,7 @@ reads that file for the survey of what builds.
 """
 import json
 import os
+import re
 import resource
 import subprocess
 import sys
@@ -59,9 +62,9 @@ DROPPED = {
     '-ffunction-sections': 'what cc does about sections is its own',
     '-fdata-sections': 'what cc does about sections is its own',
     '-Wno-main': 'cc has no such warning',
-    '-MMD': 'cc writes no dependency file: in a TC=surf tree every object depends on every header',
-    '-MP': 'cc writes no dependency file',
 }
+# -MMD -MP: cc writes no dependency file, so this script does (dependencies() below): from what cc -E says it read
+DEPENDENCIES = ('-MMD', '-MP')
 # These change what a program means, so dropping one must be seen: said once a file on stderr and kept in the log.
 NOTED = {
     '-fgnu89-inline': 'cc gives inline its C99 meaning: a function that is inline in one file and called from another '
@@ -96,6 +99,41 @@ def run(cmd, log, record, env=None):
     return status if status >= 0 else 128 - status
 
 
+MARKER = re.compile(r'^# \d+ "((?:[^"\\]|\\.)*)"')
+
+
+def dependencies(tool, command, source, output, env):
+    """What GCC's -MMD -MP writes beside x.o, x.d: the object depends on every file the preprocessor read, and each
+    header has a rule of its own with nothing in it, so that one taken away later stops no build. cc -E names the
+    files in its line markers (# 12 "file"). The compiler and this script are named too: a tree built by an older
+    cc is built again. Without it make would not know a header from a comment, and a TC=surf tree would go stale."""
+    d = output[:-2] + '.d'
+    try:
+        r = subprocess.run([tool] + command + ['-E', '-o', d + '.tmp'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=SECONDS + 10, preexec_fn=bounds, env=env)
+        if r.returncode != 0:
+            raise OSError(f'cc -E: status {r.returncode}')
+        names = []
+        with open(d + '.tmp', encoding='utf-8', errors='replace') as f:
+            for line in f:
+                m = MARKER.match(line)
+                if m:
+                    name = re.sub(r'\\(.)', r'\1', m.group(1))
+                    if name not in names and name != source and not name.startswith('<'):
+                        names.append(name)
+        os.unlink(d + '.tmp')
+        if any(c in n for n in names + [source, output] for c in ' \t$#:\\'):
+            raise OSError('a name with a character a makefile cannot hold')
+        with open(d + '.new', 'w') as f:
+            f.write(f'{output}: ' + ' \\\n  '.join([source] + names + [tool, sys.argv[0]]) + '\n')
+            for n in names:
+                f.write(f'{n}:\n')
+        os.replace(d + '.new', d)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f'surfcc: {output}: no dependency file written ({e}): make will not see a header of {source} change',
+              file=sys.stderr)
+
+
 def take_log(args):
     log = None
     if args and args[0] == '--log':
@@ -107,7 +145,7 @@ def take_log(args):
 
 def cc(tool, args):
     log, args = take_log(args)
-    out, later, sources, notes, output = [], [], [], [], None
+    out, later, sources, notes, output, wants_d = [], [], [], [], None, False
     i = 0
     while i < len(args):
         a = args[i]
@@ -130,6 +168,8 @@ def cc(tool, args):
             i += 1
         elif a in DROPPED:
             pass
+        elif a in DEPENDENCIES:
+            wants_d = True
         elif a in NOTED:
             notes.append(a)
         elif a.startswith(REFUSED):
@@ -147,7 +187,18 @@ def cc(tool, args):
             out.append(a)
     env = dict(os.environ)
     env.setdefault('SURFCC_INCLUDE', 'user/include')
-    return run([tool] + out + later, log, {'tool': 'cc', 'sources': sources, 'output': output, 'notes': notes}, env)
+    status = run([tool] + out + later, log, {'tool': 'cc', 'sources': sources, 'output': output, 'notes': notes}, env)
+    if status == 0 and wants_d and '-c' in out and output and output.endswith('.o') and len(sources) == 1:
+        command, skip = [], False
+        for x in out + later:               # the same command without -c and -o x.o
+            if skip or x == '-c':
+                skip = False
+            elif x == '-o':
+                skip = True
+            elif not (x.startswith('-o') and len(x) > 2):
+                command.append(x)
+        dependencies(tool, command, sources[0], output, env)
+    return status
 
 
 def ld(tool, libcc, args):

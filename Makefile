@@ -369,8 +369,10 @@ $(BUILD)/user/bin/make: $(MK_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 # How: every rule for a file under $(BUILD)/user/ says $(CC), $(LD) and $(AR). For those files the three are
 # tests/cc/surfcc.py in front of the toolchain's cc and ld (it turns a command line written for GCC into one for
 # cc, drops by name the options that say what cc always does, and refuses any it does not know) and the
-# toolchain's ar. cc writes no dependency files, so every object there depends on every header, and on the tools.
-# The tools are made before anything else is looked at (the included file below is their stamp).
+# toolchain's ar. cc writes no dependency files: surfcc.py writes each object's .d from what cc -E read, with the
+# compiler in it, so the rules' own -include lines keep such a tree current. The programs and the libraries
+# depend on ld, ar and libcc.a by the lines below (make 4.3 reads .EXTRA_PREREQS for a target by name only, not
+# for a pattern). The tools are made before anything else is looked at (the included file below is their stamp).
 #
 # What GCC still builds in that tree, each out by decision (the brief): TC_SURF_GCC_PROGS are whole programs, GCC's
 # and GNU ld's (Mbed TLS's, which are its library's code, and the Spreadsheet, built for SSE2), there so that the
@@ -378,7 +380,6 @@ $(BUILD)/user/bin/make: $(MK_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 # in them (three of libsurf's: the system call gate, printf's and math64.h's divl; and one file each of crash,
 # ptytest, fputest and wsettings), whose programs are linked by SurfOS's ld like the rest. Both are objects of
 # GCC's linked against cc's libsurf, which the ABI allows and the corpus's mixing test holds to.
-# TC_SURF_ONLY="names" builds just those programs into the initrd.
 # These lines must stand below the last "USER_PROGS +=", as TC_LD's.
 ifneq ($(TC),)
 ifneq ($(TC),surf)
@@ -389,9 +390,6 @@ ifeq ($(TC),surf)
 ifneq ($(TC_LD),)
 $(error TC=surf and TC_LD=$(TC_LD) together: TC=surf links with SurfOS's ld already)
 endif
-ifneq ($(TC_SURF_ONLY),)
-USER_PROGS    := $(TC_SURF_ONLY)
-endif
 TC_SURF_TOOLS  = $(addprefix $(BUILD)/host/tc/,cc ld ar)
 TC_SURF_LOG    = $(BUILD)/surf-log.jsonl
 TC_SURF_GCC_PROGS   = undertow fetch wundertow wchat sha256sum wsheet
@@ -400,20 +398,19 @@ TC_SURF_GCC_ASM     = $(addprefix $(BUILD)/user/lib/user/libsurf/,$(TC_SURF_GCC_
                       $(addprefix $(BUILD)/user/obj/,crash.o ptytest.o fputest.o) $(BUILD)/user/wsettings/sys.o
 TC_SURF_GCC_DIRS    = $(addprefix $(BUILD)/user/,undertow/% fetch/% wundertow/% wchat/% wsheet/% mbedtls/%)
 TC_SURF_GCC_FILES   = $(BUILD)/user/obj/sha256sum.o $(addprefix $(BUILD)/user/bin/,$(TC_SURF_GCC_PROGS))
-TC_SURF_HDRS  := $(shell find user include -name '*.h' 2>/dev/null)
 $(BUILD)/user/%: CC = $(PYTHON) tests/cc/surfcc.py cc $(BUILD)/host/tc/cc --log $(TC_SURF_LOG) --
 $(BUILD)/user/%: LD = $(PYTHON) tests/cc/surfcc.py ld $(BUILD)/host/tc/ld $(BUILD)/user/lib/libcc.a --log $(TC_SURF_LOG) --
 $(BUILD)/user/%: AR = $(BUILD)/host/tc/ar
-$(BUILD)/user/%: .EXTRA_PREREQS = $(TC_SURF_TOOLS) tests/cc/surfcc.py $(TC_SURF_HDRS)
+# every program is linked with libcc.a here (surfcc.py names it to ld), and no rule of a program's names it
+$(addprefix $(BUILD)/user/bin/,$(filter-out $(TC_SURF_GCC_PROGS),$(USER_PROGS))): \
+    .EXTRA_PREREQS = $(BUILD)/host/tc/ld tests/cc/surfcc.py $(BUILD)/user/lib/libcc.a
+$(addprefix $(BUILD)/user/lib/,libsurf.a libcc.a libm.a): .EXTRA_PREREQS = $(BUILD)/host/tc/ar
 $(TC_SURF_GCC_DIRS): CC = gcc
 $(TC_SURF_GCC_DIRS): LD = ld
 $(TC_SURF_GCC_DIRS): AR = ar
-$(TC_SURF_GCC_DIRS): .EXTRA_PREREQS =
 $(TC_SURF_GCC_FILES): CC = gcc
 $(TC_SURF_GCC_FILES): LD = ld
-$(TC_SURF_GCC_FILES): .EXTRA_PREREQS =
 $(TC_SURF_GCC_ASM): CC = gcc
-$(TC_SURF_GCC_ASM): .EXTRA_PREREQS =
 TC_SURF_STAMP  = $(BUILD)/host/tc/surf-tools.mk
 $(TC_SURF_STAMP): $(TC_SURF_TOOLS)
 	@mkdir -p $(dir $@)
