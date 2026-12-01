@@ -9,11 +9,9 @@ sections
 relax
 assign
 crt0
-gcc-crash
 gcc-du
 gcc-fputest
 gcc-libtest
 gcc-nc
-gcc-paste
-gcc-sh
+gcc-od
 gcc-wdemo

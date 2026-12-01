@@ -1,79 +1,37 @@
 	.file	"fputest.c"
 	.text
-	.type	has_cpuid, @function
-has_cpuid:
-	pushl	%ebp
-	movl	%esp, %ebp
-	subl	$16, %esp
-#APP
-# 42 "user/bin/fputest.c" 1
-	pushfl
-	popl %edx
-	movl %edx, %eax
-	xorl $0x200000, %edx
-	pushl %edx
-	popfl
-	pushfl
-	popl %edx
-	pushl %eax
-	popfl
-# 0 "" 2
-#NO_APP
-	movl	%edx, -4(%ebp)
-	movl	%eax, -8(%ebp)
-	movl	-4(%ebp), %eax
-	xorl	-8(%ebp), %eax
-	andl	$2097152, %eax
-	testl	%eax, %eax
-	setne	%al
-	andl	$255, %eax
-	movl	%ebp, %esp
-	popl	%ebp
-	ret
-	.size	has_cpuid, .-has_cpuid
 	.type	cpu_features, @function
 cpu_features:
 	pushl	%ebp
 	movl	%esp, %ebp
-	pushl	%ebx
-	subl	$16, %esp
-	call	has_cpuid
+	subl	$24, %esp
+	call	fpu_has_cpuid
+	testl	%eax, %eax
+	jne	.L2
+	movl	$0, %eax
+	jmp	.L5
+.L2:
+	subl	$8, %esp
+	leal	-24(%ebp), %eax
+	pushl	%eax
+	pushl	$0
+	call	fpu_cpuid
+	addl	$16, %esp
+	movl	-24(%ebp), %eax
 	testl	%eax, %eax
 	jne	.L4
 	movl	$0, %eax
 	jmp	.L5
 .L4:
-	movl	$0, %eax
-#APP
-# 51 "user/bin/fputest.c" 1
-	cpuid
-# 0 "" 2
-#NO_APP
-	movl	%eax, -8(%ebp)
-	movl	%ebx, -12(%ebp)
-	movl	%ecx, -16(%ebp)
-	movl	%edx, -20(%ebp)
-	cmpl	$0, -8(%ebp)
-	jne	.L6
-	movl	$0, %eax
-	jmp	.L5
-.L6:
-	movl	$1, %eax
-	movl	$0, %edx
-	movl	%edx, %ecx
-#APP
-# 53 "user/bin/fputest.c" 1
-	cpuid
-# 0 "" 2
-#NO_APP
-	movl	%eax, -8(%ebp)
-	movl	%ebx, -12(%ebp)
-	movl	%ecx, -16(%ebp)
-	movl	%edx, -20(%ebp)
-	movl	-20(%ebp), %eax
-.L5:
+	subl	$8, %esp
+	leal	-24(%ebp), %eax
+	pushl	%eax
+	pushl	$1
+	call	fpu_cpuid
 	addl	$16, %esp
-	popl	%ebx
+	movl	-12(%ebp), %eax
+.L5:
+	movl	%ebp, %esp
 	popl	%ebp
 	ret
 	.size	cpu_features, .-cpu_features
@@ -97,7 +55,7 @@ dec:
 	fcompl	-48(%ebp)
 	fnstsw	%ax
 	testb	$69, %ah
-	jne	.L8
+	jne	.L7
 	movl	-12(%ebp), %eax
 	leal	1(%eax), %edx
 	movl	%edx, -12(%ebp)
@@ -109,7 +67,7 @@ dec:
 	movl	-60(%ebp), %edx
 	movl	%eax, -48(%ebp)
 	movl	%edx, -44(%ebp)
-.L8:
+.L7:
 	fldl	-48(%ebp)
 	fnstcw	-50(%ebp)
 	movw	-50(%ebp), %ax
@@ -135,13 +93,13 @@ dec:
 	fnstsw	%ax
 	andb	$69, %ah
 	cmpb	$64, %ah
-	je	.L11
+	je	.L10
 	movl	-12(%ebp), %eax
 	leal	1(%eax), %edx
 	movl	%edx, -12(%ebp)
 	movb	$46, (%eax)
-	jmp	.L11
-.L13:
+	jmp	.L10
+.L12:
 	fldl	-24(%ebp)
 	fldl	.LC2
 	fmulp	%st, %st(1)
@@ -169,20 +127,20 @@ dec:
 	fldl	-24(%ebp)
 	fsubp	%st, %st(1)
 	fstpl	-24(%ebp)
-.L11:
+.L10:
 	fldz
 	fldl	-24(%ebp)
 	fucompp
 	fnstsw	%ax
 	andb	$69, %ah
 	cmpb	$64, %ah
-	je	.L12
+	je	.L11
 	movl	-16(%ebp), %eax
 	leal	1(%eax), %edx
 	movl	%edx, -16(%ebp)
 	cmpl	$8, %eax
-	jle	.L13
-.L12:
+	jle	.L12
+.L11:
 	movl	-12(%ebp), %eax
 	movb	$0, (%eax)
 	movl	16(%ebp), %eax
@@ -196,17 +154,14 @@ x87_sqrt:
 	movl	%esp, %ebp
 	subl	$24, %esp
 	movl	8(%ebp), %eax
-	movl	%eax, -24(%ebp)
+	movl	%eax, -16(%ebp)
 	movl	12(%ebp), %eax
-	movl	%eax, -20(%ebp)
-	fldl	-24(%ebp)
-#APP
-# 81 "user/bin/fputest.c" 1
-	fsqrt
-# 0 "" 2
-#NO_APP
-	fstpl	-8(%ebp)
-	fldl	-8(%ebp)
+	movl	%eax, -12(%ebp)
+	subl	$8, %esp
+	pushl	-12(%ebp)
+	pushl	-16(%ebp)
+	call	fpu_sqrt
+	addl	$16, %esp
 	movl	%ebp, %esp
 	popl	%ebp
 	ret
@@ -215,28 +170,13 @@ x87_sqrt:
 sse2_math:
 	pushl	%ebp
 	movl	%esp, %ebp
-	subl	$16, %esp
-	movl	8(%ebp), %eax
-	movl	12(%ebp), %edx
-#APP
-# 88 "user/bin/fputest.c" 1
-	movsd 0(%eax), %xmm0
-	movsd 8(%eax), %xmm1
-	addsd %xmm1, %xmm0
-	movsd %xmm0, 0(%edx)
-	mulsd 16(%eax), %xmm0
-	movsd %xmm0, 8(%edx)
-	divsd 24(%eax), %xmm0
-	movsd %xmm0, 16(%edx)
-	sqrtsd %xmm1, %xmm2
-	movsd %xmm2, 24(%edx)
-	cvttsd2si 32(%eax), %eax
-# 0 "" 2
-#NO_APP
-	movl	%eax, -4(%ebp)
-	movl	16(%ebp), %eax
-	movl	-4(%ebp), %edx
-	movl	%edx, (%eax)
+	subl	$8, %esp
+	subl	$4, %esp
+	pushl	16(%ebp)
+	pushl	12(%ebp)
+	pushl	8(%ebp)
+	call	fpu_sse2_math
+	addl	$16, %esp
 	nop
 	movl	%ebp, %esp
 	popl	%ebp
@@ -266,7 +206,7 @@ check:
 	fnstsw	%ax
 	andb	$69, %ah
 	xorb	$64, %ah
-	jne	.L20
+	jne	.L19
 	movl	12(%ebp), %eax
 	addl	$8, %eax
 	fldl	.LC5
@@ -275,7 +215,7 @@ check:
 	fnstsw	%ax
 	andb	$69, %ah
 	xorb	$64, %ah
-	jne	.L20
+	jne	.L19
 	movl	12(%ebp), %eax
 	addl	$16, %eax
 	fldl	.LC6
@@ -284,7 +224,7 @@ check:
 	fnstsw	%ax
 	andb	$69, %ah
 	xorb	$64, %ah
-	jne	.L20
+	jne	.L19
 	movl	12(%ebp), %eax
 	addl	$24, %eax
 	fldl	.LC7
@@ -293,22 +233,22 @@ check:
 	fnstsw	%ax
 	andb	$69, %ah
 	xorb	$64, %ah
-	jne	.L20
+	jne	.L19
 	cmpl	$-2, 16(%ebp)
-	jne	.L20
+	jne	.L19
 	movl	$1, %eax
-	jmp	.L21
-.L20:
+	jmp	.L20
+.L19:
 	movl	$0, %eax
-.L21:
+.L20:
 	movl	%eax, -28(%ebp)
 	cmpl	$0, -28(%ebp)
-	je	.L22
+	je	.L21
 	movl	$.LC8, -156(%ebp)
-	jmp	.L23
-.L22:
+	jmp	.L22
+.L21:
 	movl	$.LC9, -156(%ebp)
-.L23:
+.L22:
 	movl	12(%ebp), %eax
 	addl	$24, %eax
 	fldl	(%eax)
@@ -405,109 +345,100 @@ results:
 	movl	%esp, %ebp
 	subl	$120, %esp
 	fldl	in.3
-	fstpl	-24(%ebp)
-	fldl	in.3+8
 	fstpl	-32(%ebp)
-	fldl	in.3+16
+	fldl	in.3+8
 	fstpl	-40(%ebp)
-	fldl	in.3+24
+	fldl	in.3+16
 	fstpl	-48(%ebp)
-	fldl	in.3+32
+	fldl	in.3+24
 	fstpl	-56(%ebp)
+	fldl	in.3+32
+	fstpl	-64(%ebp)
 	call	cpu_features
-	movl	%eax, -16(%ebp)
-	movw	$0, -58(%ebp)
-	movl	$0, -64(%ebp)
-	movl	$1, -12(%ebp)
-#APP
-# 121 "user/bin/fputest.c" 1
-	fnstcw -58(%ebp)
-# 0 "" 2
-#NO_APP
-	movl	-16(%ebp), %eax
+	movl	%eax, -20(%ebp)
+	movw	$0, -22(%ebp)
+	movl	$0, -12(%ebp)
+	movl	$1, -16(%ebp)
+	call	fpu_fcw
+	movw	%ax, -22(%ebp)
+	movl	-20(%ebp), %eax
+	andl	$33554432, %eax
+	testl	%eax, %eax
+	je	.L25
+	call	fpu_mxcsr
+	movl	%eax, -12(%ebp)
+.L25:
+	movl	-20(%ebp), %eax
 	andl	$33554432, %eax
 	testl	%eax, %eax
 	je	.L26
-#APP
-# 122 "user/bin/fputest.c" 1
-	stmxcsr -64(%ebp)
-# 0 "" 2
-#NO_APP
-.L26:
-	movl	-16(%ebp), %eax
-	andl	$33554432, %eax
-	testl	%eax, %eax
-	je	.L27
-	movl	-64(%ebp), %edx
-	movw	-58(%ebp), %ax
+	movw	-22(%ebp), %ax
 	andl	$65535, %eax
 	subl	$4, %esp
-	pushl	%edx
+	pushl	-12(%ebp)
 	pushl	%eax
 	pushl	$.LC11
 	call	printf
 	addl	$16, %esp
-	jmp	.L28
-.L27:
-	movw	-58(%ebp), %ax
+	jmp	.L27
+.L26:
+	movw	-22(%ebp), %ax
 	andl	$65535, %eax
 	subl	$8, %esp
 	pushl	%eax
 	pushl	$.LC12
 	call	printf
 	addl	$16, %esp
-.L28:
-	movw	-58(%ebp), %ax
-	cmpw	$895, %ax
-	jne	.L29
-	movl	-16(%ebp), %eax
+.L27:
+	cmpw	$895, -22(%ebp)
+	jne	.L28
+	movl	-20(%ebp), %eax
 	andl	$33554432, %eax
 	testl	%eax, %eax
-	je	.L30
-	movl	-64(%ebp), %eax
-	cmpl	$8064, %eax
-	jne	.L29
-.L30:
-	movl	$1, %eax
-	jmp	.L31
+	je	.L29
+	cmpl	$8064, -12(%ebp)
+	jne	.L28
 .L29:
+	movl	$1, %eax
+	jmp	.L30
+.L28:
 	movl	$0, %eax
-.L31:
-	movl	%eax, -12(%ebp)
+.L30:
+	movl	%eax, -16(%ebp)
 	cmpl	$0, 8(%ebp)
-	je	.L32
+	je	.L31
 	subl	$12, %esp
 	pushl	$.LC13
 	call	printf
 	addl	$16, %esp
-	jmp	.L33
-.L32:
+	jmp	.L32
+.L31:
 	subl	$12, %esp
 	pushl	$.LC14
 	call	printf
 	addl	$16, %esp
-	movl	$0, -12(%ebp)
-.L33:
-	fldl	-24(%ebp)
+	movl	$0, -16(%ebp)
+.L32:
 	fldl	-32(%ebp)
+	fldl	-40(%ebp)
 	faddp	%st, %st(1)
 	fstpl	-96(%ebp)
 	fldl	-96(%ebp)
-	fldl	-40(%ebp)
+	fldl	-48(%ebp)
 	fmulp	%st, %st(1)
 	fstpl	-88(%ebp)
 	fldl	-88(%ebp)
-	fldl	-48(%ebp)
+	fldl	-56(%ebp)
 	fdivrp	%st, %st(1)
 	fstpl	-80(%ebp)
-	fldl	-32(%ebp)
+	fldl	-40(%ebp)
 	subl	$8, %esp
 	leal	-8(%esp), %esp
 	fstpl	(%esp)
 	call	x87_sqrt
 	addl	$16, %esp
 	fstpl	-72(%ebp)
-	fldl	-56(%ebp)
+	fldl	-64(%ebp)
 	fnstcw	-106(%ebp)
 	movw	-106(%ebp), %ax
 	orb	$12, %ah
@@ -526,19 +457,19 @@ results:
 	call	check
 	addl	$16, %esp
 	testl	%eax, %eax
-	je	.L34
-	cmpl	$0, -12(%ebp)
-	je	.L34
+	je	.L33
+	cmpl	$0, -16(%ebp)
+	je	.L33
 	movl	$1, %eax
-	jmp	.L35
-.L34:
+	jmp	.L34
+.L33:
 	movl	$0, %eax
-.L35:
-	movl	%eax, -12(%ebp)
-	movl	-16(%ebp), %eax
+.L34:
+	movl	%eax, -16(%ebp)
+	movl	-20(%ebp), %eax
 	andl	$67108864, %eax
 	testl	%eax, %eax
-	je	.L36
+	je	.L35
 	subl	$4, %esp
 	pushl	$32
 	pushl	$0
@@ -563,35 +494,35 @@ results:
 	call	check
 	addl	$16, %esp
 	testl	%eax, %eax
-	je	.L37
-	cmpl	$0, -12(%ebp)
-	je	.L37
+	je	.L36
+	cmpl	$0, -16(%ebp)
+	je	.L36
 	movl	$1, %eax
-	jmp	.L38
-.L37:
-	movl	$0, %eax
-.L38:
-	movl	%eax, -12(%ebp)
-	jmp	.L39
+	jmp	.L37
 .L36:
+	movl	$0, %eax
+.L37:
+	movl	%eax, -16(%ebp)
+	jmp	.L38
+.L35:
 	subl	$12, %esp
 	pushl	$.LC17
 	call	printf
 	addl	$16, %esp
-.L39:
-	cmpl	$0, -12(%ebp)
-	je	.L40
+.L38:
+	cmpl	$0, -16(%ebp)
+	je	.L39
 	movl	$.LC18, %eax
-	jmp	.L41
-.L40:
+	jmp	.L40
+.L39:
 	movl	$.LC19, %eax
-.L41:
+.L40:
 	subl	$8, %esp
 	pushl	%eax
 	pushl	$.LC20
 	call	printf
 	addl	$16, %esp
-	cmpl	$0, -12(%ebp)
+	cmpl	$0, -16(%ebp)
 	sete	%al
 	andl	$255, %eax
 	movl	%ebp, %esp
@@ -620,77 +551,75 @@ results:
 race:
 	pushl	%ebp
 	movl	%esp, %ebp
-	pushl	%edi
-	pushl	%esi
 	pushl	%ebx
-	subl	$60, %esp
+	subl	$52, %esp
 	call	cpu_features
-	movl	%eax, -36(%ebp)
-	movl	-36(%ebp), %eax
+	movl	%eax, -16(%ebp)
+	movl	-16(%ebp), %eax
 	andl	$33554432, %eax
 	testl	%eax, %eax
 	setne	%al
 	andl	$255, %eax
-	movl	%eax, -40(%ebp)
+	movl	%eax, -20(%ebp)
 	call	getpid
-	movl	%eax, -44(%ebp)
-	movl	$0, -28(%ebp)
-	jmp	.L44
-.L45:
-	fildl	-44(%ebp)
+	movl	%eax, -24(%ebp)
+	movl	$0, -12(%ebp)
+	jmp	.L43
+.L44:
+	fildl	-24(%ebp)
 	fldl	.LC21
 	fmulp	%st, %st(1)
-	fildl	-28(%ebp)
+	fildl	-12(%ebp)
 	faddp	%st, %st(1)
 	fldl	.LC22
 	faddp	%st, %st(1)
-	movl	-28(%ebp), %eax
+	movl	-12(%ebp), %eax
 	addl	$16, %eax
 	fstpl	in.2(,%eax,8)
-	incl	-28(%ebp)
-.L44:
-	cmpl	$7, -28(%ebp)
-	jle	.L45
-	movl	$0, -28(%ebp)
-	jmp	.L46
-.L49:
-	movl	-44(%ebp), %eax
+	incl	-12(%ebp)
+.L43:
+	cmpl	$7, -12(%ebp)
+	jle	.L44
+	movl	$0, -12(%ebp)
+	jmp	.L45
+.L48:
+	movl	-24(%ebp), %eax
 	movb	%al, %dl
 	movb	%dl, %al
 	sall	$5, %eax
 	subl	%edx, %eax
-	movb	%al, -57(%ebp)
-	movl	-28(%ebp), %eax
+	movb	%al, -41(%ebp)
+	movl	-12(%ebp), %eax
 	movb	%al, %dl
 	movb	%dl, %al
 	sall	$3, %eax
 	subl	%edx, %eax
 	movb	%al, %bl
-	movl	-28(%ebp), %eax
+	movl	-12(%ebp), %eax
 	testl	%eax, %eax
-	jns	.L47
+	jns	.L46
 	addl	$15, %eax
-.L47:
+.L46:
 	sarl	$4, %eax
 	movl	%eax, %ecx
-	movl	-28(%ebp), %eax
+	movl	-12(%ebp), %eax
 	andl	$-2147483633, %eax
 	testl	%eax, %eax
-	jns	.L48
+	jns	.L47
 	decl	%eax
 	orl	$-16, %eax
 	incl	%eax
-.L48:
-	movb	-57(%ebp), %dl
+.L47:
+	movb	-41(%ebp), %dl
 	addl	%ebx, %edx
 	sall	$4, %ecx
 	addl	%ecx, %eax
 	addl	$in.2, %eax
 	movb	%dl, (%eax)
-	incl	-28(%ebp)
-.L46:
-	cmpl	$127, -28(%ebp)
-	jle	.L49
+	incl	-12(%ebp)
+.L45:
+	cmpl	$127, -12(%ebp)
+	jle	.L48
 	movw	$3967, in.2+196
 	movl	$32640, in.2+192
 	subl	$4, %esp
@@ -699,98 +628,17 @@ race:
 	pushl	$out.1
 	call	memset
 	addl	$16, %esp
-	cmpl	$0, -40(%ebp)
-	je	.L50
-	movl	$in.2, %edx
-	movl	$out.1, %ecx
-	movl	$15, %eax
-	movl	$300, %ebx
-	movl	%edx, %esi
-	movl	%ecx, %edi
-#APP
-# 171 "user/bin/fputest.c" 1
-	fldcw 196(%esi)
-	fldl 184(%esi)
-	fldl 176(%esi)
-	fldl 168(%esi)
-	fldl 160(%esi)
-	fldl 152(%esi)
-	fldl 144(%esi)
-	fldl 136(%esi)
-	fldl 128(%esi)
-	ldmxcsr 192(%esi)
-	movups 0(%esi), %xmm0
-	movups 16(%esi), %xmm1
-	movups 32(%esi), %xmm2
-	movups 48(%esi), %xmm3
-	movups 64(%esi), %xmm4
-	movups 80(%esi), %xmm5
-	movups 96(%esi), %xmm6
-	movups 112(%esi), %xmm7
-	int $0x80
-	fstpl 128(%edi)
-	fstpl 136(%edi)
-	fstpl 144(%edi)
-	fstpl 152(%edi)
-	fstpl 160(%edi)
-	fstpl 168(%edi)
-	fstpl 176(%edi)
-	fstpl 184(%edi)
-	fnstcw 196(%edi)
-	stmxcsr 192(%edi)
-	movups %xmm0, 0(%edi)
-	movups %xmm1, 16(%edi)
-	movups %xmm2, 32(%edi)
-	movups %xmm3, 48(%edi)
-	movups %xmm4, 64(%edi)
-	movups %xmm5, 80(%edi)
-	movups %xmm6, 96(%edi)
-	movups %xmm7, 112(%edi)
-	
-# 0 "" 2
-#NO_APP
-	movl	%eax, -32(%ebp)
-	jmp	.L51
-.L50:
-	movl	$in.2, %edx
-	movl	$out.1, %ecx
-	movl	$15, %eax
-	movl	$300, %ebx
-	movl	%edx, %esi
-	movl	%ecx, %edi
-#APP
-# 174 "user/bin/fputest.c" 1
-	fldcw 196(%esi)
-	fldl 184(%esi)
-	fldl 176(%esi)
-	fldl 168(%esi)
-	fldl 160(%esi)
-	fldl 152(%esi)
-	fldl 144(%esi)
-	fldl 136(%esi)
-	fldl 128(%esi)
-	int $0x80
-	fstpl 128(%edi)
-	fstpl 136(%edi)
-	fstpl 144(%edi)
-	fstpl 152(%edi)
-	fstpl 160(%edi)
-	fstpl 168(%edi)
-	fstpl 176(%edi)
-	fstpl 184(%edi)
-	fnstcw 196(%edi)
-	
-# 0 "" 2
-#NO_APP
-	movl	%eax, -32(%ebp)
-.L51:
-#APP
-# 176 "user/bin/fputest.c" 1
-	fninit
-# 0 "" 2
-#NO_APP
-	cmpl	$0, -32(%ebp)
-	jne	.L52
+	subl	$12, %esp
+	pushl	$300
+	pushl	$15
+	pushl	-20(%ebp)
+	pushl	$out.1
+	pushl	$in.2
+	call	fpu_race
+	addl	$32, %esp
+	movl	%eax, -28(%ebp)
+	cmpl	$0, -28(%ebp)
+	jne	.L49
 	subl	$4, %esp
 	pushl	$64
 	pushl	$out.1+128
@@ -798,13 +646,13 @@ race:
 	call	memcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L52
+	jne	.L49
 	movl	out.1+196, %edx
 	movl	in.2+196, %eax
 	cmpw	%ax, %dx
-	jne	.L52
-	cmpl	$0, -40(%ebp)
-	je	.L53
+	jne	.L49
+	cmpl	$0, -20(%ebp)
+	je	.L50
 	subl	$4, %esp
 	pushl	$128
 	pushl	$out.1
@@ -812,40 +660,40 @@ race:
 	call	memcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L52
+	jne	.L49
 	movl	out.1+192, %edx
 	movl	in.2+192, %eax
 	cmpl	%eax, %edx
-	jne	.L52
-.L53:
+	jne	.L49
+.L50:
 	movl	$1, %eax
-	jmp	.L54
-.L52:
+	jmp	.L51
+.L49:
 	movl	$0, %eax
-.L54:
-	movl	%eax, -48(%ebp)
-	cmpl	$0, -48(%ebp)
-	je	.L55
+.L51:
+	movl	%eax, -32(%ebp)
+	cmpl	$0, -32(%ebp)
+	je	.L52
 	movl	$.LC23, %edx
-	jmp	.L56
-.L55:
+	jmp	.L53
+.L52:
 	movl	$.LC24, %edx
-.L56:
-	cmpl	$0, -40(%ebp)
-	je	.L57
+.L53:
+	cmpl	$0, -20(%ebp)
+	je	.L54
 	movl	$.LC25, %eax
-	jmp	.L58
-.L57:
+	jmp	.L55
+.L54:
 	movl	$.LC26, %eax
-.L58:
+.L55:
 	pushl	%edx
 	pushl	%eax
-	pushl	-44(%ebp)
+	pushl	-24(%ebp)
 	pushl	$.LC27
 	call	printf
 	addl	$16, %esp
-	cmpl	$0, -48(%ebp)
-	jne	.L59
+	cmpl	$0, -32(%ebp)
+	jne	.L56
 	movl	in.2+192, %ebx
 	movl	out.1+192, %ecx
 	movl	in.2+196, %eax
@@ -858,30 +706,28 @@ race:
 	pushl	%ecx
 	pushl	%edx
 	pushl	%eax
-	pushl	-32(%ebp)
+	pushl	-28(%ebp)
 	pushl	$.LC28
 	call	printf
 	addl	$32, %esp
-.L59:
-	cmpl	$0, -48(%ebp)
-	je	.L60
+.L56:
+	cmpl	$0, -32(%ebp)
+	je	.L57
 	movl	$.LC18, %eax
-	jmp	.L61
-.L60:
+	jmp	.L58
+.L57:
 	movl	$.LC19, %eax
-.L61:
+.L58:
 	subl	$8, %esp
 	pushl	%eax
 	pushl	$.LC29
 	call	printf
 	addl	$16, %esp
-	cmpl	$0, -48(%ebp)
+	cmpl	$0, -32(%ebp)
 	sete	%al
 	andl	$255, %eax
-	leal	-12(%ebp), %esp
-	popl	%ebx
-	popl	%esi
-	popl	%edi
+	movl	-4(%ebp), %ebx
+	movl	%ebp, %esp
 	popl	%ebp
 	ret
 	.size	race, .-race
@@ -902,8 +748,8 @@ formats:
 	subl	$88, %esp
 	movl	$0, -16(%ebp)
 	movl	$0, -12(%ebp)
-	jmp	.L64
-.L66:
+	jmp	.L61
+.L63:
 	movl	-12(%ebp), %eax
 	sall	$4, %eax
 	addl	$cases.0, %eax
@@ -932,7 +778,7 @@ formats:
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	je	.L65
+	je	.L62
 	movl	-12(%ebp), %eax
 	sall	$4, %eax
 	addl	$cases.0+12, %eax
@@ -949,11 +795,11 @@ formats:
 	call	printf
 	addl	$16, %esp
 	incl	-16(%ebp)
-.L65:
+.L62:
 	incl	-12(%ebp)
-.L64:
+.L61:
 	cmpl	$21, -12(%ebp)
-	jle	.L66
+	jle	.L63
 	subl	$12, %esp
 	fldl	.LC31
 	leal	-8(%esp), %esp
@@ -970,12 +816,12 @@ formats:
 	call	printf
 	addl	$48, %esp
 	cmpl	$0, -16(%ebp)
-	je	.L67
+	je	.L64
 	movl	$.LC19, %eax
-	jmp	.L68
-.L67:
+	jmp	.L65
+.L64:
 	movl	$.LC18, %eax
-.L68:
+.L65:
 	subl	$8, %esp
 	pushl	%eax
 	pushl	$.LC33
@@ -1009,7 +855,7 @@ main:
 	movl	%ecx, %ebx
 	movl	(%ebx), %eax
 	cmpl	$1, %eax
-	jne	.L71
+	jne	.L68
 	movl	%ebx, %eax
 	andl	$15, %eax
 	testl	%eax, %eax
@@ -1019,11 +865,11 @@ main:
 	pushl	%eax
 	call	results
 	addl	$16, %esp
-	jmp	.L72
-.L71:
+	jmp	.L69
+.L68:
 	movl	(%ebx), %eax
 	cmpl	$2, %eax
-	jne	.L73
+	jne	.L70
 	movl	4(%ebx), %eax
 	addl	$4, %eax
 	movl	(%eax), %eax
@@ -1033,13 +879,13 @@ main:
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L73
+	jne	.L70
 	call	race
-	jmp	.L72
-.L73:
+	jmp	.L69
+.L70:
 	movl	(%ebx), %eax
 	cmpl	$2, %eax
-	jne	.L74
+	jne	.L71
 	movl	4(%ebx), %eax
 	addl	$4, %eax
 	movl	(%eax), %eax
@@ -1049,10 +895,10 @@ main:
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L74
+	jne	.L71
 	call	formats
-	jmp	.L72
-.L74:
+	jmp	.L69
+.L71:
 	movl	stderr, %eax
 	subl	$8, %esp
 	pushl	$.LC36
@@ -1060,7 +906,7 @@ main:
 	call	fprintf
 	addl	$16, %esp
 	movl	$2, %eax
-.L72:
+.L69:
 	leal	-8(%ebp), %esp
 	popl	%ecx
 	popl	%ebx

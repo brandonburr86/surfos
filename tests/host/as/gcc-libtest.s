@@ -3219,18 +3219,464 @@ mode_order:
 	popl	%ebp
 	ret
 	.size	mode_order, .-mode_order
+	.local	sj_outer
+	.comm	sj_outer,24,4
+	.local	sj_inner
+	.comm	sj_inner,24,4
+	.type	sj_dive, @function
+sj_dive:
+	pushl	%ebp
+	movl	%esp, %ebp
+	subl	$88, %esp
+	movl	12(%ebp), %eax
+	movl	%eax, %edx
+	addl	%edx, %edx
+	addl	%edx, %eax
+	incl	%eax
+	movl	%eax, -12(%ebp)
+	movl	12(%ebp), %edx
+	movl	%edx, %eax
+	sall	$2, %eax
+	addl	%edx, %eax
+	addl	$2, %eax
+	movl	%eax, -16(%ebp)
+	movl	12(%ebp), %eax
+	movl	%eax, %edx
+	addl	%edx, %edx
+	addl	%eax, %edx
+	addl	%edx, %edx
+	addl	%edx, %eax
+	addl	$3, %eax
+	movl	%eax, -20(%ebp)
+	movl	12(%ebp), %eax
+	movb	%al, -84(%ebp)
+	cmpl	$0, 12(%ebp)
+	jns	.L136
+	movl	$0, %eax
+	jmp	.L137
+.L136:
+	cmpl	$0, 12(%ebp)
+	jne	.L138
+	subl	$8, %esp
+	pushl	16(%ebp)
+	pushl	8(%ebp)
+	call	longjmp
+.L138:
+	movl	12(%ebp), %eax
+	decl	%eax
+	subl	$4, %esp
+	pushl	16(%ebp)
+	pushl	%eax
+	pushl	8(%ebp)
+	call	sj_dive
+	addl	$16, %esp
+	movl	-12(%ebp), %edx
+	addl	%eax, %edx
+	movl	-16(%ebp), %eax
+	addl	%eax, %edx
+	movl	-20(%ebp), %eax
+	addl	%eax, %edx
+	movb	-84(%ebp), %al
+	movsbl	%al, %eax
+	addl	%edx, %eax
+.L137:
+	movl	%ebp, %esp
+	popl	%ebp
+	ret
+	.size	sj_dive, .-sj_dive
+	.type	sj_stack, @function
+sj_stack:
+	pushl	%ebp
+	movl	%esp, %ebp
+	subl	$16, %esp
+	movl	$0, -4(%ebp)
+	leal	-4(%ebp), %eax
+	movl	%ebp, %esp
+	popl	%ebp
+	ret
+	.size	sj_stack, .-sj_stack
+	.data
+	.align 4
+	.type	sj_probe, @object
+	.size	sj_probe, 4
+sj_probe:
+	.long	sj_stack
 	.section	.rodata
 .LC203:
-	.string	""
+	.string	"1111"
 .LC204:
-	.string	"closed"
+	.string	"2222"
 .LC205:
-	.string	"order"
+	.string	"3333"
 .LC206:
+	.string	"4444"
+.LC207:
+	.string	"the first return is 0, once"
+	.align 4
+.LC208:
+	.string	"the second return has longjmp()'s value"
+	.align 4
+.LC209:
+	.string	"the caller's variables after a jump"
+.LC210:
+	.string	"a value of 0 comes back as 1"
+.LC211:
+	.string	"a jump from 60 calls down"
+	.align 4
+.LC212:
+	.string	"the caller's variables after the deep jump"
+.LC213:
+	.string	"the inner note"
+.LC214:
+	.string	"the outer note"
+	.align 4
+.LC215:
+	.string	"the stack pointer after 20000 jumps"
+.LC216:
+	.string	"setjmp"
+	.text
+	.type	mode_setjmp, @function
+mode_setjmp:
+	pushl	%ebp
+	movl	%esp, %ebp
+	pushl	%ebx
+	subl	$52, %esp
+	movl	$0, -28(%ebp)
+	movl	$0, -36(%ebp)
+	movl	$0, -40(%ebp)
+	movl	$0, -44(%ebp)
+	subl	$12, %esp
+	pushl	$.LC203
+	call	atoi
+	addl	$16, %esp
+	movl	%eax, -12(%ebp)
+	subl	$12, %esp
+	pushl	$.LC204
+	call	atoi
+	addl	$16, %esp
+	movl	%eax, -16(%ebp)
+	subl	$12, %esp
+	pushl	$.LC205
+	call	atoi
+	addl	$16, %esp
+	movl	%eax, -20(%ebp)
+	subl	$12, %esp
+	pushl	$.LC206
+	call	atoi
+	addl	$16, %esp
+	movl	%eax, -24(%ebp)
+	subl	$12, %esp
+	pushl	$sj_outer
+	call	setjmp
+	addl	$16, %esp
+	testl	%eax, %eax
+	je	.L143
+	cmpl	$7, %eax
+	je	.L144
+	jmp	.L178
+.L143:
+	movl	-28(%ebp), %eax
+	testl	%eax, %eax
+	sete	%al
+	andl	$255, %eax
+	subl	$8, %esp
+	pushl	$.LC207
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	movl	$1, -28(%ebp)
+	subl	$8, %esp
+	pushl	$7
+	pushl	$sj_outer
+	call	longjmp
+.L144:
+	movl	$7, -36(%ebp)
+	jmp	.L146
+.L178:
+	movl	$-1, -36(%ebp)
+.L146:
+	movl	-36(%ebp), %eax
+	cmpl	$7, %eax
+	jne	.L147
+	movl	-28(%ebp), %eax
+	cmpl	$1, %eax
+	jne	.L147
+	movl	$1, %eax
+	jmp	.L148
+.L147:
+	movl	$0, %eax
+.L148:
+	subl	$8, %esp
+	pushl	$.LC208
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	cmpl	$1111, -12(%ebp)
+	jne	.L149
+	cmpl	$2222, -16(%ebp)
+	jne	.L149
+	cmpl	$3333, -20(%ebp)
+	jne	.L149
+	cmpl	$4444, -24(%ebp)
+	jne	.L149
+	movl	$1, %eax
+	jmp	.L150
+.L149:
+	movl	$0, %eax
+.L150:
+	subl	$8, %esp
+	pushl	$.LC209
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	movl	$0, -36(%ebp)
+	subl	$12, %esp
+	pushl	$sj_outer
+	call	setjmp
+	addl	$16, %esp
+	testl	%eax, %eax
+	je	.L151
+	cmpl	$1, %eax
+	je	.L152
+	jmp	.L179
+.L151:
+	subl	$8, %esp
+	pushl	$0
+	pushl	$sj_outer
+	call	longjmp
+.L152:
+	movl	$1, -36(%ebp)
+	jmp	.L154
+.L179:
+	movl	$-1, -36(%ebp)
+.L154:
+	movl	-36(%ebp), %eax
+	cmpl	$1, %eax
+	sete	%al
+	andl	$255, %eax
+	subl	$8, %esp
+	pushl	$.LC210
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	movl	$0, -36(%ebp)
+	subl	$12, %esp
+	pushl	$sj_outer
+	call	setjmp
+	addl	$16, %esp
+	cmpl	$-5, %eax
+	je	.L155
+	testl	%eax, %eax
+	jne	.L156
+	subl	$4, %esp
+	pushl	$-5
+	pushl	$60
+	pushl	$sj_outer
+	call	sj_dive
+	addl	$16, %esp
+	jmp	.L157
+.L155:
+	movl	$-5, -36(%ebp)
+	jmp	.L157
+.L156:
+	movl	$-1, -36(%ebp)
+.L157:
+	movl	-36(%ebp), %eax
+	cmpl	$-5, %eax
+	sete	%al
+	andl	$255, %eax
+	subl	$8, %esp
+	pushl	$.LC211
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	cmpl	$1111, -12(%ebp)
+	jne	.L158
+	cmpl	$2222, -16(%ebp)
+	jne	.L158
+	cmpl	$3333, -20(%ebp)
+	jne	.L158
+	cmpl	$4444, -24(%ebp)
+	jne	.L158
+	movl	$1, %eax
+	jmp	.L159
+.L158:
+	movl	$0, %eax
+.L159:
+	subl	$8, %esp
+	pushl	$.LC212
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	movl	$0, -28(%ebp)
+	movl	$0, -36(%ebp)
+	subl	$12, %esp
+	pushl	$sj_outer
+	call	setjmp
+	addl	$16, %esp
+	testl	%eax, %eax
+	je	.L177
+	cmpl	$22, %eax
+	je	.L161
+	jmp	.L180
+.L177:
+	subl	$12, %esp
+	pushl	$sj_inner
+	call	setjmp
+	addl	$16, %esp
+	testl	%eax, %eax
+	je	.L163
+	cmpl	$21, %eax
+	je	.L164
+	jmp	.L181
+.L163:
+	subl	$4, %esp
+	pushl	$21
+	pushl	$5
+	pushl	$sj_inner
+	call	sj_dive
+	addl	$16, %esp
+	jmp	.L166
+.L164:
+	movl	$21, -40(%ebp)
+	jmp	.L166
+.L181:
+	movl	$-1, -40(%ebp)
+.L166:
+	movl	-40(%ebp), %eax
+	cmpl	$21, %eax
+	sete	%al
+	andl	$255, %eax
+	subl	$8, %esp
+	pushl	$.LC213
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	movl	-28(%ebp), %eax
+	incl	%eax
+	movl	%eax, -28(%ebp)
+	subl	$4, %esp
+	pushl	$22
+	pushl	$5
+	pushl	$sj_outer
+	call	sj_dive
+	addl	$16, %esp
+	jmp	.L167
+.L161:
+	movl	$22, -36(%ebp)
+	jmp	.L167
+.L180:
+	movl	$-1, -36(%ebp)
+.L167:
+	movl	-36(%ebp), %eax
+	cmpl	$22, %eax
+	jne	.L168
+	movl	-28(%ebp), %eax
+	cmpl	$1, %eax
+	jne	.L168
+	movl	$1, %eax
+	jmp	.L169
+.L168:
+	movl	$0, %eax
+.L169:
+	subl	$8, %esp
+	pushl	$.LC214
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	movl	$0, -32(%ebp)
+	jmp	.L170
+.L175:
+	movl	-32(%ebp), %eax
+	testl	%eax, %eax
+	jle	.L171
+	subl	$12, %esp
+	pushl	$sj_outer
+	call	setjmp
+	addl	$16, %esp
+	testl	%eax, %eax
+	jne	.L171
+	movl	-32(%ebp), %ebx
+	movl	-32(%ebp), %ecx
+	movl	$-1840700269, %edx
+	movl	%ecx, %eax
+	imull	%edx
+	leal	(%edx,%ecx), %eax
+	sarl	$2, %eax
+	movl	%eax, %edx
+	movl	%ecx, %eax
+	sarl	$31, %eax
+	subl	%eax, %edx
+	movl	%edx, %eax
+	addl	%eax, %eax
+	addl	%edx, %eax
+	addl	%eax, %eax
+	addl	%edx, %eax
+	subl	%eax, %ecx
+	movl	%ecx, %edx
+	subl	$4, %esp
+	pushl	%ebx
+	pushl	%edx
+	pushl	$sj_outer
+	call	sj_dive
+	addl	$16, %esp
+.L171:
+	movl	sj_probe, %eax
+	call	*%eax
+	movl	%eax, -48(%ebp)
+	movl	-32(%ebp), %eax
+	testl	%eax, %eax
+	jne	.L172
+	movl	-48(%ebp), %eax
+	movl	%eax, -44(%ebp)
+	jmp	.L173
+.L172:
+	movl	-48(%ebp), %edx
+	movl	-44(%ebp), %eax
+	cmpl	%eax, %edx
+	jne	.L182
+.L173:
+	movl	-32(%ebp), %eax
+	incl	%eax
+	movl	%eax, -32(%ebp)
+.L170:
+	movl	-32(%ebp), %eax
+	cmpl	$20000, %eax
+	jle	.L175
+	jmp	.L174
+.L182:
+	nop
+.L174:
+	movl	-32(%ebp), %eax
+	cmpl	$20001, %eax
+	sete	%al
+	andl	$255, %eax
+	subl	$8, %esp
+	pushl	$.LC215
+	pushl	%eax
+	call	check
+	addl	$16, %esp
+	subl	$12, %esp
+	pushl	$.LC216
+	call	finish
+	addl	$16, %esp
+	movl	-4(%ebp), %ebx
+	movl	%ebp, %esp
+	popl	%ebp
+	ret
+	.size	mode_setjmp, .-mode_setjmp
+	.section	.rodata
+.LC217:
+	.string	""
+.LC218:
+	.string	"closed"
+.LC219:
+	.string	"order"
+.LC220:
 	.string	"all"
 	.align 4
-.LC207:
-	.string	"usage: libtest regex | numbers | math | getopt | system | popen | closed | order | all\n"
+.LC221:
+	.string	"usage: libtest regex | numbers | math | getopt | system | popen | closed | order | setjmp | all\n"
 	.text
 	.globl	main
 	.type	main, @function
@@ -3245,13 +3691,13 @@ main:
 	subl	$16, %esp
 	movl	%ecx, %eax
 	cmpl	$1, (%eax)
-	jle	.L136
+	jle	.L184
 	movl	4(%eax), %eax
 	movl	4(%eax), %eax
-	jmp	.L137
-.L136:
-	movl	$.LC203, %eax
-.L137:
+	jmp	.L185
+.L184:
+	movl	$.LC217, %eax
+.L185:
 	movl	%eax, -12(%ebp)
 	subl	$8, %esp
 	pushl	$.LC52
@@ -3259,87 +3705,97 @@ main:
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L138
+	jne	.L186
 	call	mode_regex
-	jmp	.L139
-.L138:
+	jmp	.L187
+.L186:
 	subl	$8, %esp
 	pushl	$.LC84
 	pushl	-12(%ebp)
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L140
+	jne	.L188
 	call	mode_numbers
-	jmp	.L139
-.L140:
+	jmp	.L187
+.L188:
 	subl	$8, %esp
 	pushl	$.LC99
 	pushl	-12(%ebp)
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L141
+	jne	.L189
 	call	mode_math
-	jmp	.L139
-.L141:
+	jmp	.L187
+.L189:
 	subl	$8, %esp
 	pushl	$.LC107
 	pushl	-12(%ebp)
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L142
+	jne	.L190
 	call	mode_getopt
-	jmp	.L139
-.L142:
+	jmp	.L187
+.L190:
 	subl	$8, %esp
 	pushl	$.LC127
 	pushl	-12(%ebp)
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L143
+	jne	.L191
 	call	mode_system
-	jmp	.L139
-.L143:
+	jmp	.L187
+.L191:
 	subl	$8, %esp
 	pushl	$.LC130
 	pushl	-12(%ebp)
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L144
+	jne	.L192
 	call	mode_popen
-	jmp	.L139
-.L144:
+	jmp	.L187
+.L192:
 	subl	$8, %esp
-	pushl	$.LC204
+	pushl	$.LC218
 	pushl	-12(%ebp)
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L145
+	jne	.L193
 	call	mode_closed
-	jmp	.L139
-.L145:
+	jmp	.L187
+.L193:
 	subl	$8, %esp
-	pushl	$.LC205
+	pushl	$.LC219
 	pushl	-12(%ebp)
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L146
+	jne	.L194
 	call	mode_order
-	jmp	.L139
-.L146:
+	jmp	.L187
+.L194:
 	subl	$8, %esp
-	pushl	$.LC206
+	pushl	$.LC216
 	pushl	-12(%ebp)
 	call	strcmp
 	addl	$16, %esp
 	testl	%eax, %eax
-	jne	.L147
+	jne	.L195
+	call	mode_setjmp
+	jmp	.L187
+.L195:
+	subl	$8, %esp
+	pushl	$.LC220
+	pushl	-12(%ebp)
+	call	strcmp
+	addl	$16, %esp
+	testl	%eax, %eax
+	jne	.L196
 	call	mode_regex
 	movl	%eax, %ebx
 	call	mode_numbers
@@ -3351,19 +3807,21 @@ main:
 	call	mode_system
 	orl	%eax, %ebx
 	call	mode_popen
+	orl	%eax, %ebx
+	call	mode_setjmp
 	orl	%ebx, %eax
 	movl	%eax, -16(%ebp)
 	movl	-16(%ebp), %eax
-	jmp	.L139
-.L147:
+	jmp	.L187
+.L196:
 	movl	stderr, %eax
 	subl	$8, %esp
-	pushl	$.LC207
+	pushl	$.LC221
 	pushl	%eax
 	call	fprintf
 	addl	$16, %esp
 	movl	$2, %eax
-.L139:
+.L187:
 	leal	-8(%ebp), %esp
 	popl	%ecx
 	popl	%ebx

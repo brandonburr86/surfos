@@ -597,7 +597,7 @@ static const char small[] =
    nodes, insertions, fixups, relocations, the tables of the object. */
 static void test_memory(void) {
     static const char *const texts[] = { small, "nop\n", "x: .long x\n jmp x\n .section .a\n .long y\n" };
-    static const char *const files[] = { "sections", "relax", "syntax", "assign", "gcc-crash" };
+    static const char *const files[] = { "sections", "relax", "syntax", "assign", "gcc-wdemo" };
     struct tc_buf out, good, src;
     struct said k;
     char path[300];
