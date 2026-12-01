@@ -178,7 +178,18 @@ static int sys_same_file(void *ctx, const char *a, const char *b) {
     return (find(a) == find(link_to) && !strcmp(b, link_name)) || (find(b) == find(link_to) && !strcmp(a, link_name));
 }
 
-static const struct cc_sys sys = { NULL, sys_load, sys_save, sys_out, sys_say, sys_msg, sys_same_file };
+/* what the assembler is to read in the compiler's place, when a test says so */
+static const char *asm_instead;
+
+static void sys_compiled(void *ctx, const char *path, struct tc_buf *t) {
+    (void)ctx;
+    (void)path;
+    if(!asm_instead) return;
+    t->len = 0;
+    tc_buf_puts(t, asm_instead);
+}
+
+static const struct cc_sys sys = { NULL, sys_load, sys_save, sys_out, sys_say, sys_msg, sys_same_file, sys_compiled };
 static struct cc_env env = { "/lib", "/inc", NULL, NULL, HERE };
 
 /* cc with these words: its status. What it wrote, printed and said is in the tables above. */
@@ -476,6 +487,13 @@ static int still(const char *path, const char *t) {
     return f && f->len == strlen(t) && !memcmp(f->data, t, f->len);
 }
 
+static int count(const char *in, const char *what) {
+    int n = 0;
+
+    for(in = strstr(in, what); in; in = strstr(in + 1, what)) n++;
+    return n;
+}
+
 /* cc with these words refuses to write over a file it reads, before it has opened one */
 #define REFUSED(...) (cc(__VA_ARGS__, NULL) == 2 && strstr(msgs, "it would be written over") && n_saves == 0 && n_loads == 0)
 
@@ -534,6 +552,44 @@ static void test_same_file(void) {
     archive("/two/libt.a", "thrice.o/", "thrice.o");
 }
 
+/* When the assembler refuses what the compiler wrote, the fault is the toolchain's: the line it names is a line of
+   text nobody sees, so the message is cc's own against the source, and the status is 2. No source should reach
+   this, so the test puts text of its own where the compiler's was (cc_sys's compiled). A warning is said as a
+   warning, and tc_say()'s closing note goes through as it is. The user's own assembly is the user's. */
+static void test_assembler_refuses(void) {
+    static char many[25 * 8 + 1];
+    struct file *f;
+    int i;
+
+    asm_instead = "\t.text\n\tbogus\t%eax\n";
+    CHECK(cc("-c", "keep.c", NULL) == 2 && !find("keep.o") && n_saves == 0);
+    CHECK(strstr(said, "keep.c:0: error: the assembler refused line 2 of what the compiler wrote for this file "
+                       "(a fault of cc's, not of the program): ") && count(said, "\n") == 1);
+    CHECK(cc("keep.c", "hello.c", "-o", "kept", NULL) == 2 && n_saves == 0 && same("kept", "hello") &&
+          count(said, "refused line 2") == 1);                              /* trouble: the run stops at that file */
+    CHECK(cc("-S", "keep.c", NULL) == 0 && (f = find("keep.s")) != NULL && strstr(f->data, "main:"));   /* no assembler, no hook */
+
+    many[0] = 0;
+    for(i = 0; i < 25; i++) strcat(many, "\tbogus\n");
+    asm_instead = many;
+    CHECK(cc("-c", "keep.c", NULL) == 2 && count(said, "the assembler refused line ") == 20 && !find("keep.o"));
+    CHECK(strstr(said, "keep.c:0: note: too many errors; stopping here\n") && !strstr(said, "refused line 0"));
+
+    asm_instead = "\t.text\n\t.globl\tmain\nmain:\n\tret\n\t.data\n\t.byte\t300\n";
+    CHECK(cc("-c", "keep.c", NULL) == 0 && is_elf("keep.o", 1));
+    CHECK(strstr(said, "keep.c:0: warning: the assembler warns about line 6 of what the compiler wrote for this file") &&
+          !strstr(said, "refused") && count(said, "\n") == 1);
+    CHECK(cc("-c", "-w", "keep.c", NULL) == 0 && !said[0]);
+    asm_instead = NULL;
+
+    text("own.s", "\t.text\n\tbogus\t%eax\n");
+    CHECK(cc("-c", "own.s", NULL) == 1 && strstr(said, "own.s:2: error: ") && !strstr(said, "compiler wrote") && !find("own.o"));
+    text("warn.s", "\t.data\n\t.byte\t300\n");
+    CHECK(cc("-c", "warn.s", NULL) == 0 && strstr(said, "warn.s:2: warning: ") && !strstr(said, "compiler wrote"));
+    forget("keep.o");
+    forget("keep.s");
+}
+
 /* Every allocation of a build refused in turn: status 2 each time, "out of memory" said at least once in all,
    nothing written by a build that failed, nothing left allocated. */
 static void test_memory(void) {
@@ -581,6 +637,7 @@ int main(void) {
     test_options();
     test_errors();
     test_same_file();
+    test_assembler_refuses();
     test_memory();
     printf("test_driver: digests %08lx (prog) %08lx (hello.o) %08lx (hello.s), the same on every host\n", digest("prog"),
            digest("hello.o"), digest("hello.s"));

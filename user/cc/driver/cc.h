@@ -38,6 +38,10 @@ struct cc_sys {
        it, both there)? 1 or 0. cc_run() compares the names itself, made whole against cc_env's cwd, and asks
        this besides. NULL where names are all there is: SurfOS has no links. */
     int (*same_file)(void *ctx, const char *a, const char *b);
+    /* For tests, NULL in the program: called with what the compiler wrote for path, before the assembler reads
+       it, and may put other text there. The only way to see what cc does when the assembler refuses the
+       compiler's text, which no source should reach. */
+    void (*compiled)(void *ctx, const char *path, struct tc_buf *text);
 };
 
 struct cc_env {

@@ -105,13 +105,14 @@ static void relay_say(void *ctx, int kind, const char *file, int line, const cha
     const struct cc_sys *sys = r->c->sys;
     char own[640];
 
-    if(r->generated && kind != TC_FATAL) {
-        snprintf(own, sizeof(own), "the assembler refused line %d of what the compiler wrote for this file "
-                                   "(a fault of cc's, not of the program): %.400s", line, text);
+    if(r->generated && (kind == TC_ERROR || kind == TC_WARNING)) {
+        snprintf(own, sizeof(own), "the assembler %s line %d of what the compiler wrote for this file "
+                                   "(a fault of cc's, not of the program): %.400s",
+                 kind == TC_ERROR ? "refused" : "warns about", line, text);
         sys->say(sys->ctx, kind, r->src, 0, own);
         return;
     }
-    sys->say(sys->ctx, kind, file, line, text);
+    sys->say(sys->ctx, kind, file, line, text);          /* a note ("too many errors") and memory: as they are */
 }
 
 static void relay_init(struct tc_diag *d, struct relay *r, struct cc *c, const char *src, int generated) {
@@ -440,6 +441,7 @@ static int build(struct cc *c, struct input *in) {
         goto done;
     }
 
+    if(generated && c->sys->compiled) c->sys->compiled(c->sys->ctx, in->path, cur);     /* a test's own text */
     memset(&ao, 0, sizeof(ao));
     ao.name = in->path;
     relay_init(&d, &r, c, in->path, generated);
