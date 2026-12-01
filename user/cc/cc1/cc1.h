@@ -47,12 +47,12 @@ typedef unsigned long long u64;
 #define MAX_PARAMS  127
 #define MAX_OBJECT  0x7fffffff  /* bytes in an object */
 /* What a program's objects of static storage may take. Two limits lie behind it, and this is the smaller: the
-   linker places a SurfOS program between TC_LD_BASE (tc.h, 0x40000000) and LD_USER_TOP (user/cc/ld/ldint.h,
+   linker places a SurfOS program between TC_LD_BASE (tc.h, 0x40000000) and TC_LD_TOP (tc.h too since 11/30/26,
    0x7fc00000: the 4 MB under 2 GB are the stack's), and the assembler holds each section to AS_SEC_MAX bytes
    (user/cc/as/as.h, 0x3fffffff). cc1 holds every such object of a file, and all of them together, to it: then
    the assembler takes whatever cc1 lets through, and the linker refuses only what does not fit beside the rest
-   of the program, which no one file can know. The three numbers change together or not at all. */
-#define MAX_STATIC  (0x7fc00000ul - TC_LD_BASE)
+   of the program, which no one file can know. as.h checks that its own is never the smaller. */
+#define MAX_STATIC  (TC_LD_TOP - TC_LD_BASE)
 #define MAX_NUMBER  1200        /* characters in a number */
 
 /* --- floating values (fp.c) --------------------------------------------------------------- */

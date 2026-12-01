@@ -38,7 +38,7 @@ found by trying it), and the tests hold this file to GNU's addresses byte for by
 
 #define LD_PAGE      4096ul
 #define LD_ALIGN_MAX 0x100000ul                 /* a section or a common symbol aligned to more is refused */
-#define LD_USER_TOP  0x7fc00000ul               /* SurfOS: a program ends below the 4 MB kept for its stack */
+#define LD_USER_TOP  TC_LD_TOP                  /* SurfOS: a program ends below the 4 MB kept for its stack (tc.h) */
 #define LD_ADDR_TOP  0xfff00000ul               /* any base: no address is ever computed past this */
 
 enum { OS_TEXT, OS_RODATA, OS_DATA, OS_BSS, OS_SCRIPT };        /* the output sections user.ld names */

@@ -46,6 +46,8 @@ typedef unsigned long long as_uval;
 /* --- limits, each with a message ---------------------------------------------------------- */
 
 #define AS_SEC_MAX      0x3ffffffful    /* a section's bytes */
+/* never less than a whole program's room: what cc1 lets through (its MAX_STATIC) the assembler takes */
+typedef char as_sec_max_holds_a_program[AS_SEC_MAX >= TC_LD_TOP - TC_LD_BASE ? 1 : -1];
 #define AS_SECTIONS_MAX 30000           /* two headers each at most: far below SHN_LORESERVE */
 #define AS_SYMS_MAX     0xffffffl       /* a relocation has 24 bits for its symbol */
 #define AS_ALIGN_MAX    0x100000ul      /* .align: 1 MB */
