@@ -79,8 +79,10 @@ stage runs in this process on a `struct tc_buf`; the only file a link writes is 
   `assembler` on 11/25 for exactly this (findings 5 and 6 below); `cc` sets it for a `.S` file and no longer passes
   `-D__ASSEMBLER__` itself, since `cpp` defines the name there. `# a comment` and `# don't` in a `.S` file go
   through to `as`.
-- **Options are the brief's list and nothing more.** `-O...` and `-g...` are taken (`-g` said once a run, as a line
-  of `cc`'s, not an error); every other option is refused with the usage line. So `-Wextra`, `-std=c99`,
+- **Options are the brief's list and nothing more.** `-O...` and `-g...` are taken and nothing is said of them
+  (until 11/30 `cc` said once a run that `-g` writes no debug information: the first build of all of SurfOS's
+  programs through `cc` printed that line 298 times, and the integrator had it removed); every other option is
+  refused with the usage line. So `-Wextra`, `-std=c99`,
   `-pedantic` and `-static` stop a makefile written for GCC with a clear message, rather than being passed over.
   `-lm` is found since track rt put an empty `libm.a` into the sysroot; `-lc` is not (there is no `libc.a`).
   A `-D` or `-U` that names no name is a wrong command line (once, status 2), by cpp's own rule for what a name
@@ -169,7 +171,7 @@ levels, with the same results:
 | printf with `%f %e %g %.17g`, `sqrt`, 64-bit `/` and `%` by a value not known when compiling (libcc), `-lm` | six lines, each the same as GCC 12's program prints for the same source (`gcc -m32 -std=c99 -fexcess-precision=standard`, in Docker) |
 | no `-o` | `a.out` |
 | `cc`; `cc -std=c99 x.c`; `cc nothere.c`; `cc notes.txt`; `-o /initrd/x` | the usage line; `unknown option -std=c99`; `No such file or directory`; what endings `cc` takes; `Read-only file system`: status 2 each |
-| `-g -O2 -Wall -w` | taken; `cc: -g: no debug information is written` |
+| `-g -O2 -Wall -w` | taken (`cc` then still said `cc: -g: no debug information is written`; it says nothing now) |
 | the disk full (`df`: 0 KB), then `cc fp.c -o hello` over an existing `hello`, `cc -c fp.c`, `cc -c two2.c -o G1` over an empty file | `cc: hello.tmp: No space left on device`, status 2 each; `hello` still runs and is the same size, `G1` is as it was, no `*.tmp` and no `fp.o` left; after `rm` of the large file the same command works |
 | memory short (-O0): `memhog hold` has all a program may have | `surfsh: cc: Out of memory`, status 126 (the program is not loaded); when memhog gives it back, `cc` works again |
 | a boot with 36 MB (77 pages above the kernel's reserve), -O0 | `cc: out of memory`, status 2, for `hello.c`, `fp.c`, `decl.c` and two files at once; nothing written, no `*.tmp`. With 40 MB all four work. (At -O2, 48 MB: `/initrd/bin/cc: out of memory for the stack`, status 127, from the loader; 52 MB: all four work) |
@@ -241,6 +243,11 @@ this track.
   be told the file system is read-only, as `cc` was until the smoke step showed it.
 
 ### What fit
+
+- **The whole of SurfOS's programs** (the integrator's news of 11/30, track rt's `make TC=surf`, not a run of this
+  track's): 291 of 291 sources compiled by `cc`, the smoke test passes on that initrd at both levels, and `cc`
+  compiled itself to the same bytes on the Linux shim. No fault of the driver's was found there; one decision came
+  of it (`-g` is silent).
 
 - **cpp into cc1 into as:** 139 of SurfOS's own sources (`user/cc/` with this driver, `user/bin/`, `user/bc/`,
   `user/awk/`, `user/gzip/`, `user/tar/`, `user/diff/`) through `cc -c` on the Mac: 135 compile without a message;

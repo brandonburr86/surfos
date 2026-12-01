@@ -293,7 +293,7 @@ static const char *value(struct cc *c, int argc, char **argv, int *i) {
 /* The command line into c: 0, or 2 (said). */
 static int parse(struct cc *c, int argc, char **argv) {
     const char *a, *v;
-    int i, k, said_g = 0;
+    int i, k;
 
     for(i = 1; i < argc; i++) {
         a = argv[i];
@@ -348,11 +348,9 @@ static int parse(struct cc *c, int argc, char **argv) {
                 c->in[c->n_in++].kind = K_LIB;
             }
         }
-        else if(a[1] == 'O') ;                  /* taken: there is no optimiser to steer */
-        else if(a[1] == 'g') {
-            if(!said_g) msgf(c, "%s: no debug information is written", a);
-            said_g = 1;
-        }
+        else if(a[1] == 'O' || a[1] == 'g') ;   /* taken, and nothing said: there is no optimiser to steer and no
+                                                   debug information to write, and every makefile has both (11/30/26:
+                                                   a line for each -g was 298 lines in a build of SurfOS's programs) */
         else {
             msgf(c, "unknown option %s", a);
             return usage(c);

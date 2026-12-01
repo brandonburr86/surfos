@@ -148,7 +148,7 @@ def main(argv):
         r = run(['nothere.c'])
         check('a file that is not there: status 2', r[0] == 2 and r[2].startswith('cc: nothere.c: '), r)
         r = run(['-g', '-O2', '-Wall', '-c', 'main.c', '-g'])
-        check('-g is said once, -O and -Wall are taken', r == (0, '', 'cc: -g: no debug information is written\n'), r)
+        check('-g, -O and -Wall are taken, and nothing is said', r == (0, '', ''), r)
         for args, said in ((['-x', 'main.c'], 'cc: unknown option -x\n'), ([], 'cc: no file to build\n'),
                            (['main.c', '-o'], 'cc: -o needs something after it\n')):
             r = run(args)

@@ -78,9 +78,10 @@ DESCRIPTION
     passed over.
 
     The code is for the i486 and its x87 and is correct, not fast:
-    there is no optimiser, and -O is taken and means nothing. No
-    debug information is written; -g is taken, and cc says so once.
-    Objects from GCC for the i386 (System V) link with cc's own.
+    there is no optimiser and no debug information is written. -O
+    and -g are accepted, as every makefile has them, and change
+    nothing. Objects from GCC for the i386 (System V) link with
+    cc's own.
 
     Each file is compiled by itself, and a file with errors does
     not keep the others from being compiled (their errors are
@@ -131,8 +132,8 @@ OPTIONS
     -w          No warnings.
     -Wall       More warnings: a function that returns a value and
                 has no return with one, an unknown #pragma.
-    -O, -O2...  Taken; there is no optimiser.
-    -g          Taken; no debug information is written.
+    -O, -O2...  Accepted; there is no optimiser.
+    -g          Accepted; no debug information is written.
 
     A value may be joined to its option or be the next word: -Idir
     and -I dir. Any other option is refused.

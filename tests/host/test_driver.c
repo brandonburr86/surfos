@@ -405,9 +405,9 @@ static void test_options(void) {
           !find("l5"));
     CHECK(cc("main.c", "/one/libt.a", "-o", "l6", NULL) == 0 && same("l1", "l6"));  /* a library by its name */
 
-    /* -g is taken and said once; -O is taken */
+    /* -g and -O are taken, change nothing, and nothing is said of them */
     CHECK(cc("-g", "-O2", "-g3", "-O", "-c", "hello.c", "-o", "g.o", NULL) == 0 && same("g.o", "hello.o"));
-    CHECK(!strcmp(msgs, "cc: -g: no debug information is written\n"));
+    CHECK(!msgs[0] && !said[0]);
 
     /* -w and -Wall are the compiler's */
     text("warn.c", "int main(void) { return undeclared(); }\n");
