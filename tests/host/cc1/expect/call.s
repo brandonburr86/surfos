@@ -462,3 +462,4 @@ inlines:
 	ret
 .L30:
 	.size	inlines,.L30-inlines
+	.section	.note.GNU-stack,"",@progbits

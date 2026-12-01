@@ -186,3 +186,4 @@ main:
 	ret
 .L36:
 	.size	main,.L36-main
+	.section	.note.GNU-stack,"",@progbits

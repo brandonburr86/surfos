@@ -789,3 +789,4 @@ rounded_int:
 	ret
 .L63:
 	.size	rounded_int,.L63-rounded_int
+	.section	.note.GNU-stack,"",@progbits

@@ -350,6 +350,30 @@ static void flush_ro(struct cc *c) {
     }
 }
 
+/* Room in a program for one more object of static storage: 0, and said with the object's line, when it is too
+   large by itself or the file's objects are with it (MAX_STATIC in cc1.h says whose limits those are). The
+   assembler and the linker would refuse the same, but without a source line. line: where to say it, or 0 for
+   where the compiler is. */
+static int static_room(struct cc *c, struct sym *s, int size, int align, int line) {
+    const char *name = s->id ? s->id->name : "a compound literal", *q = s->id ? "'" : "";
+    unsigned long mb = (unsigned long)(MAX_STATIC >> 20);
+    i64 at = (c->statics + align - 1) / align * align;
+
+    if(!line) line = c->tok.line;
+    if((unsigned long)size > MAX_STATIC) {
+        c1_error_at(c, line, "%s%s%s is too large for a program: %d bytes, and a program's objects have %lu MB in all",
+                    q, name, q, size, mb);
+        return 0;
+    }
+    if(at + size > (i64)MAX_STATIC) {
+        c1_error_at(c, line, "the file's objects are too large together for a program: with %s%s%s they pass %lu MB",
+                    q, name, q, mb);
+        return 0;
+    }
+    c->statics = at + size;
+    return 1;
+}
+
 void c1_emit_object(struct cc *c, struct sym *s, struct init *init) {
     struct image im;
     struct init *i;
@@ -359,6 +383,7 @@ void c1_emit_object(struct cc *c, struct sym *s, struct init *init) {
 
     if(size < 0 || c->stop) return;
     if(s->align > align) align = s->align;
+    if(!static_room(c, s, size, align, 0)) return;
     for(i = init; i; i = i->next)
         if((i64)i->off + piece_size(i) > need) need = (i64)i->off + piece_size(i);
     if(need > size) need = size;
@@ -437,6 +462,7 @@ void c1_emit_tentative(struct cc *c, struct sym *s) {
 
     if(size < 0 || c->stop) return;
     if(s->align > align) align = s->align;
+    if(!static_room(c, s, size, align, s->line)) return;
     if(s->linkage != LINK_EXTERNAL) tc_buf_printf(c->out, "\t.local\t%s\n", s->label);
     tc_buf_printf(c->out, "\t.comm\t%s,%d,%d\n", s->label, size ? size : 1, align);
 }

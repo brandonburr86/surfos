@@ -176,6 +176,10 @@ int as_run(const struct as_opts *o, const char *text, size_t len, struct tc_buf 
 /* --- ld: the linker (user/cc/ld/) --------------------------------------------------------- */
 
 #define TC_LD_BASE 0x40000000ul                 /* USER_START: where a SurfOS program is loaded */
+#define TC_LD_TOP  0x7fc00000ul                 /* and where it ends: the 4 MB below 2 GB are its stack's. 11/30/26:
+                                                   here, so that the three stages that hold a program to it (cc1
+                                                   for a file's static storage, as for a section, ld for the
+                                                   whole) cannot come apart */
 
 struct ld_input {
     const char *name;                           /* for messages: the path as the user gave it */

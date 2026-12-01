@@ -202,3 +202,4 @@ chars:
 	ret
 .L41:
 	.size	chars,.L41-chars
+	.section	.note.GNU-stack,"",@progbits

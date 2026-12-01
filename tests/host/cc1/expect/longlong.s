@@ -610,3 +610,4 @@ truth:
 	ret
 .L27:
 	.size	truth,.L27-truth
+	.section	.note.GNU-stack,"",@progbits

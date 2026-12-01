@@ -1726,4 +1726,7 @@ void c1_translation_unit(struct cc *c) {
         c1_emit_tentative(c, s);
     }
     if(c->ro.len && !c->ro.failed) tc_buf_put(c->out, c->ro.p, c->ro.len);
+    /* the mark GCC ends every file with: this object's code needs no executable stack (GNU ld warns of an object
+       without it; the toolchain's own ld leaves the section out of a program) */
+    tc_buf_puts(c->out, "\t.section\t.note.GNU-stack,\"\",@progbits\n");
 }
