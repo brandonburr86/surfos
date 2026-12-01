@@ -143,6 +143,56 @@ static int same_name(const char *a, const char *b) {
     return !*a && !*b;
 }
 
+/* A file's whole name: path made absolute against the working folder, with no "." or ".." and no doubled slash
+   left in it, so that every spelling of one file gives one name ("./x.c", "sub/../x.c", "/hda1/src/x.c"). Where
+   the working folder is not known (cwd NULL), a name without a leading / stays without one and a ".." that leads
+   out of it stays: such names are still told from one another, only not from one that begins with /. NULL: no
+   memory. */
+static char *whole_name(const char *cwd, const char *path) {
+    size_t n = strlen(path) + 2, o = 0, floor = 0, k;
+    char *s, *p, *end;
+    int rooted, dots;
+
+    if(path[0] != '/' && cwd) n += strlen(cwd) + 1;
+    s = tc_malloc(n);
+    if(!s) return NULL;
+    if(path[0] != '/' && cwd) snprintf(s, n, "%s/%s", cwd, path);
+    else strcpy(s, path);
+    rooted = s[0] == '/';
+    for(p = s; *p; p = end) {                   /* each name is written at or before where it was read */
+        while(*p == '/') p++;
+        for(end = p; *end && *end != '/'; end++) { }
+        k = (size_t)(end - p);
+        dots = k == 2 && p[0] == '.' && p[1] == '.';
+        if(k == 0 || (k == 1 && p[0] == '.')) continue;
+        if(dots && (rooted || o > floor)) {     /* the name before it goes, with its slash; above / there is none */
+            while(o > floor && s[o - 1] != '/') o--;
+            if(o > floor) o--;
+            continue;
+        }
+        if(rooted || o > 0) s[o++] = '/';
+        memmove(s + o, p, k);
+        o += k;
+        if(dots) floor = o;                     /* a ".." that leads out of an unknown folder: nothing takes it back */
+    }
+    if(o == 0) s[o++] = rooted ? '/' : '.';
+    s[o] = 0;
+    return s;
+}
+
+/* Are the two names one file? 1, 0, or -1 for no memory. By their whole names, compared as FAT compares names
+   (on every host: what is refused on a stick is refused on the Mac too, so a makefile does not learn the
+   difference there); and where the system knows more than names do (a link), by what it says. */
+static int one_file(struct cc *c, const char *a, const char *b) {
+    char *wa = whole_name(c->env->cwd, a), *wb = whole_name(c->env->cwd, b);
+    int r = !wa || !wb ? -1 : same_name(wa, wb);
+
+    tc_free(wa);
+    tc_free(wb);
+    if(r == 0 && c->sys->same_file && c->sys->same_file(c->sys->ctx, a, b)) r = 1;
+    return r;
+}
+
 static int kind_of(const char *path) {
     const char *dot = strrchr(path, '.'), *slash = strrchr(path, '/');
 
@@ -250,10 +300,13 @@ static int parse(struct cc *c, int argc, char **argv) {
     return 0;
 }
 
-/* What the run will write, held against what it reads before anything is done: 0, or 2 (said). */
+/* What the run will write, held against what it reads before anything is done: 0, or 2 (said). Files are
+   compared, not spellings (one_file()): cc -S ./boot.S and cc -c keep.c -o ../src/keep.c are refused as cc -S
+   boot.S and cc -c keep.c -o keep.c are. Every file on the command line counts, also one the mode leaves alone.
+   What a -l names is found only at the link, and is held against the program there. */
 static int plan(struct cc *c) {
     const char *out, *other;
-    int i, j, e, files = 0, made = 0;
+    int i, j, e, r, files = 0, made = 0;
 
     for(i = 0; i < c->n_in; i++) {
         if(c->in[i].kind != K_LIB) files++;
@@ -278,7 +331,9 @@ static int plan(struct cc *c) {
         if(!out) continue;
         for(j = 0; j < c->n_in; j++) {
             other = c->in[j].path;
-            if(c->in[j].kind != K_LIB && same_name(out, other)) {
+            r = c->in[j].kind != K_LIB ? one_file(c, out, other) : 0;
+            if(r < 0) return no_memory(c);
+            if(r) {
                 msgf(c, "%s: it would be written over %s, which is read", out, other);
                 return 2;
             }
@@ -438,6 +493,7 @@ static int link_all(struct cc *c) {
     struct ld_opts lo;
     struct tc_diag d;
     struct relay r;
+    const char *program = c->output ? c->output : "a.out", *name;
     int i, n = 0, pass, status = 0;
 
     tc_buf_init(&out);
@@ -461,6 +517,15 @@ static int link_all(struct cc *c) {
     }
     for(i = 0; i < c->n_in && !status; i++)
         if(c->in[i].kind == K_LIB) status = find_library(c, &c->in[i]);
+    for(i = 0; i < c->n_in + 3 && !status; i++) {               /* the program is none of the libraries it is made of */
+        name = i < 3 ? std_path[i] : c->in[i - 3].kind == K_LIB ? c->in[i - 3].found : NULL;
+        pass = name ? one_file(c, program, name) : 0;
+        if(pass < 0) status = no_memory(c);
+        else if(pass) {
+            msgf(c, "%s: it would be written over %s, which is read", program, name);
+            status = 2;
+        }
+    }
     if(status) goto done;
 
     li[n].name = std_path[0];
@@ -484,7 +549,7 @@ static int link_all(struct cc *c) {
     lo.strip = c->strip;
     relay_init(&d, &r, c, NULL, 0);
     status = ld_run(&lo, li, n, &out, &d);
-    if(!status && c->sys->save(c->sys->ctx, c->output ? c->output : "a.out", out.p ? out.p : "", out.len, 1)) status = 2;
+    if(!status && c->sys->save(c->sys->ctx, program, out.p ? out.p : "", out.len, 1)) status = 2;
 
 done:
     tc_buf_free(&out);

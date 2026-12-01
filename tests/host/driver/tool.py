@@ -22,6 +22,7 @@ import tempfile
 
 checks = failures = 0
 
+
 CRT0 = '\t.text\n\t.globl\t_start\n_start:\n\tcall\tmain\n\tmovl\t%eax,%ebx\n\tmovl\t$1,%eax\n\tint\t$0x80\n\thlt\n'
 
 
@@ -143,6 +144,24 @@ def main(argv):
             check('usage: %s' % ' '.join(args), r[0] == 2 and r[1] == '' and r[2].startswith(said + 'usage: cc [-c] [-S] [-E]'), r)
         r = run(['main.txt'])
         check('a file of no kind cc knows', r[0] == 2 and r[2].startswith('cc: main.txt: cc takes files that end in'), r)
+
+        # One file under two names: a link, which only the system can tell, and the same file by another path.
+        put('keep.c', 'int main(void) { return 0; }\n')
+        kept = get('keep.c')
+        os.symlink('keep.c', os.path.join(d, 'other.c'))
+        os.link(os.path.join(d, 'keep.c'), os.path.join(d, 'hard.c'))
+        os.symlink('.', os.path.join(d, 'here'))
+        for args in (['-c', 'keep.c', '-o', 'other.c'], ['-c', 'keep.c', '-o', 'hard.c'], ['-c', 'other.c', '-o', 'keep.c'],
+                     ['-c', 'keep.c', '-o', 'here/keep.c'], ['-c', 'keep.c', '-o', './keep.c'],
+                     ['-c', 'keep.c', '-o', os.path.join(d, 'keep.c')], ['-E', 'keep.c', '-o', '../%s/keep.c' % os.path.basename(d)],
+                     ['keep.c', '-o', 'inc/../keep.c'], ['-S', './keep.c', '-o', 'KEEP.C'],
+                     # (where names keep their case no KEEP.C is there for the system to compare: only the names
+                     # say so, made whole against the working folder, by FAT's rule on every host)
+                     ['-c', 'keep.c', '-o', os.path.join(d, 'KEEP.C')]):
+            r = run(args)
+            check('an output that is an input by another name: %s' % ' '.join(a.replace(d, 'HERE').replace(os.path.basename(d), 'HERE') for a in args),
+                  r[0] == 2 and r[1] == '' and 'it would be written over' in r[2] and get('keep.c') == kept and
+                  os.path.islink(os.path.join(d, 'other.c')), r)
 
     print('cc tool: %d checks, %d failures%s' % (checks, failures, '' if runs_i386 else ' (the program built was not run: no i386 Linux here)'))
     return 1 if failures else 0

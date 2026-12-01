@@ -30,10 +30,9 @@ Status 0, 1 for errors in what was compiled or linked, 2 for trouble or a wrong 
 #include <unistd.h>
 #include "cc.h"
 
+#include <sys/stat.h>
 #ifndef TC_HOST
 #include "../../bin/saveutil.h"
-#else
-#include <sys/stat.h>
 #endif
 
 static int load(void *ctx, const char *path, struct tc_buf *out, size_t limit) {
@@ -135,9 +134,19 @@ static void msg(void *ctx, const char *text) {
     fprintf(stderr, "%s\n", text);
 }
 
+#ifdef TC_HOST
+/* one file under two names: the host has links, and a folder may be reached by more than one path */
+static int same_file(void *ctx, const char *a, const char *b) {
+    struct stat x, y;
+
+    (void)ctx;
+    return stat(a, &x) == 0 && stat(b, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+}
+#endif
+
 int main(int argc, char **argv) {
     static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
-    char date[32], clock[32];
+    char date[32], clock[32], here[1024];
     struct tc_diag sink;
     struct cc_sys sys;
     struct cc_env env;
@@ -145,12 +154,16 @@ int main(int argc, char **argv) {
     time_t t;
 
     tc_diag_stderr(&sink, "cc");
+    memset(&sys, 0, sizeof(sys));
     sys.ctx = &sink;
     sys.load = load;
     sys.save = save;
     sys.out = out;
     sys.say = say;
     sys.msg = msg;
+#ifdef TC_HOST
+    sys.same_file = same_file;
+#endif
 
     env.lib_dir = getenv("SURFCC_LIB");
     if(!env.lib_dir || !env.lib_dir[0]) env.lib_dir = "/initrd/lib";
@@ -166,6 +179,7 @@ int main(int argc, char **argv) {
     }
     env.date = date[0] ? date : NULL;
     env.time = clock[0] ? clock : NULL;
+    env.cwd = getcwd(here, sizeof(here));               /* NULL when it does not fit: names are compared as given */
 
     return cc_run(argc, argv, &sys, &env);
 }

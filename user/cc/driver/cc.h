@@ -34,12 +34,19 @@ struct cc_sys {
     void (*say)(void *ctx, int kind, const char *file, int line, const char *text);
     /* a line of cc's own, with no place in a source ("cc: hello.c: No such file"), as it is to be read */
     void (*msg)(void *ctx, const char *text);
+    /* Are the two names one file by the system's own account, where it knows more than the names say (a link to
+       it, both there)? 1 or 0. cc_run() compares the names itself, made whole against cc_env's cwd, and asks
+       this besides. NULL where names are all there is: SurfOS has no links. */
+    int (*same_file)(void *ctx, const char *a, const char *b);
 };
 
 struct cc_env {
     const char *lib_dir;                        /* crt0.o, libsurf.a, libcc.a: /initrd/lib, or SURFCC_LIB */
     const char *include_dir;                    /* <stdio.h>: /initrd/include, or SURFCC_INCLUDE */
     const char *date, *time;                    /* __DATE__ and __TIME__ as struct cpp_opts has them, or NULL */
+    const char *cwd;                            /* the working folder, from the root ("/hda1/src"): what a name
+                                                   without a leading / is in, when an output is held against the
+                                                   inputs. NULL: not known, and such names are compared as given */
 };
 
 /* The whole of a run of cc: argv[0] is the program's name and is not looked at. 0, 1 for errors

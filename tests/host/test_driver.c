@@ -42,7 +42,7 @@ static int checks, failures;
 #define FILES_MAX 160
 
 struct file {
-    char path[64];
+    char path[96];              /* whole, from the root: the machine's working folder is HERE */
     char *data;
     size_t len;
     int program;                /* saved as one to run */
@@ -55,11 +55,35 @@ static char std_out[65536], said[16384], msgs[8192];
 static size_t std_out_len;
 static int n_saves, n_loads, fail_save;
 
+#define HERE "/work"            /* where cc is run: a name without a leading / is in this folder */
+
+/* The machine's own reading of a name, as a file system reads one: from HERE unless it begins with /, a "." is
+   nothing and a ".." takes the name before it away. Its names keep their case: this table is no FAT. Written
+   apart from the driver's own (whole_name()), which it is there to catch out. */
+static int whole(const char *path, char *out, size_t size) {
+    char all[256], *part[32], *p;
+    int n = 0, i;
+
+    out[0] = 0;
+    if(snprintf(all, sizeof(all), "%s/%s", path[0] == '/' ? "" : HERE, path) >= (int)sizeof(all)) return -1;
+    for(p = strtok(all, "/"); p; p = strtok(NULL, "/")) {
+        if(!strcmp(p, ".")) continue;
+        if(!strcmp(p, "..")) { if(n) n--; continue; }
+        if(n < 32) part[n++] = p;
+    }
+    out[0] = 0;
+    for(i = 0; i < n; i++) snprintf(out + strlen(out), size - strlen(out), "/%s", part[i]);
+    if(!n) snprintf(out, size, "/");
+    return strlen(out) + 1 < size ? 0 : -1;             /* (a name the table has no room for is in no table) */
+}
+
 static struct file *find(const char *path) {
+    char name[96];
     int i;
 
+    if(whole(path, name, sizeof(name))) return NULL;
     for(i = 0; i < n_files; i++)
-        if(!strcmp(files[i].path, path)) return &files[i];
+        if(!strcmp(files[i].path, name)) return &files[i];
     return NULL;
 }
 
@@ -67,10 +91,10 @@ static void put(const char *path, const char *data, size_t len) {
     struct file *f = find(path);
 
     if(!f) {
-        if(n_files == FILES_MAX || strlen(path) >= sizeof(f->path)) { printf("FAIL the test's table is full\n"); exit(1); }
+        if(n_files == FILES_MAX) { printf("FAIL the test's table is full\n"); exit(1); }
         f = &files[n_files++];
         memset(f, 0, sizeof(*f));
-        strcpy(f->path, path);
+        if(whole(path, f->path, sizeof(f->path))) { printf("FAIL a name too long for the test's table\n"); exit(1); }
     }
     free(f->data);
     f->data = malloc(len + 1);
@@ -142,8 +166,20 @@ static void sys_msg(void *ctx, const char *t) {
     snprintf(msgs + len, sizeof(msgs) - len, "%s\n", t);
 }
 
-static const struct cc_sys sys = { NULL, sys_load, sys_save, sys_out, sys_say, sys_msg };
-static const struct cc_env env = { "/lib", "/inc", NULL, NULL };
+/* one file under a second name, as a link makes it on a host that has them: what only the system can know */
+static const char *link_name, *link_to;
+
+static int sys_same_file(void *ctx, const char *a, const char *b) {
+    struct file *x = find(a), *y = find(b);
+
+    (void)ctx;
+    if(x && y && x == y) return 1;
+    if(!link_name) return 0;
+    return (find(a) == find(link_to) && !strcmp(b, link_name)) || (find(b) == find(link_to) && !strcmp(a, link_name));
+}
+
+static const struct cc_sys sys = { NULL, sys_load, sys_save, sys_out, sys_say, sys_msg, sys_same_file };
+static struct cc_env env = { "/lib", "/inc", NULL, NULL, HERE };
 
 /* cc with these words: its status. What it wrote, printed and said is in the tables above. */
 static int cc(const char *a0, ...) {
@@ -429,6 +465,75 @@ static void test_errors(void) {
     CHECK(cc("-E", "x.c", "src/x.c", NULL) == 0 && strstr(std_out, "int x;") && strstr(std_out, "int main"));
 }
 
+/* --- the review of 11/30/26 --------------------------------------------------------------- */
+
+static const char boot_S[] = "#define NAME f\n\t.text\n\t.globl\tNAME\nNAME:\n\tret\n";
+static const char keep_c[] = "int main(void) { return 0; }\n";
+
+static int still(const char *path, const char *t) {
+    struct file *f = find(path);
+
+    return f && f->len == strlen(t) && !memcmp(f->data, t, f->len);
+}
+
+/* cc with these words refuses to write over a file it reads, before it has opened one */
+#define REFUSED(...) (cc(__VA_ARGS__, NULL) == 2 && strstr(msgs, "it would be written over") && n_saves == 0 && n_loads == 0)
+
+/* An output is held against the inputs as files, not as spellings: every way to name a file that is read is
+   refused as the plain name is, and the file is as it was. (FAT's rule for names holds on every host, so this
+   table, which is no FAT, sees boot.s refused beside boot.S too.) */
+static void test_same_file(void) {
+    text("boot.S", boot_S);
+    text("keep.c", keep_c);
+    text("sub/other.c", "int other;\n");
+
+    CHECK(REFUSED("-S", "boot.S"));
+    CHECK(REFUSED("-S", "./boot.S"));
+    CHECK(REFUSED("-S", HERE "/boot.S"));
+    CHECK(REFUSED("-S", "sub/../boot.S"));
+    CHECK(REFUSED("-S", "..//work/./boot.S"));
+    CHECK(REFUSED("-E", "./boot.S", "-o", "boot.s"));
+    CHECK(REFUSED("-c", "keep.c", "-o", "./keep.c"));
+    CHECK(REFUSED("keep.c", "util.c", "-o", "./keep.c"));
+    CHECK(REFUSED("-E", "keep.c", "-o", "../work/keep.c"));
+    CHECK(REFUSED("-c", "./keep.c", "-o", HERE "//KEEP.C"));
+    CHECK(REFUSED("keep.c", "-o", "sub/../keep.c"));
+    CHECK(REFUSED("-S", "/../work/keep.c", "-o", "/work/sub/.././keep.c"));
+    CHECK(still("boot.S", boot_S) && still("keep.c", keep_c) && !find("boot.s"));
+
+    /* one file under two names that have nothing in common: only the system knows, and is asked */
+    link_name = "link.c";
+    link_to = "keep.c";
+    CHECK(REFUSED("-c", "keep.c", "-o", "link.c"));
+    link_name = NULL;
+    CHECK(cc("-c", "keep.c", "-o", "link.c", NULL) == 0 && is_elf("link.c", 1));     /* no link: a file of its own */
+    forget("link.c");
+
+    /* files that are others, however alike their names */
+    CHECK(cc("-c", "keep.c", "-o", "sub/keep.c", NULL) == 0 && is_elf("sub/keep.c", 1) && still("keep.c", keep_c));
+    CHECK(cc("-S", "sub/other.c", NULL) == 0 && find("other.s") && still("sub/other.c", "int other;\n"));
+    CHECK(cc("-c", "../work/keep.c", "-o", "../keep.c", NULL) == 0 && is_elf("/keep.c", 1) && still("keep.c", keep_c));
+    forget("/keep.c");
+    forget("sub/keep.c");
+
+    /* the working folder not known: names are held against one another as they are given, made plain */
+    env.cwd = NULL;
+    CHECK(REFUSED("-c", "keep.c", "-o", "./keep.c"));
+    CHECK(REFUSED("-c", "sub/../keep.c", "-o", "keep.c"));
+    CHECK(REFUSED("-c", "../x/keep.c", "-o", "../x/./y/../keep.c"));
+    CHECK(cc("-c", "../keep.c", "-o", "keep.c", NULL) == 2 && strstr(msgs, "cc: ../keep.c: ") && !strstr(msgs, "written over"));
+    CHECK(cc("-c", "a/../../keep.c", "-o", "keep.c", NULL) == 2 && !strstr(msgs, "written over"));
+    env.cwd = HERE;
+
+    /* at a link the program is none of the libraries it is made of either: those -l found, and the sysroot's */
+    CHECK(cc("main.c", "-L/one", "-lt", "-o", "/one/libt.a", NULL) == 2 && n_saves == 0 &&
+          strstr(msgs, "cc: /one/libt.a: it would be written over /one/libt.a"));
+    CHECK(cc("hello.c", "-o", "/lib/../lib/LIBSURF.A", NULL) == 2 && strstr(msgs, "written over /lib/libsurf.a") && n_saves == 0);
+    CHECK(cc("hello.c", "-o", "/lib/crt0.o", NULL) == 2 && strstr(msgs, "written over /lib/crt0.o") && n_saves == 0);
+    CHECK(cc("main.c", "-L/one", "-lt", "-o", "/two/libt.a", NULL) == 0 && is_elf("/two/libt.a", 2));    /* not the one read */
+    archive("/two/libt.a", "thrice.o/", "thrice.o");
+}
+
 /* Every allocation of a build refused in turn: status 2 each time, "out of memory" said at least once in all,
    nothing written by a build that failed, nothing left allocated. */
 static void test_memory(void) {
@@ -475,6 +580,7 @@ int main(void) {
     test_files();
     test_options();
     test_errors();
+    test_same_file();
     test_memory();
     printf("test_driver: digests %08lx (prog) %08lx (hello.o) %08lx (hello.s), the same on every host\n", digest("prog"),
            digest("hello.o"), digest("hello.s"));
