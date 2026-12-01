@@ -10,12 +10,14 @@ DESCRIPTION
         cc hello.c -o hello
         ./hello
 
-    It runs the four stages of SurfOS's toolchain in one process, the
-    preprocessor (man cpp), the compiler proper, the assembler (man
-    as) and the linker (man ld), and hands each one's output to the
-    next in memory. It writes no file but the one it was asked for
-    and starts no other program, so it needs no room for temporary
-    files: a build with -o on a stick writes that one file there.
+    It runs the four stages of SurfOS's toolchain in one process,
+    the preprocessor (man cpp), the compiler proper, the assembler
+    (man as) and the linker (man ld), and hands each one's output
+    to the next in memory. It starts no other program, and the only
+    files it writes are the ones it was asked for. Each is written
+    as a new file beside its name and renamed at the end (below),
+    so a disk needs room for the new file while the old one is
+    still there.
 
     A file is taken by its ending:
 
@@ -41,7 +43,9 @@ DESCRIPTION
     and cc takes it by the ending the command line gives it: cc -c
     x.S preprocesses it, cc -c x.s does not. cc -S x.S is refused,
     since the x.s it would write is x.S itself there: name another
-    file with -o.
+    file with -o. cc cannot know of a file it was not given: on FAT
+    cc -S x.c writes x.s over an x.S that someone wrote by hand in
+    that folder.
 
     Without -c, -S or -E the objects are linked into one program,
     a.out when -o names no other: /initrd/lib/crt0.o first (it calls
@@ -55,8 +59,12 @@ DESCRIPTION
     An output file is written whole or not at all: the new bytes go
     into out.tmp beside it, which is renamed over it at the end. So
     a build that fails leaves the program that was there, and nobody
-    runs half a program. /initrd cannot be written: build in a
-    folder on a disk, or name an output there.
+    runs half a program. A cc that is ended while it writes (the
+    power, a kill) leaves out.tmp behind, and no later run removes
+    a .tmp it did not make: delete it. An output that is there and
+    is no file (-o /dev/null) is written where it is. /initrd
+    cannot be written: build in a folder on a disk, or name an
+    output there.
 
     The language is C99 as SurfOS's own programs use it: all of
     C89, // comments, long long, _Bool, declarations anywhere and
@@ -77,25 +85,43 @@ DESCRIPTION
     Each file is compiled by itself, and a file with errors does
     not keep the others from being compiled (their errors are
     wanted too), but nothing is linked then. After 20 errors in one
-    file cc stops reading it.
+    file cc stops reading it. Trouble (a file that cannot be read
+    or written, no memory) stops the run where it is: the files
+    after it are not looked at.
 
 OPTIONS
     -c          Compile and assemble, do not link: file.o for each
-                file, in the folder cc is run in.
-    -S          Stop after the compiler: file.s, the assembly.
-    -E          Stop after the preprocessor: the text goes to
-                standard output, or to -o. Of several of the three,
-                the one that stops first counts.
+                .c .i .s and .S file, in the folder cc is run in.
+    -S          Stop after the compiler: file.s, the assembly, for
+                each .c and .i file, and for a .S file what the
+                preprocessor made of it.
+    -E          Stop after the preprocessor, for each .c and .S
+                file: the text goes to standard output, or to -o.
+                Of several of the three, the one that stops first
+                counts. A file the mode has nothing to do for (an
+                object with -c, a .s with -S, anything but .c and
+                .S with -E) is left as it is, and cc says so; the
+                status stays 0.
     -o out      The program's name; or, with -c, -S or -E, what the
                 one file is made into. An output that would be
-                written over a file cc reads is refused, also when
-                the two names differ only by case.
+                written over a file cc reads is refused before
+                anything is done: however the two are named (x.c
+                and ./x.c, another way to the same folder), and
+                also when the names differ only by case, which is
+                one file on FAT and is refused on every disk. Every
+                file on the command line counts, one the mode
+                leaves as it is too, and so do the libraries a
+                program is linked with. -o - is refused: only -E
+                without -o writes standard output.
     -I dir      Look for #include files in dir too. Several add up.
     -D name     Define name as 1.
     -D name=value
-                Define name as value.
+                Define name as value. The name is a name, or
+                name(a,b) for a macro with parameters; anything
+                else is a wrong command line.
     -U name     Undefine name. Every -U comes after every -D.
     -L dir      Look for -l libraries in dir, before /initrd/lib.
+                A dir that is not there is passed over.
     -l name     Link the library libname.a. Where it stands among
                 the files does not matter. -lm is taken and adds
                 nothing: /initrd/lib/libm.a is empty, since math.h's
