@@ -129,6 +129,11 @@ int procinfo(int index, struct procinfo *pi);           /* task number index; -1
 int sysinfo(struct sysinfo *si);                        /* 11/01/26: the clock, the memory totals */
 int detach(void);                                       /* init becomes this process's parent */
 
+/* 11/30/26: the system call itself (sysgate.S): the number and three arguments as the kernel takes them, its answer
+   as it comes, -errno for a failure and errno untouched. For a call the library has no wrapper for; every wrapper
+   above goes through it. */
+long surf_syscall(long number, long a, long b, long c);
+
 /* 10/24/26: pipes (pipe() is in unistd.h; surfos/pipe.h has the rules). A write to a pipe nobody reads any more
    ends the program with exit status 141 (128 + 13, as SIGPIPE does on Unix); broken_pipe_exit(0) makes it fail with
    EPIPE instead (a shell that must live on), 1 is the default again */

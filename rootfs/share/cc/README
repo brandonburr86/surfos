@@ -18,3 +18,16 @@ What a program is built against is in the initrd:
 The mathematical functions (math.h) are in libsurf.a, which every program is linked with: a
 program needs no -lm for them. libm.a is there, with nothing in it, so that -lm is accepted:
 makefiles written for other systems say it.
+
+cc takes no inline assembly: asm("...") in a C file is refused, with its line. Instructions a
+program needs for itself go in a file of assembly, which cc assembles with the rest:
+
+    cc main.c port.S -o prog
+
+A system call the library has no function for is made with surf_syscall(number, a, b, c)
+(surf.h), which gives the kernel's answer as it comes: -errno for a failure.
+
+SurfOS's own programs can be built by this compiler too (all but six: the five that use
+Mbed TLS, and the Spreadsheet, which is built for SSE2), and it builds itself: on SurfOS its
+29 source files, which are not in the initrd, compile and link into a cc that is the same,
+byte for byte, as the cc that built it.

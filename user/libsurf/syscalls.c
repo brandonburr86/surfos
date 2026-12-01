@@ -3,8 +3,9 @@ SurfOS user library: system call wrappers
 --------------------
 File: syscalls.c  Date: 10/3/26 (roadmap P2), rewritten 10/5/26
 --------------------
-int 0x80 with the number in eax and the arguments in ebx, ecx and edx. The
-kernel answers -errno on failure; the wrappers turn that into -1 and errno.
+int 0x80 with the number in eax and the arguments in ebx, ecx and edx (sysgate.S,
+since 11/30/26). The kernel answers -errno on failure; the wrappers turn that into
+-1 and errno.
 
 10/24/26 (pipelines): pipe(), and a write to a pipe nobody reads any more ends the
 program with status 141, as SIGPIPE does elsewhere, unless it asked for the error
@@ -50,11 +51,9 @@ typedef char win_theme_layout_is_fixed[sizeof(struct win_theme) == 136 ? 1 : -1]
 
 int errno;
 
-static inline long sc(long n, long a, long b, long c) {
-    long r;
-    asm volatile("int $0x80" : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c) : "memory");
-    return r;
-}
+/* 11/30/26 (the C toolchain): the call itself is sysgate.S's surf_syscall(), a function for every compiler, where
+   it was a line of GCC's inline assembly here */
+#define sc surf_syscall
 
 /* -errno from the kernel becomes -1 with errno set */
 static long ret(long r) {

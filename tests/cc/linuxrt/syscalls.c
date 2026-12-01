@@ -28,7 +28,8 @@ passes here is not one that SurfOS would stop:
     directory, "pipefs" for a pipe, "sockfs" for a socket and "devfs" for a device, which is how
     libsurf's stdio tells what it may read twice (stdio.c's reads_again()).
   - open() gives a new file the mode 0666 (SurfOS has no permissions and passes none).
-  - sbrk() moves a break of its own inside one large anonymous mapping (see there).
+  - sbrk() moves a break of its own inside one large anonymous mapping (see there). LINUXRT_HEAP in the
+    environment makes the program say on standard error, as it ends, the most it had from sbrk().
   - The error numbers and open()'s flags are Linux's on SurfOS too (errno.h, fcntl.h).
 
 No GCC extension here: the call itself is linux_syscall() in crt0.S.
@@ -103,9 +104,32 @@ static int nosys(void) {
     return -1;
 }
 
+/* 11/30/26: libsurf's own gate (sysgate.S, int 0x80 with SurfOS's numbers) is not in this library: a program that
+   makes a call of SurfOS's by its number gets the kernel's answer for a call it does not have */
+long surf_syscall(long number, long a, long b, long c) {
+    (void)number; (void)a; (void)b; (void)c;
+    return -ENOSYS;
+}
+
 /**** what works ****/
 
-void _exit(int code) { for(;;) sc(LX_exit_group, code, 0, 0); }
+/* 11/30/26: with LINUXRT_HEAP in the environment, the most the program had from sbrk() is said on the way out
+   (standard error, one line): how much memory a compile needs, without the emulator's own in the number. */
+static unsigned long heap_most;
+void _exit(int code) {
+    if(getenv("LINUXRT_HEAP")) {
+        char line[40] = "linuxrt: heap ";
+        char digits[12];
+        unsigned long kb = (heap_most + 1023) >> 10;
+        int n = 14, d = 0;
+
+        do { digits[d++] = (char)('0' + kb % 10); kb /= 10; } while(kb);
+        while(d) line[n++] = digits[--d];
+        line[n++] = ' '; line[n++] = 'K'; line[n++] = 'B'; line[n++] = '\n';
+        sc(LX_write, 2, line, n);
+    }
+    for(;;) sc(LX_exit_group, code, 0, 0);
+}
 ssize_t read(int fd, void *buf, size_t n) { return (ssize_t)ret(sc(LX_read, fd, buf, n)); }
 /* a pipe nobody reads: Linux ends the program itself (SIGPIPE), with the status libsurf's write() gives it */
 ssize_t write(int fd, const void *buf, size_t n) { return (ssize_t)ret(sc(LX_write, fd, buf, n)); }
@@ -233,6 +257,7 @@ void *sbrk(intptr_t incr) {
         return (void *)-1;
     }
     now += incr;
+    if((unsigned long)(now - base) > heap_most) heap_most = (unsigned long)(now - base);
     return old;
 }
 

@@ -6,10 +6,16 @@
 
 static void bad_pointer(void) { *(volatile int *)0 = 1; }
 static void kernel_write(void) { *(volatile int *)0x100000 = 1; }       /* the kernel's text */
-static void cli(void) { asm volatile("cli"); }
-static void hlt(void) { asm volatile("hlt"); }
-static void io(void) { asm volatile("inb $0x60, %%al" ::: "eax"); }
-static void yield_gate(void) { asm volatile("int $0x40"); }
+/* 11/30/26 (the C toolchain): the four instructions are crashasm.S's, where they were lines of GCC's inline assembly
+   here, so that SurfOS's own compiler builds this file */
+void crash_cli(void);
+void crash_hlt(void);
+void crash_io(void);
+void crash_int40(void);
+static void cli(void) { crash_cli(); }
+static void hlt(void) { crash_hlt(); }
+static void io(void) { crash_io(); }
+static void yield_gate(void) { crash_int40(); }
 static void bad_syscall(void) {
     int r = (int)write(1, (void *)0x100000, 16);
     printf("write(1, 0x100000, 16) = %d (errno %d: %s)\n", r, errno, strerror(errno));

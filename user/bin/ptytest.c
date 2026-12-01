@@ -1063,9 +1063,8 @@ static int mode_ps(void) {
 
 /* the call as a program's own library makes it: this one's says how big its struct is, and an older one's left 0 there */
 static int procinfo_raw(int index, void *pi, unsigned int size) {
-    int r;
-    asm volatile("int $0x80" : "=a"(r) : "a"(42), "b"(index), "c"(pi), "d"(size) : "memory");   /* SYS_procinfo */
-    return r;
+    return (int)surf_syscall(42, index, (long)pi, (long)size);     /* SYS_procinfo; 11/30/26: libsurf's gate, where
+                                                                       this was a line of GCC's inline assembly */
 }
 
 /* 11/01/26 (the review of track sys): a stick can hold a telnetd built when struct procinfo had 36 bytes, in a buffer of

@@ -28,6 +28,18 @@ INITRD     = $(IMAGES)/initrd.tar
 FOREIGNIMG = $(IMAGES)/foreign-fat32.img
 DISK_FILES = README rootfs/motd docs/README.md $(BUILD)/user/bin/hello
 ROOTFS_FILES = $(shell find rootfs -type f 2>/dev/null)
+# ---- TC=surf: its folders (11/30/26, the C toolchain, track rt, stage 2) ----------------------------------------
+# make TC=surf builds into folders of its own, so that a tree whose programs SurfOS's own toolchain made and a
+# normal one never share an object or an image. The switch itself is the other block marked "TC=surf", below the
+# last "USER_PROGS +="; this has to stand here, before the first rule names $(BUILD). tests/cc/test_tcsurf.py cuts
+# both blocks out by their marker lines and holds make to the same commands without them.
+ifeq ($(TC),surf)
+ifeq ($(origin BUILD),file)
+BUILD      = build/surf/O$(O)
+endif
+IMAGES     = build/surf/images
+endif
+# ---- (the end of TC=surf's block) ------------------------------------------------------------------------------
 # user programs (roadmap P2): static ELF at 0x40000000 linked with libsurf.a, the user C library
 # (10/5/26). Programs see only user/include, never the kernel's headers; the library also finds
 # the system call numbers in include/surfos/syscall.h (-idirafter). Sections per function and
@@ -230,9 +242,12 @@ $(USER_LIBCC): $(TC_RT_OBJ)
 	$(Q)rm -f $@ && $(AR) rcs $@ $(TC_RT_OBJ)
 -include $(TC_RT_OBJ:.o=.d)
 # 11/22/26 (the C toolchain, track rt): setjmp() and longjmp() (setjmp.h) are an assembly file among libsurf's objects,
-# which the wildcard of .c files above does not find
-USER_LIB_OBJ += $(BUILD)/user/lib/user/libsurf/setjmp.o
-$(BUILD)/user/lib/user/libsurf/setjmp.o: user/libsurf/setjmp.S
+# which the wildcard of .c files above does not find. 11/30/26 (stage 2): so are the system call itself (sysgate.S,
+# surf_syscall(): every wrapper of syscalls.c goes through it) and the 64-by-32 division SurfOS's own compiler calls
+# where GCC has a line of inline assembly (divl.S), so that no file of libsurf needs GCC.
+USER_LIB_ASM  = setjmp sysgate divl
+USER_LIB_OBJ += $(USER_LIB_ASM:%=$(BUILD)/user/lib/user/libsurf/%.o)
+$(USER_LIB_ASM:%=$(BUILD)/user/lib/user/libsurf/%.o): $(BUILD)/user/lib/user/libsurf/%.o: user/libsurf/%.S
 	@mkdir -p $(dir $@)
 	@echo "UAS  $<"
 	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
@@ -350,6 +365,93 @@ $(BUILD)/user/bin/make: $(MK_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	@echo "ULD  $@"
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(MK_OBJ) $(USER_LIB)
 -include $(MK_OBJ:.o=.d)
+# 11/30/26 (the C toolchain, track rt, stage 2): the assembly files of three programs. What crash, fputest and
+# wsettings do with instructions of their own (cli, hlt, in, int 0x40; the FPU's and SSE's registers; CPUID) was
+# GCC's inline assembly in their C files, which SurfOS's own compiler does not take. Each has them as functions in
+# an assembly file now, for either toolchain: crash and fputest are no longer one object each, so they get rules of
+# their own here, and wsettings one more object.
+$(BUILD)/user/obj/%.o: user/bin/%.S
+	@mkdir -p $(dir $@)
+	@echo "UAS  $<"
+	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
+$(BUILD)/user/bin/crash $(BUILD)/user/bin/fputest: $(BUILD)/user/bin/%: $(BUILD)/user/obj/%.o $(BUILD)/user/obj/%asm.o \
+                                                   $(USER_CRT0) $(USER_LIB) user/user.ld
+	@mkdir -p $(dir $@)
+	@echo "ULD  $@"
+	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $< $(BUILD)/user/obj/$*asm.o $(USER_LIB)
+WSETTINGS_OBJ += $(BUILD)/user/wsettings/cpu.o
+$(BUILD)/user/bin/wsettings: $(BUILD)/user/wsettings/cpu.o
+$(BUILD)/user/wsettings/cpu.o: user/wsettings/cpu.S
+	@mkdir -p $(dir $@)
+	@echo "UAS  $<"
+	$(Q)$(CC) $(ASFLAGS) -c $< -o $@
+-include $(BUILD)/user/obj/crashasm.d $(BUILD)/user/obj/fputestasm.d $(BUILD)/user/wsettings/cpu.d
+# ---- TC=surf (11/30/26, the C toolchain, track rt, stage 2) -----------------------------------------------------
+# make TC=surf: the user programs, libsurf.a, crt0.o and libcc.a are built by SurfOS's own toolchain as host tools
+# ($(BUILD)/host/tc/cc, ld and ar) instead of GCC, GNU ld and GNU ar, into build/surf/ (the lines at the top of this
+# file), and the initrd of that tree is build/surf/images/initrd.tar: make TC=surf test runs the smoke test against
+# it. The kernel is not part of it: it is GCC's in either tree. Any other value of TC is refused, and without TC
+# nothing here changes the build. It does not go together with TC_LD, which is the same switch for the linker alone.
+#
+# How: every rule for a file under $(BUILD)/user/ says $(CC), $(LD) and $(AR). For those files the three are
+# tests/cc/surfcc.py in front of the toolchain's cc and ld (it turns a command line written for GCC into one for
+# cc, drops by name the options that say what cc always does, and refuses any it does not know) and the
+# toolchain's ar. cc writes no dependency files: surfcc.py writes each object's .d from what cc -E read, with the
+# compiler in it, so the rules' own -include lines keep such a tree current. The programs and the libraries
+# depend on ld, ar and libcc.a by the lines below (make 4.3 reads .EXTRA_PREREQS for a target by name only, not
+# for a pattern). The tools are made before anything else is looked at (the included file below is their stamp).
+#
+# What GCC still builds in that tree is out by decision (the brief): TC_SURF_GCC_PROGS, six whole programs, GCC's
+# and GNU ld's (Mbed TLS's, which are its library's code: undertow, fetch, wundertow, wchat, sha256sum; and the
+# Spreadsheet, built for SSE2), there so that the initrd's own rule and the smoke test find them. They are linked
+# against cc's libsurf, which the ABI allows and the corpus's mixing test holds to. Everything else under
+# $(BUILD)/user/ is the toolchain's: libsurf.a, crt0.o, libcc.a and the other 98 programs, every object of them.
+# These lines must stand below the last "USER_PROGS +=", as TC_LD's.
+ifneq ($(TC),)
+ifneq ($(TC),surf)
+$(error TC=$(TC): only TC=surf (the user programs built by SurfOS's own toolchain, into build/surf/))
+endif
+endif
+ifeq ($(TC),surf)
+ifneq ($(TC_LD),)
+$(error TC=surf and TC_LD=$(TC_LD) together: TC=surf links with SurfOS's ld already)
+endif
+# the three folders the Makefile names outright further down (the USB image's, its tests', the web tests'): override,
+# so that the plain assignments there do not take them back to the normal tree's
+override USB_DIR     = build/surf/usb
+override USB_TESTDIR = build/surf/usb-test/O$(O)
+override WEB_TESTDIR = build/surf/web-test/O$(O)
+TC_SURF_TOOLS  = $(addprefix $(BUILD)/host/tc/,cc ld ar)
+TC_SURF_LOG    = $(BUILD)/surf-log.jsonl
+TC_SURF_GCC_PROGS   = undertow fetch wundertow wchat sha256sum wsheet
+TC_SURF_GCC_DIRS    = $(addprefix $(BUILD)/user/,undertow/% fetch/% wundertow/% wchat/% wsheet/% mbedtls/%)
+TC_SURF_GCC_FILES   = $(BUILD)/user/obj/sha256sum.o $(addprefix $(BUILD)/user/bin/,$(TC_SURF_GCC_PROGS))
+$(BUILD)/user/%: CC = $(PYTHON) tests/cc/surfcc.py cc $(BUILD)/host/tc/cc --log $(TC_SURF_LOG) --
+$(BUILD)/user/%: LD = $(PYTHON) tests/cc/surfcc.py ld $(BUILD)/host/tc/ld $(BUILD)/user/lib/libcc.a --log $(TC_SURF_LOG) --
+$(BUILD)/user/%: AR = $(BUILD)/host/tc/ar
+# every program is linked with libcc.a here (surfcc.py names it to ld), and no rule of a program's names it
+$(addprefix $(BUILD)/user/bin/,$(filter-out $(TC_SURF_GCC_PROGS),$(USER_PROGS))): \
+    .EXTRA_PREREQS = $(BUILD)/host/tc/ld tests/cc/surfcc.py $(BUILD)/user/lib/libcc.a
+$(addprefix $(BUILD)/user/lib/,libsurf.a libcc.a libm.a): .EXTRA_PREREQS = $(BUILD)/host/tc/ar
+$(TC_SURF_GCC_DIRS): CC = gcc
+$(TC_SURF_GCC_DIRS): LD = ld
+$(TC_SURF_GCC_DIRS): AR = ar
+$(TC_SURF_GCC_FILES): CC = gcc
+$(TC_SURF_GCC_FILES): LD = ld
+TC_SURF_STAMP  = $(BUILD)/host/tc/surf-tools.mk
+$(TC_SURF_STAMP): $(TC_SURF_TOOLS)
+	@mkdir -p $(dir $@)
+	@echo "# TC=surf: the toolchain's host tools were built (make reads this file to build them first)" > $@
+-include $(TC_SURF_STAMP)
+endif
+# make test-surf: the smoke test against the initrd of a TC=surf tree, with the kernel at -O0 and at -O2 (the
+# programs are the same at both: cc has one level). A target of its own, not a part of test-all: the integration
+# gate runs it, under the suite lock as every smoke test.
+.PHONY: test-surf
+test-surf:
+	$(MAKE) TC=surf O=0 test
+	$(MAKE) TC=surf O=2 test
+# ---- (the end of TC=surf's block) ------------------------------------------------------------------------------
 # wkit, the window toolkit's demonstration (11/05/26): user/wkit/, its window logic host-tested on the fake desktop
 # (tests/host/test_wkit.c)
 WKIT_SRC      = $(wildcard user/wkit/*.c)
@@ -1727,7 +1829,8 @@ unittest-tc-rt-sysroot: $(TC_RT_LIBM)
 # 11/22/26 (the C toolchain, track rt): the corpus of tests/cc/ through its harness, tests/cc/run.py (tests/cc/README
 # says what a test is and how its expected output is made). It runs where i386 Linux programs do (the build's
 # Docker container): libsurf on the Linux shim of tests/cc/linuxrt/ (libsurf.a with the shim's syscalls.o in the
-# place of its own, which must define every name the real one does), the shim's own check (SurfOS's limits kept:
+# place of its own and of sysgate.o, which must define every name the two do), the shim's own check, started with
+# no descriptor but the first three as SurfOS starts a program (tests/cc/linuxrt/clean.py) (SurfOS's limits kept:
 # 16 descriptors, 128 MB, 4 MB of stack, which "selftest stack" must not outlive; setjmp's registers; libcc.a's six
 # functions linked without libgcc), then every test three times: by GCC against glibc, whose output must be what
 # the corpus keeps and the same under GCC's checks for undefined behaviour, and through the harness with GNU's
@@ -1747,11 +1850,12 @@ $(TC_LINUXRT)/%.o: tests/cc/linuxrt/%.c
 	$(Q)$(CC) $(USER_CFLAGS) -c $< -o $@
 $(TC_LINUXRT)/libsurf.a: $(USER_LIB) $(TC_LINUXRT)/syscalls.o
 	@echo "AR   $@"
-	$(Q)$(NM) -g --defined-only $(BUILD)/user/lib/user/libsurf/syscalls.o | sed 's/.* //' | sort > $(TC_LINUXRT)/names.surfos
+	$(Q)$(NM) -g --defined-only $(BUILD)/user/lib/user/libsurf/syscalls.o $(BUILD)/user/lib/user/libsurf/sysgate.o \
+		| sed -n 's/^[0-9a-f]* [A-Z] //p' | sort > $(TC_LINUXRT)/names.surfos
 	$(Q)$(NM) -g --defined-only $(TC_LINUXRT)/syscalls.o | sed 's/.* //' | sort > $(TC_LINUXRT)/names.linux
 	$(Q)missing="$$(comm -23 $(TC_LINUXRT)/names.surfos $(TC_LINUXRT)/names.linux | tr '\n' ' ')"; test -z "$$missing" \
 		|| { echo "tests/cc/linuxrt/syscalls.c does not define what user/libsurf/syscalls.c does: $$missing"; exit 1; }
-	$(Q)cp $(USER_LIB) $@.new && $(AR) d $@.new syscalls.o && $(AR) rs $@.new $(TC_LINUXRT)/syscalls.o && mv $@.new $@
+	$(Q)cp $(USER_LIB) $@.new && $(AR) d $@.new syscalls.o sysgate.o && $(AR) rs $@.new $(TC_LINUXRT)/syscalls.o && mv $@.new $@
 $(TC_LINUXRT)/libcc.a: $(USER_LIBCC)
 	@mkdir -p $(dir $@)
 	$(Q)cp $< $@
@@ -1768,15 +1872,31 @@ unittest-tc-rt: unittest-tc-rt-corpus
 ifeq ($(TC_I386),yes)
 unittest-tc-rt-corpus: $(TC_LINUXRT)/selftest $(TC_LINUXRT_LIBS)
 	@mkdir -p $(TC_LINUXRT)/run
-	cd $(TC_LINUXRT)/run && { LINUXRT_WORD=seen ../selftest one "two words" < /dev/null > ../selftest.out; echo "[status $$?]" >> ../selftest.out; }
+	cd $(TC_LINUXRT)/run && { LINUXRT_WORD=seen $(PYTHON) $(CURDIR)/tests/cc/linuxrt/clean.py ../selftest one "two words" < /dev/null > ../selftest.out; echo "[status $$?]" >> ../selftest.out; }
 	@cat $(TC_LINUXRT)/selftest.out
 	@grep -q '^LINUXRT PASS$$' $(TC_LINUXRT)/selftest.out && grep -q '^\[status 0\]$$' $(TC_LINUXRT)/selftest.out
-	@cd $(TC_LINUXRT)/run && { ../selftest stack > ../selftest-stack.out 2>&1; test $$? -ge 128; } \
+	@cd $(TC_LINUXRT)/run && { $(PYTHON) $(CURDIR)/tests/cc/linuxrt/clean.py ../selftest stack > ../selftest-stack.out 2>&1; test $$? -ge 128; } \
 		&& echo "selftest stack: ended by the 4 MB limit, as on SurfOS" \
 		|| { echo "selftest stack: 6 MB of stack did not end the program"; cat ../selftest-stack.out; exit 1; }
 	$(PYTHON) tests/cc/run.py --oracle check --build $(BUILD)
 	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode linux --build $(BUILD)
 	TC_GNU_O=2 $(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode linux --build $(BUILD)
+# 11/30/26 (stage 2): the corpus through the toolchain itself, its four stages as host tools, and the mixing test
+# in the other three pairings of the two compilers (run.py --pairing; the corpus's own run is the fourth, GCC's file
+# by GCC and the other by cc). Then the bootstrap in linux mode (tests/cc/bootstrap.py): cc as GCC built it compiles
+# the toolchain's sources into a second cc on the shim, that one a third, that one a fourth, each the same bytes as
+# the one before; once against the shim's libraries as GCC made them, once with crt0.o, libsurf.a and libcc.a made
+# by the first cc as well, so that the second cc has no object of GCC's in it.
+unittest-tc-rt-corpus: unittest-tc-rt-own
+.PHONY: unittest-tc-rt-own
+unittest-tc-rt-own: $(addprefix $(BUILD)/host/tc/,cc cpp cc1 as ld ar) $(TC_LINUXRT)/selftest $(TC_LINUXRT_LIBS)
+	$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD)
+	$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD) --pairing swapped mixed
+	$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD) --pairing none mixed
+	$(PYTHON) tests/cc/run.py --tools $(BUILD)/host/tc --mode linux --build $(BUILD) --pairing all mixed
+	$(PYTHON) tests/cc/bootstrap.py --cc $(BUILD)/host/tc/cc --lib $(TC_LINUXRT) --work $(BUILD)/host/tc/bootstrap --rounds 4
+	$(PYTHON) tests/cc/bootstrap.py --cc $(BUILD)/host/tc/cc --lib $(TC_LINUXRT) --work $(BUILD)/host/tc/bootstrap-own --rounds 4 \
+		--ar $(BUILD)/host/tc/ar --libsurf "$(USER_LIB_SRC) $(USER_LIB_ASM:%=user/libsurf/%.S)" --libcc "$(TC_RT_SRC)"
 else
 unittest-tc-rt-corpus:
 	@echo "unittest-tc-rt: the Linux shim and the corpus of tests/cc are skipped: this host cannot build and run i386 Linux programs (in Docker: devenv/build.sh unittest)"
@@ -1788,6 +1908,19 @@ tc-rt-expected: $(TC_LINUXRT_LIBS)
 test-tc-rt-surfos: $(KERNEL) images
 	$(PYTHON) tests/cc/run.py --tools tests/cc/gnu --mode surfos --build $(BUILD) --qemu $(QEMU) --initrd $(INITRD) --disk $(DISKIMG) \
 		--lib $(IMAGES)/initrd/lib --include $(IMAGES)/initrd/include
+# 11/30/26 (stage 2): the bootstrap on SurfOS itself, in QEMU: the initrd's cc compiles the toolchain's sources,
+# from a FAT32 disk made for it, into a second cc, that one a third, and SurfOS's cmp says whether the two are the
+# same bytes; each round timed, with the memory its largest compile and its link needed (tests/cc/bootstrap_surfos.py).
+# A boot of some minutes: not part of unittest or test-all.
+.PHONY: test-tc-rt-bootstrap
+test-tc-rt-bootstrap: $(KERNEL) images
+	$(PYTHON) tests/cc/bootstrap_surfos.py --kernel $(KERNEL) --initrd $(INITRD) --qemu $(QEMU) --work $(BUILD)/host/tc/bootstrap-surfos
+# 11/30/26 (stage 2): the TC=surf switch's own test: without TC, make's commands are the same with and without the
+# switch's blocks; other values are refused; a TC=surf tree's folders are its own (tests/cc/test_tcsurf.py)
+unittest-tc-rt: unittest-tc-rt-switch
+.PHONY: unittest-tc-rt-switch
+unittest-tc-rt-switch:
+	MAKE_FOR_TEST="$(firstword $(MAKE))" $(PYTHON) tests/cc/test_tcsurf.py
 
 # 11/22/26 (the C toolchain, track ld): ld, ar and nm as host tools at $(BUILD)/host/tc/, the same sources and mains
 # as the programs' (-DTC_HOST: ldio.c writes a file with POSIX's calls there, since saveutil.h reads SurfOS's stat),

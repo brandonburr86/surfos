@@ -11,16 +11,17 @@ FPUTEST PASS.
 
 fputest race: its registers are its own across a switch. It loads 8 x87 registers with values of
 its pid, the x87 control word with rounding toward zero, and with SSE the 8 XMM registers and
-MXCSR, sleeps 300 ms in the same asm block (int 0x80), reads them all back and compares them bit
+MXCSR, sleeps 300 ms in the same stretch of assembly (int 0x80), reads them all back and compares them bit
 for bit: FPUTEST race PASS. Two at once (the self test's test_fpu) make the kernel save one's
 registers and load the other's in turn.
 
 fputest printf: libsurf's %f, %e and %g (10/25/26, L14) in a program, against what they must
 print (tests/host/test_libc.c compares them with the host's printf): FPUTEST printf PASS.
 
-The SSE code is in asm, chosen with CPUID: the program itself stays i486 code (-mno-sse), so it
-runs on a CPU without SSE (QEMU's -cpu pentium: fnsave instead of fxsave). It prints its numbers
-with a decimal of its own: it tests the FPU, not printf.
+The SSE code is in assembly (fputestasm.S since 11/30/26; inline before), chosen with CPUID: the
+program itself stays i486 code (-mno-sse), so it runs on a CPU without SSE (QEMU's -cpu pentium:
+fnsave instead of fxsave). It prints its numbers with a decimal of its own: it tests the FPU, not
+printf.
 */
 
 #include <stdio.h>
@@ -29,7 +30,7 @@ with a decimal of its own: it tests the FPU, not printf.
 
 #define SYS_SLEEP 15            /* the kernel's SYS_sleep (include/surfos/syscall.h, which programs never see) */
 
-/* what the race holds in the registers, and reads back: the offsets are the asm's */
+/* what the race holds in the registers, and reads back: the offsets are fputestasm.S's */
 struct regs {
     unsigned char xmm[8][16];   /* 0 */
     double x87[8];              /* 128 */
@@ -37,21 +38,24 @@ struct regs {
     unsigned short fcw;         /* 196 */
 } __attribute__((aligned(16)));
 
-static int has_cpuid(void) {
-    unsigned long a, b;
-    asm volatile("pushfl\n\tpopl %0\n\tmovl %0, %1\n\txorl $0x200000, %0\n\tpushl %0\n\tpopfl\n\t"
-                 "pushfl\n\tpopl %0\n\tpushl %1\n\tpopfl" : "=&r"(a), "=&r"(b) : : "cc");
-    return ((a ^ b) & 0x200000) != 0;
-}
+/* 11/30/26 (the C toolchain): every instruction this program chooses for itself is fputestasm.S's, where they were
+   blocks of GCC's inline assembly here, so that SurfOS's own compiler builds this file; that file says each one */
+int fpu_has_cpuid(void);
+void fpu_cpuid(unsigned leaf, unsigned r[4]);
+double fpu_sqrt(double x);
+void fpu_sse2_math(const double in[5], double out[4], int *trunc);
+unsigned fpu_fcw(void);
+unsigned fpu_mxcsr(void);
+int fpu_race(const struct regs *in, struct regs *out, int sse, int number, int ms);
 
 /* CPUID leaf 1's EDX: bit 25 SSE, 26 SSE2 (the kernel turns SSE on for programs when the CPU has it) */
 static unsigned cpu_features(void) {
-    unsigned a, b, c, d;
-    if(!has_cpuid()) return 0;
-    asm volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0));
-    if(a < 1) return 0;
-    asm volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1), "c"(0));
-    return d;
+    unsigned r[4];
+    if(!fpu_has_cpuid()) return 0;
+    fpu_cpuid(0, r);
+    if(r[0] < 1) return 0;
+    fpu_cpuid(1, r);
+    return r[3];
 }
 
 /* v as the decimal it is: this program prints only values with a few places that fit an int */
@@ -76,29 +80,10 @@ static const char *dec(double v, char *buf) {
     return buf;
 }
 
-static double x87_sqrt(double x) {
-    double r;
-    asm("fsqrt" : "=t"(r) : "0"(x));
-    return r;
-}
+static double x87_sqrt(double x) { return fpu_sqrt(x); }
 
 /* the same five results with SSE2: a + b, then * c, then / d, sqrt(b), and (int)e truncated (cvttsd2si) */
-static void sse2_math(const double in[5], double out[4], int *trunc) {
-    int t;
-    asm volatile("movsd 0(%1), %%xmm0\n\t"
-                 "movsd 8(%1), %%xmm1\n\t"
-                 "addsd %%xmm1, %%xmm0\n\t"
-                 "movsd %%xmm0, 0(%2)\n\t"
-                 "mulsd 16(%1), %%xmm0\n\t"
-                 "movsd %%xmm0, 8(%2)\n\t"
-                 "divsd 24(%1), %%xmm0\n\t"
-                 "movsd %%xmm0, 16(%2)\n\t"
-                 "sqrtsd %%xmm1, %%xmm2\n\t"
-                 "movsd %%xmm2, 24(%2)\n\t"
-                 "cvttsd2si 32(%1), %0"
-                 : "=r"(t) : "r"(in), "r"(out) : "memory");     /* no xmm clobbers: -mno-sse, the compiler uses none */
-    *trunc = t;
-}
+static void sse2_math(const double in[5], double out[4], int *trunc) { fpu_sse2_math(in, out, trunc); }
 
 static int check(const char *what, const double got[4], int trunc) {
     char b[5][24];
@@ -118,8 +103,8 @@ static int results(int aligned) {
     double got[4];
     int ok = 1, trunc;
 
-    asm volatile("fnstcw %0" : "=m"(fcw));      /* first: what this program got, before any of its own */
-    if(feat & (1u << 25)) asm volatile("stmxcsr %0" : "=m"(mxcsr));
+    fcw = (unsigned short)fpu_fcw();            /* first: what this program got, before any of its own */
+    if(feat & (1u << 25)) mxcsr = fpu_mxcsr();
     if(feat & (1u << 25)) printf("fputest: control words at the start: x87 0x%04x, MXCSR 0x%04x\n", fcw, mxcsr);
     else printf("fputest: control words at the start: x87 0x%04x (no SSE)\n", fcw);
     ok = fcw == 0x037f && (!(feat & (1u << 25)) || mxcsr == 0x1f80);
@@ -145,18 +130,6 @@ static int results(int aligned) {
     return ok ? 0 : 1;
 }
 
-#define X87_LOAD   "fldl 184(%1)\n\tfldl 176(%1)\n\tfldl 168(%1)\n\tfldl 160(%1)\n\t" \
-                   "fldl 152(%1)\n\tfldl 144(%1)\n\tfldl 136(%1)\n\tfldl 128(%1)\n\t"
-#define X87_STORE  "fstpl 128(%2)\n\tfstpl 136(%2)\n\tfstpl 144(%2)\n\tfstpl 152(%2)\n\t" \
-                   "fstpl 160(%2)\n\tfstpl 168(%2)\n\tfstpl 176(%2)\n\tfstpl 184(%2)\n\tfnstcw 196(%2)\n\t"
-#define XMM_LOAD   "ldmxcsr 192(%1)\n\tmovups 0(%1), %%xmm0\n\tmovups 16(%1), %%xmm1\n\tmovups 32(%1), %%xmm2\n\t" \
-                   "movups 48(%1), %%xmm3\n\tmovups 64(%1), %%xmm4\n\tmovups 80(%1), %%xmm5\n\t" \
-                   "movups 96(%1), %%xmm6\n\tmovups 112(%1), %%xmm7\n\t"
-#define XMM_STORE  "stmxcsr 192(%2)\n\tmovups %%xmm0, 0(%2)\n\tmovups %%xmm1, 16(%2)\n\tmovups %%xmm2, 32(%2)\n\t" \
-                   "movups %%xmm3, 48(%2)\n\tmovups %%xmm4, 64(%2)\n\tmovups %%xmm5, 80(%2)\n\t" \
-                   "movups %%xmm6, 96(%2)\n\tmovups %%xmm7, 112(%2)\n\t"
-#define X87_REGS   "st", "st(1)", "st(2)", "st(3)", "st(4)", "st(5)", "st(6)", "st(7)"
-
 static int race(void) {
     static struct regs in, out;
     unsigned feat = cpu_features();
@@ -167,13 +140,7 @@ static int race(void) {
     in.fcw = 0x0f7f;                            /* every exception masked, 64-bit precision, rounding toward zero */
     in.mxcsr = 0x7f80;                          /* every exception masked, rounding toward zero */
     memset(&out, 0, sizeof(out));
-    if(sse)
-        asm volatile("fldcw 196(%1)\n\t" X87_LOAD XMM_LOAD "int $0x80\n\t" X87_STORE XMM_STORE
-                     : "=a"(r) : "S"(&in), "D"(&out), "a"(SYS_SLEEP), "b"(300) : "memory", X87_REGS);
-    else
-        asm volatile("fldcw 196(%1)\n\t" X87_LOAD "int $0x80\n\t" X87_STORE
-                     : "=a"(r) : "S"(&in), "D"(&out), "a"(SYS_SLEEP), "b"(300) : "memory", X87_REGS);
-    asm volatile("fninit");                     /* this program's own rounding again */
+    r = fpu_race(&in, &out, sse, SYS_SLEEP, 300);       /* loads, sleeps, stores, and this program's own rounding again */
     ok = r == 0 && !memcmp(in.x87, out.x87, sizeof(in.x87)) && out.fcw == in.fcw &&
          (!sse || (!memcmp(in.xmm, out.xmm, sizeof(in.xmm)) && out.mxcsr == in.mxcsr));
     printf("fputest race: pid %d held 8 x87 registers%s across 300 ms of sleep: %s\n", pid,

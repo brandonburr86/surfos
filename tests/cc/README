@@ -15,7 +15,9 @@ each). Every program runs with one variable in its environment, CCTEST=corpus, a
 
 In a folder, a file named x.gcc.c is always compiled by GCC (gnu/'s cpp, cc1 and as), whatever tools are under
 test: that is how the toolchain's code meets GCC's across a call (corpus/mixed/). Such a test is skipped, and
-said to be, where there is no GCC for the i386.
+said to be, where there is no GCC for the i386. --pairing says otherwise for one run: swapped (GCC compiles the
+other files and the tools the marked one), none (the tools compile both sides) and all (GCC compiles both); with
+the default, marked, those are the mixing test's four pairings, and its expected output is the same in all four.
 
 How the expected output is made
 
@@ -58,7 +60,9 @@ The rules a test keeps
 Running it
 
     make unittest                (in Docker: devenv/build.sh unittest) the shim's own check, the oracle, and the
-                                 corpus through run.py with gnu/ as the tools, at -O0 and -O2
+                                 corpus through run.py with gnu/ as the tools, at -O0 and -O2; since 11/30/26
+                                 also through the toolchain's own stages, the mixing test in the other three
+                                 pairings, and the bootstrap (below)
     make test-tc-rt-surfos       the corpus on SurfOS in QEMU, against the headers and libraries as the initrd
                                  has them (a boot; not part of unittest or test-all)
     tests/cc/run.py --tools build/O0/host/tc --mode linux [NAME...]      the toolchain's own stages
@@ -71,4 +75,27 @@ What the shim keeps of SurfOS
 linuxrt/ makes Linux look like SurfOS to libsurf, limits included, so that a program which passes in linux mode
 is not one SurfOS would stop: 16 descriptors (EMFILE after), 128 MB from sbrk() (what a program can count on on
 the 256 MB machine SurfOS is tested on), 4 MB of stack (crt0.S maps the next 4 MB away). What only SurfOS has
-(programs, terminals, connections, windows, directories read) answers ENOSYS there.
+(programs, terminals, connections, windows, directories read) answers ENOSYS there, and so does a call made by
+its number (surf_syscall()). A program counts its descriptors from the ones it is started with: linuxrt/clean.py
+starts one with 0, 1 and 2 only, as SurfOS does and as run.py's own way of starting a program does; from a shell
+deep in the build's container a program inherits a dozen more, and the shim's self test once failed for it.
+LINUXRT_HEAP in the environment makes a program say, as it ends, the most it had from sbrk().
+
+SurfOS's own programs, and the compiler by itself (11/30/26, stage 2)
+
+    make TC=surf [test]          the user programs, libsurf.a, crt0.o and libcc.a built by the toolchain as host
+                                 tools, into build/surf/ (the Makefile's block says how); all but six programs
+    make test-surf               the smoke test against that tree's initrd, the kernel at -O0 and at -O2
+    make test-tc-rt-bootstrap    the bootstrap on SurfOS in QEMU (bootstrap_surfos.py): a boot, some minutes
+
+surfcc.py stands between the Makefile's command lines, written for GCC, and cc and ld: an option of GCC's it
+does not know stops the build, so a new one in a rule must be given a place there. It writes the .d files cc
+does not, and a line a run in BUILD/surf-log.jsonl; surfsort.py BUILD sorts that file by what was refused and why.
+test_tcsurf.py holds the switch to changing nothing until it is asked for.
+
+bootstrap.py (make unittest) is the bootstrap in linux mode: cc as GCC built it compiles the toolchain's sources
+into a second cc on the shim, that one a third, that one a fourth, each the same bytes as the one before; then
+again with the shim's libraries made by the first cc too. No digest of a cc is kept anywhere: a change to a stage
+moves them all, and what must hold is that they are the same as each other. bootstrap_surfos.py does the same on
+SurfOS, from a FAT32 disk of the sources, with SurfOS's cmp for the verdict and its time and memstat for the
+figures.
