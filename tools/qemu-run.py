@@ -2152,7 +2152,11 @@ SMOKE = [
       ('make -C CCM; echo status $?', ['-c -o main.o main.c\r\n', '-c -o util.o util.c\r\n', 'cc -o prog main.o util.o\r\n',
                                        'status 0\r\n', PROMPT]),
       ('CCM/prog; make -C CCM', ['two sources, one program\r\n', "make: 'prog' is up to date.", PROMPT]),
-      ('cd /; rm -r /hda1/CCM; rm /hda1/hello /hda1/bad.c; ls /hda1 | grep -c -i -E "ccm|hello|bad.c|tmp$"; echo cc-gone',
+      # 12/10/26: the window example (/initrd/share/cc/window) copied and built by make; on a console with no desktop
+      # it says where to start it (the desktop's Terminal: test-usb's guiapps, tools/gui_apps_cc.py)
+      ('cp -r /initrd/share/cc/window CCW; make -C CCW; CCW/greet; echo status $?',
+       ['cc -o greet greet.o\r\n', "greet: no window: start it from the desktop's Terminal", 'status 1\r\n', PROMPT]),
+      ('cd /; rm -r /hda1/CCM /hda1/CCW; rm /hda1/hello /hda1/bad.c; ls /hda1 | grep -c -i -E "ccm|ccw|hello|bad.c|tmp$"; echo cc-gone',
        ['\r\n0\r\n', 'cc-gone\r\n', PROMPT]),
       ('exit', [])]),
     # 10/25/26 (the filters, user/bin): sort and its -u -n -r, tr's ranges, -d and -s, uniq -c, seq and tail -n, grep's

@@ -8,6 +8,15 @@ written, so copy the folder to a disk and build in the copy (a mounted stick, /u
     cc hello.c -o hello         or: make
     ./hello
 
+A program with a window of its own is in window/ (greet.c and its makefile). Build it the same way,
+then start it from the desktop's Terminal (gui, then Apps > Terminal or Ctrl+T): a program's
+window opens on the desktop of the terminal it was started from.
+
+    cp -r /initrd/share/cc/window /usb1p1/window
+    cd /usb1p1/window
+    make
+    ./greet
+
 What a program is built against is in the initrd:
 
     /initrd/include     the C library's headers (stdio.h, stdlib.h, string.h, math.h, ...), and
