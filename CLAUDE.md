@@ -426,7 +426,7 @@ docs/      ARCHITECTURE.md, CODE-AUDIT.md, ROADMAP.md, USB-BOOT.md, hardware/ (t
   only their screen checks (its last one leaves the desktop and starts it again); `GUIAPPS_ONLY=gui_apps_web`
   only the web browser's (wundertow /usb1p1/web/one.html &, from the stick's pages). 11/09/26: each track of the
   desktop applications has a file of its own, `GUIAPPS_ONLY=gui_apps_<track>` (desk, kit, img, settings, sheet,
-  code, paint, chat, games); Chat against a scripted IRC server is `--scenario guichat`, Settings against the
+  code, paint, chat, games; 12/10/26 cc: Mines and greet built in the Terminal by SurfOS's own make and cc); Chat against a scripted IRC server is `--scenario guichat`, Settings against the
   simulated Wi-Fi `--scenario wsettings`, both in the default list.
 * The network manager: `settings` says where the settings came from, `wifi saved` what is
   saved and in range, `ifconfig` the leases; `+NET:` lines in `dmesg` tell what it did at boot

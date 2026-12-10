@@ -24,6 +24,7 @@ drive out and restarting brings the laptop back to its normal operating system.
 | A web server: websites from a folder of a stick, opened in a browser on another computer (`httpd`) | done under emulation; **pending on the laptop** | `make test`, `make unittest` and `make test-usb` (scenario `usbnet`); [section 16](#16-a-web-server-hosting-a-site) |
 | Files to and from other computers: an FTP server for the Mac's Finder, curl and FTP programs (`ftpd`), and `nc` both ways | done under emulation, and with the Mac's own curl, Finder and `nc` against SurfOS in QEMU; **pending on the laptop** | `make test`, `make unittest`, `make test-tcp` and `make test-usb` (scenario `usbnet`); [section 17](#17-files-to-and-from-other-computers-ftp-and-nc) |
 | Applications on the desktop: Settings (Wi-Fi and the settings), Spreadsheet, Code Editor, Paint, Chat (IRC), Mines, Solitaire and Swell, and the Image Viewer as a program | done under emulation; **pending on the laptop** | `make unittest` and `make test-usb` (scenarios `guiapps`, `guichat` and `wsettings`); [GUI](GUI.md) |
+| Building programs on SurfOS itself: `cc`, `make` and the C library's headers in the image, programs with windows built in the Terminal | done under emulation; **pending on the laptop** | `make test-all` (cc and make on FAT), `make test-usb` (scenario `guiapps`: Mines built from its sources and a program written with `edit`); [section 19](#19-building-programs-on-surfos-cc-and-make) |
 
 ## What is on the drive
 
@@ -1433,6 +1434,65 @@ and `man -k <word>` searches the pages' first lines. The tools the suite added:
 * `ftp` asks for a password only at a terminal, without echo, and never keeps it; `telnet` and
   `ftp` have no encryption, like the servers.
 * None of this has been tried on the laptop yet.
+
+## 19. Building programs on SurfOS: cc and make
+
+*12/10/26.* SurfOS has its own C toolchain (milestone M15, [ARCHITECTURE.md section 26](ARCHITECTURE.md)):
+`cc`, `make`, `cpp`, `as`, `ld`, `ar` and `nm` are programs in `/initrd/bin`, on surfsh's `PATH` like
+every other, and the headers and libraries a program is built against are in the image
+(`/initrd/include`, `/initrd/lib`). Nothing has to be installed. `man cc` and `man make` say
+everything they take.
+
+`/initrd` cannot be written, so programs are built on a stick that is mounted read-write (section
+9; `/usb1p1` below). The first program:
+
+```
+SURF ≋> mount usb1p1
+SURF ≋> cp -r /initrd/share/cc /usb1p1/cc
+SURF ≋> cd /usb1p1/cc
+cc ≋> make                      (or: cc hello.c -o hello)
+cc -c hello.c
+cc -o hello hello.o
+cc ≋> ./hello
+Hello from a program built on SurfOS.
+```
+
+A program of your own: write it with `edit hello2.c` (or the desktop's Code Editor, `wcode
+hello2.c`), save with Ctrl+S, leave with Ctrl+Q, then `cc hello2.c -o hello2` and `./hello2`. An
+error is said with its file and line, and the program that was there is kept. A program of
+several files goes in a `Makefile` (`make` knows `.c` to `.o` by itself); `cc a.c b.c -o prog`
+does the same in one go.
+
+**Programs with windows.** Start `gui`, open the Terminal (Apps > Terminal, or Ctrl+T), and build
+the window example there:
+
+```
+cp -r /initrd/share/cc/window /usb1p1/greet
+cd /usb1p1/greet
+make
+./greet
+```
+
+Its window opens on the desktop (a program's window goes to the desktop of the terminal it was
+started from; from a text console it says it has none). `greet.c` is a starting point: the window
+toolkit (`gk.h`: buttons, fields, lists, menus, areas you draw in) and the drawing calls (`gui.h`)
+are in the C library every program is linked with, so no `-l` is needed. SurfOS's own windowed
+programs are built the same way: Mines' four sources (`user/wmines` in the repository), copied
+onto a stick, build with `make` and run in the Terminal (`make test-usb`, scenario `guiapps`, does
+exactly that). Add `&` to keep the Terminal's prompt while the window is open.
+
+**Your own programs by name.** Programs you build stay on the stick. To run them by name, keep
+them in one folder and add it to `PATH`, at a prompt (`PATH=$PATH:/usb1p1/bin`) or for good in your
+startup file, `surfos-config/surfshrc` on the stick SurfOS was started from (section 15). A folder
+on `PATH` that is not mounted yet is passed over, so once you have mounted the stick, `hello` runs
+`/usb1p1/bin/hello`. The desktop's Apps menu lists only the programs of the image
+(`/initrd/apps`): a program of yours is started from the Terminal.
+
+What `cc` does not do: no optimisation and no debug information (`-O` and `-g` are accepted and
+change nothing), no inline assembly (put instructions in a `.S` file: `cc main.c port.S -o prog`),
+and C99 only, as GCC's i386 ABI lays it out. Programs that link Mbed TLS (HTTPS) or need SSE2 are
+not built by it. Its whole check runs under emulation (`make test-all`, `make test-surf`, `make
+test-usb`); **it is pending on the laptop.**
 
 ## What works, what does not
 
