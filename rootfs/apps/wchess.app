@@ -1,0 +1,22 @@
+# Chess (user/wchess/): a game against the computer, or two players at one board; the games pack (12/10/26). Drawn
+# for SurfOS.
+program = wchess
+title = Chess
+apps = yes
+desktop = no
+icon = ................
+icon = .YYYYTTTTYYYYTT.
+icon = .YYYYTTTTYYYYTT.
+icon = .YYYYTTKKYYYYTT.
+icon = .YYYYTKPPKYYYTT.
+icon = .TTTTKPPPPKTYYY.
+icon = .TTTTKPPPPKTYYY.
+icon = .TTTTTKPPKTTYYY.
+icon = .YYYYTKPPKYYYTT.
+icon = .YYYYKPPPPKYYTT.
+icon = .YYYYKPPPPKYYTT.
+icon = .TTTKPPPPPPKYYY.
+icon = .TTTKKKKKKKKYYY.
+icon = .TTTTTTTTYYYYYY.
+icon = .TTTTTTTTYYYYYY.
+icon = ................

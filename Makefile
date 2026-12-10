@@ -160,6 +160,24 @@ $(BUILD)/user/bin/wswell: $(WSWELL_OBJ) $(USER_CRT0) $(USER_LIB) user/user.ld
 	@echo "ULD  $@"
 	$(Q)$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $@ $(USER_CRT0) $(WSWELL_OBJ) $(USER_LIB)
 -include $(WMINES_OBJ:.o=.d) $(WSOLITAIRE_OBJ:.o=.d) $(WSWELL_OBJ:.o=.d)
+USER_PROGS  += wsnake wsudoku wchess wstory   # 12/10/26 (the games pack): Snake, Sudoku, Chess, the Text Adventure
+# the games pack (12/10/26), as the games above: each a folder of its rules (or its machine) and its window on gk.h, with
+# main.c; the Text Adventure's files.c replaces a saved game through user/bin/saveutil.h. Host-tested by unittest-gamespack
+GAMESPACK      = wsnake wsudoku wchess wstory
+GAMESPACK_OBJ  = $(foreach g,$(GAMESPACK),$(patsubst user/$(g)/%.c,$(BUILD)/user/$(g)/%.o,$(wildcard user/$(g)/*.c)))
+define GAMESPACK_RULES
+$(BUILD)/user/$(1)/%.o: user/$(1)/%.c
+	@mkdir -p $$(dir $$@)
+	@echo "UCC  $$<"
+	$$(Q)$$(CC) $$(USER_CFLAGS) -Iuser/bin -c $$< -o $$@
+$(BUILD)/user/bin/$(1): $$(filter $(BUILD)/user/$(1)/%,$$(GAMESPACK_OBJ)) $$(USER_CRT0) $$(USER_LIB) user/user.ld
+	@mkdir -p $$(dir $$@)
+	@echo "ULD  $$@"
+	$$(Q)$$(LD) -m elf_i386 -nostdlib --gc-sections -T user/user.ld -o $$@ $$(USER_CRT0) \
+	    $$(filter $(BUILD)/user/$(1)/%,$$(GAMESPACK_OBJ)) $$(USER_LIB)
+endef
+$(foreach g,$(GAMESPACK),$(eval $(call GAMESPACK_RULES,$(g))))
+-include $(GAMESPACK_OBJ:.o=.d)
 USER_PROGS  += wsettings     # 11/05/26 (the desktop applications, track settings): Settings, user/wsettings/
 # wsettings, Settings (11/05/26): user/wsettings/, its model host-tested (tests/host/test_wsettings.c) and its window on
 # the fake desktop (tests/host/test_wsettings_win.c); its kernel side is kernel/netctl.c, SYS_netctl (surfos/netctl.h)
@@ -1681,6 +1699,53 @@ unittest-games: $(GAMES_TESTS)
 	$(BUILD)/host/test_wmines_window
 	$(BUILD)/host/test_wsolitaire_window
 	$(BUILD)/host/test_wswell_window
+# 12/10/26 (the games pack): Snake, Sudoku, Chess and the Text Adventure, their rules (test_wsnake, test_wsudoku,
+# test_wchess; test_wstory the Z-machine and its screen, with the stories tools/zstory.py makes into build/host/stories)
+# and their windows on the fake desktop (test_*_window; the Text Adventure's files.c with tests/host/wpaint_host.h, whose
+# file calls fail on request); the stories in rootfs/share/stories must be what tools/zstory.py makes.
+# tests/games-pack-sanitize.sh runs them all under AddressSanitizer and UBSan on the Mac
+GAMESPACK_TESTS = $(foreach g,$(GAMESPACK),$(BUILD)/host/test_$(g) $(BUILD)/host/test_$(g)_window)
+GAMESPACK_RULES_wsnake  = user/wsnake/snake.c
+GAMESPACK_RULES_wsudoku = user/wsudoku/sudoku.c
+GAMESPACK_RULES_wchess  = user/wchess/chess.c user/wchess/engine.c
+GAMESPACK_RULES_wstory  = user/wstory/zmachine.c user/wstory/screen.c
+define GAMESPACK_TEST
+$(BUILD)/host/test_$(1): tests/host/test_$(1).c $$(wildcard user/$(1)/*.h) $$(GAMESPACK_RULES_$(1))
+	@mkdir -p $$(dir $$@)
+	@echo "HOSTLD $$@"
+	$$(Q)$$(HOSTCC) $$(HOSTFLAGS) -Iuser/$(1) tests/host/test_$(1).c $$(GAMESPACK_RULES_$(1)) -o $$@
+endef
+define GAMESPACK_WINDOW_TEST
+$(BUILD)/host/test_$(1)_window: tests/host/test_$(1)_window.c tests/host/gk_fake.h $$(wildcard user/$(1)/*.[ch]) \
+                                $$(GK_HOST_OBJ)
+	@echo "HOSTLD $$@"
+	$$(Q)$$(HOSTCC) $$(GK_HOST_FLAGS) -Iuser/$(1) tests/host/test_$(1)_window.c user/$(1)/window.c \
+	    $$(GAMESPACK_RULES_$(1)) $$(GK_HOST_OBJ) -o $$@
+endef
+$(foreach g,$(GAMESPACK),$(eval $(call GAMESPACK_TEST,$(g))))
+$(foreach g,wsnake wsudoku wchess,$(eval $(call GAMESPACK_WINDOW_TEST,$(g))))
+$(BUILD)/host/wstory/files.o: user/wstory/files.c user/wstory/window.h user/bin/saveutil.h tests/host/wpaint_host.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTCC $< (wstory)"
+	$(Q)$(HOSTCC) $(GK_HOST_FLAGS) -Iuser/wstory -Iuser/bin -include tests/host/wpaint_host.h -c $< -o $@
+$(BUILD)/host/test_wstory_window: tests/host/test_wstory_window.c tests/host/gk_fake.h $(wildcard user/wstory/*.[ch]) \
+                                  $(BUILD)/host/wstory/files.o $(GK_HOST_OBJ)
+	@echo "HOSTLD $@"
+	$(Q)$(HOSTCC) $(GK_HOST_FLAGS) -Iuser/wstory -Itests/host tests/host/test_wstory_window.c user/wstory/window.c \
+	    $(GAMESPACK_RULES_wstory) $(BUILD)/host/wstory/files.o $(GK_HOST_OBJ) -o $@
+unittest: unittest-gamespack
+.PHONY: unittest-gamespack
+unittest-gamespack: $(GAMESPACK_TESTS)
+	python3 tools/zstory.py $(BUILD)/host/stories
+	python3 tools/zstory.py --check rootfs/share/stories/tidepool.z3 rootfs/share/stories/tidepool.z5
+	$(BUILD)/host/test_wsnake
+	$(BUILD)/host/test_wsudoku
+	$(BUILD)/host/test_wchess
+	$(BUILD)/host/test_wstory $(BUILD)/host/stories
+	$(BUILD)/host/test_wsnake_window
+	$(BUILD)/host/test_wsudoku_window
+	$(BUILD)/host/test_wchess_window
+	$(BUILD)/host/test_wstory_window $(BUILD)/host/stories
 # 11/05/26 (the desktop applications, track settings)
 # SYS_netctl's kernel side, kernel/netctl.c as it is with stand-ins for the station, the network manager, DHCP and
 # memory, linked with the real net/netcfg.c, the SSID's text (net/wlan/ieee80211.c) and the supplicant's PBKDF2

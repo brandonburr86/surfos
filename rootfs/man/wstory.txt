@@ -1,0 +1,39 @@
+wstory - Text Adventure, interactive fiction for the Z-machine
+
+SYNOPSIS
+    wstory [FILE]
+
+DESCRIPTION
+    Plays a story file for the Z-machine, the format of much
+    interactive fiction: versions 1 to 5, 7 and 8 (.z1 to .z8).
+    Version 6 is refused. The story writes; you type what to do at
+    its prompt and press Enter. With no FILE it opens The Tide Pool,
+    a short story of SurfOS's own in /initrd/share/stories (its
+    versions 3 and 5 are there). Files opens a .z3, .z5 or .z8 file
+    in it, and File > Open story chooses another.
+
+    The window follows the Standards Document 1.1: the upper window
+    and version 3's status line on top, the story below, wrapped to
+    the window's width; a new size is told to the story. A story's
+    save command asks for a file with the desktop's Save as (a
+    Quetzal file, .qzl), its restore with Open. A saved file replaced
+    is written beside the old one and renamed over it.
+
+    A broken story stops with a message saying why, and the program
+    does not: every address and store it makes is checked.
+
+KEYS
+    Enter           send the line typed
+    Up, Down        the lines typed before
+    Page Up, Down   scroll back through the story, and forward
+    Ctrl+O          open another story
+    Ctrl+R          start the story again
+    Ctrl+W          close the window (it asks first once you played)
+
+LIMITS
+    No sound, no timed input, no pictures (version 6). A story's own
+    save and restore of a part of its memory answer that they failed.
+    No published story comes with SurfOS: bring your own files.
+
+SEE ALSO
+    gui, wchess, edit

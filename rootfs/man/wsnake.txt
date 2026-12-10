@@ -1,0 +1,35 @@
+wsnake - Snake, an eel after fish, in a window
+
+SYNOPSIS
+    wsnake
+
+DESCRIPTION
+    An eel crawls over a field 24 cells wide and 18 deep, a cell at a
+    time, the way the arrows last turned it. Each fish it eats makes
+    it a cell longer and scores 10. After every fifth fish a pearl
+    shows for six seconds, worth 50 when it appears and less as its
+    time runs out, down to 10. Every five fish the eel crawls faster,
+    from a step in 160 ms to one in 70 ms. Running into its own body
+    ends the game, and so does a wall unless Game > Open edges is on,
+    which lets the eel through one side and in at the other, from the
+    next game on. Two turns typed faster than the steps are both kept.
+
+    It needs a desktop: Apps > Programs > Snake starts it, or wsnake &
+    in the desktop's Terminal. Its Game menu is in the desktop's bar
+    while its window has the focus. The game pauses when its window
+    loses the focus. While a game is under way a new game and closing
+    pause it and ask first, Cancel first. The best score lasts while
+    the window is open; nothing is written anywhere.
+
+KEYS
+    Arrows, W A S D steer; the first starts a waiting game
+    Enter, Space    start a game; go on from a pause
+    P               pause, and go on
+    N, Ctrl+N       a new game
+    Esc, Ctrl+W     close the window
+
+LIMITS
+    One field size and one eel. No sound, no saved games.
+
+SEE ALSO
+    gui, wswell, wmines

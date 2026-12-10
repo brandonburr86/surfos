@@ -1,0 +1,21 @@
+# Sudoku (user/wsudoku/): puzzles made here, with notes, hints and undo; the games pack (12/10/26). Drawn for SurfOS.
+program = wsudoku
+title = Sudoku
+apps = yes
+desktop = no
+icon = ................
+icon = .KKKKKKKKKKKKKK.
+icon = .KPPPPKPPPPKPPK.
+icon = .KPTPPKPPPPKPCK.
+icon = .KPPPPKPPTPKPPK.
+icon = .KKKKKKKKKKKKKK.
+icon = .KPPPPKPPPPKPPK.
+icon = .KPPCPKPTPPKPPK.
+icon = .KPPPPKPPPPKPTK.
+icon = .KKKKKKKKKKKKKK.
+icon = .KPTPPKPPPPKPPK.
+icon = .KPPPPKPPCPKPPK.
+icon = .KPPPPKPPPPKPPK.
+icon = .KPPPPKPTPPKPPK.
+icon = .KKKKKKKKKKKKKK.
+icon = ................

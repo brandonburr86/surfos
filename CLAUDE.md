@@ -57,6 +57,8 @@ make unittest     # host tests: blibc, the Multiboot 2 parser + free-frame range
                   # test_wcode_win), Paint (test_wpaint, test_wpaint_files, test_wpaint_window), Chat (test_wchat,
                   # test_wchatwin), Mines, Solitaire and Swell (test_wmines, test_wsolitaire, test_wswell, each with
                   # its _window test)
+                  # 12/10/26, the games pack: Snake, Sudoku, Chess, the Text Adventure (test_wsnake, test_wsudoku,
+                  # test_wchess, test_wstory, each with its _window test; unittest-gamespack)
                   # 11/30/26, the C toolchain: what the stages share (test_tc), each stage's host test and its comparison
                   # with GNU's tool in the devenv (test_cpp, test_cc1, test_as, test_ld, test_make, test_driver, each
                   # with an oracle beside it under tests/host/<stage>/), libcc's divisions (test_libcc), the corpus
@@ -183,6 +185,8 @@ user/      user programs: user.ld, libsurf (crt0, a small C library: stdio, stdl
            widget), wview/ (the Image Viewer), wsettings/ (Settings), wsheet/ (the Spreadsheet), wcode/ (the Code
            Editor), wpaint/ (Paint), wchat/ (Chat, an IRC client, its connection in a helper process), wmines/,
            wsolitaire/ and wswell/ (the games): each a model without system calls, host-tested, and a window on gk.h
+           12/10/26, the games pack: wsnake/, wsudoku/, wchess/ (the rules, an alpha-beta engine) and wstory/ (a
+           Z-machine for interactive fiction; tools/zstory.py assembles the original stories in rootfs/share/stories)
            11/30/26, the C toolchain (docs/superpowers/plans/2026-11-22-c-toolchain.md, an account per track;
            ARCHITECTURE.md section 26): cc/ holds the stages as libraries, each with one entry point and no system
            call (tc.h says the rules; tcbuf.c and tcfile.c are what they share): cpp/ the preprocessor, cc1/ the

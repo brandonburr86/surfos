@@ -1,0 +1,44 @@
+wchess - Chess, against the computer or two players, in a window
+
+SYNOPSIS
+    wchess
+
+DESCRIPTION
+    A game of chess by the standard rules: castling, en passant and
+    promotion; checkmate and stalemate; a draw by the fifty-move rule,
+    by the same position three times, or when neither side has the
+    pieces left to mate. The moves are written beside the board in
+    standard algebraic notation.
+
+    Move a piece with a click on it and a click on its square (the
+    squares it may go to are dotted), by dragging it, or with the
+    arrows and Enter. A pawn that reaches the last rank asks on the
+    board what it becomes: Q, R, B or N, or a click; Esc puts it back.
+
+    The computer plays the other side. It searches with alpha-beta in
+    deepening steps and stops at its level's depth or time: Easy (a
+    shallow search with some chance in its choice), Medium and Hard
+    (up to three seconds a move). Game > Two players lets two people
+    play at one board. Undo move takes back the last move, and the
+    computer's reply with it. New game as Black turns the board and
+    the computer opens.
+
+    It needs a desktop: Apps > Programs > Chess starts it, or wchess &
+    in the desktop's Terminal. A new game and closing ask first while
+    a game is under way, Cancel first. Nothing is written anywhere.
+
+KEYS
+    Arrows          move the cursor square
+    Enter, Space    pick up the piece there, or put it down
+    Esc             drop the piece picked up; with none, close
+    F               flip the board
+    U, Ctrl+Z       undo a move
+    Ctrl+N          a new game as White
+    Ctrl+W          close the window
+
+LIMITS
+    No clocks, no saved games, no opening book. Playing another
+    SurfOS machine over the network is not here yet.
+
+SEE ALSO
+    gui, wsudoku, wsolitaire

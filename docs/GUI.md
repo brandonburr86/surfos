@@ -912,6 +912,29 @@ twice. Each game's manual page says what it cannot do (`man wmines`, LIMITS).
   session's best score; an outline at the bottom shows where the falling piece would come to rest;
   rows washed away show foam for a moment.
 
+### Snake, Sudoku, Chess and the Text Adventure
+
+*12/10/26* (the games pack). Four more games, each a program with a window of its own on the toolkit
+(`gk.h`), as Mines, Solitaire and Swell are: `wsnake`, `wsudoku`, `wchess` and `wstory` (`user/wsnake/`,
+`user/wsudoku/`, `user/wchess/`, `user/wstory/`). Apps > Programs starts them (no tiles: the desktop's
+row is full on a small screen), or the Terminal. Each keeps its rules (or its machine) apart from its
+window, host-tested as plain C, and its window is tested on the fake desktop (`make unittest-gamespack`;
+`tests/games-pack-sanitize.sh` under AddressSanitizer and UBSan on the Mac). New games and closing ask
+first while a game is under way, Cancel first; each manual page says what it cannot do.
+
+* **Snake** is an eel after fish on a 24 by 18 field; a pearl after every fifth fish; Open edges lets it
+  through the walls. It pauses when its window loses the focus.
+* **Sudoku** makes its puzzles when asked (a full grid at random, then cells taken away in symmetric pairs
+  while one solution stays); Easy and Medium are solvable by singles. Notes, hints, undo, Show mistakes.
+* **Chess** plays the standard rules (checked by perft against the published counts) against the
+  computer, an alpha-beta search at three levels, or two players at one board; the moves are listed in
+  algebraic notation beside the board. Chess against another SurfOS machine over TCP is a later step.
+* **The Text Adventure** is a Z-machine (the Standards Document 1.1; versions 1 to 5, 7 and 8) that plays
+  interactive fiction's story files; saves are Quetzal files through the desktop's choosers and
+  `saveutil.h`. No published story is bundled: `/initrd/share/stories` holds The Tide Pool, a short story
+  of SurfOS's own made by `tools/zstory.py`, a small Z-code assembler (`make unittest-gamespack` checks the
+  files are what it makes). Files opens `.z1`-`.z8` files in it.
+
 ### Settings
 
 *11/05/26* (`docs/superpowers/plans/2026-11-05-desktop-apps.md`, track settings; its account is

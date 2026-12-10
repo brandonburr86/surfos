@@ -1,0 +1,21 @@
+# Snake (user/wsnake/): an eel after fish in a sea of its own; the games pack (12/10/26). Drawn for SurfOS.
+program = wsnake
+title = Snake
+apps = yes
+desktop = no
+icon = ................
+icon = .NNNNNNNNNNNNNN.
+icon = .NNNNNNNNNNNNNN.
+icon = .NNTTTTTTTTNNNN.
+icon = .NNTTTTTTTTNNNN.
+icon = .NNTTNNNNNNNNNN.
+icon = .NNTTNNNNNNNCCN.
+icon = .NNTTTTTTTNNCCN.
+icon = .NNTTTTTTTNNNNN.
+icon = .NNNNNNNTTNNNNN.
+icon = .NNNNNNNTTNNNNN.
+icon = .NNFTTTTTTNNNNN.
+icon = .NNTTTTTTTNNNNN.
+icon = .NNNNNNNNNNNNNN.
+icon = .NNNNNNNNNNNNNN.
+icon = ................

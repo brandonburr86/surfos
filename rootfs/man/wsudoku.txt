@@ -1,0 +1,42 @@
+wsudoku - Sudoku, puzzles made here, in a window
+
+SYNOPSIS
+    wsudoku
+
+DESCRIPTION
+    Fill the grid so that every row, column and 3 x 3 box holds the
+    digits 1 to 9 once. Each puzzle is made when it is asked for: a
+    full grid filled at random, then cells taken away in pairs
+    opposite each other while the puzzle keeps exactly one solution.
+    Easy and Medium puzzles can be solved by singles alone (a cell
+    with one digit left, or a digit with one place left in a row,
+    column or box); Hard ones need more.
+
+    The chosen cell is foam-coloured, its row, column and box washed,
+    and the cells holding its digit a little darker. Givens are in
+    ink, the player's digits in teal, and a digit that meets its twin
+    in coral. With Game > Show mistakes a digit the solution does not
+    have is washed in coral too. Notes are small digits in a cell.
+    The pad beside the board does the same for the pointer. The clock
+    runs while the window has the focus and the puzzle is unsolved.
+
+    It needs a desktop: Apps > Programs > Sudoku starts it, or
+    wsudoku & in the desktop's Terminal. A new puzzle, a level and
+    closing ask first while a puzzle is begun and not solved, Cancel
+    first. Nothing is written anywhere.
+
+KEYS
+    Arrows, Home, End   move the chosen cell
+    1-9             put a digit, or a note in Notes mode
+    0, Space        clear the cell; Backspace and Delete too
+    N               switch Notes on or off
+    H               a hint: one cell filled from the solution
+    U, Ctrl+Z       undo
+    Ctrl+N          a new puzzle
+    Esc, Ctrl+W     close the window
+
+LIMITS
+    Classic 9 x 9 sudoku only. No saved puzzles.
+
+SEE ALSO
+    gui, wmines, wsolitaire
