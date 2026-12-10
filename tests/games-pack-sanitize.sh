@@ -34,6 +34,9 @@ rules() {        # a game's files without its window and main.c
 present=""
 for g in $GAMES; do [ -d "user/$g" ] && present="$present $g"; done
 
+# the Text Adventure's stories (tools/zstory.py), its tests' argument
+python3 tools/zstory.py "$OUT/stories"
+
 # the rules (and for the Text Adventure its screen model)
 for g in $present; do
     # shellcheck disable=SC2046
@@ -55,9 +58,15 @@ for f in user/libsurf/gui.c user/libsurf/gk*.c tests/host/gk_fake.c; do
 done
 for g in $present; do
     [ -f "tests/host/test_${g}_window.c" ] || continue
+    files=""
+    if [ -f "user/$g/files.c" ]; then          # its files, with the file calls that fail on request
+        $CC $X86 $SAN $GK -Iuser/$g -Iuser/bin -include tests/host/wpaint_host.h -c "user/$g/files.c" \
+            -o "$OUT/${g}_files.o"
+        files="$OUT/${g}_files.o"
+    fi
     # shellcheck disable=SC2046,SC2086
-    $CC $X86 $SAN $GK -Iuser/$g -Itests/host "tests/host/test_${g}_window.c" user/$g/window.c $(rules $g) $GKOBJ \
-        -o "$OUT/test_${g}_window"
+    $CC $X86 $SAN $GK -Iuser/$g -Itests/host "tests/host/test_${g}_window.c" user/$g/window.c $(rules $g) $files \
+        $GKOBJ -o "$OUT/test_${g}_window"
 done
 
 default=""
@@ -67,6 +76,8 @@ for g in $present; do
 done
 status=0
 for t in ${*:-$default}; do
-    perl -e 'alarm 300; exec @ARGV' "$OUT/$t" || status=1
+    case $t in test_wstory*) arg="$OUT/stories" ;; *) arg="" ;; esac
+    # shellcheck disable=SC2086
+    perl -e 'alarm 300; exec @ARGV' "$OUT/$t" $arg || status=1
 done
 exit $status
