@@ -143,6 +143,7 @@ static void ask_file(struct twin *w, int kind) {
     slash = strrchr(dir, '/');
     if(slash && slash != dir) *slash = 0; else snprintf(dir, sizeof(dir), "/");
     if(!strncmp(dir, "/initrd", 7)) dir[0] = 0;         /* the initrd is read-only: the desktop's choice */
+    if(dir[0] != '/') dir[0] = 0;                       /* so is a relative folder: a chooser takes only a path */
     if(kind == ZM_SAVE) {
         char name[80], *dot;
         snprintf(name, sizeof(name), "%s", w->name);
